@@ -9,9 +9,11 @@ const areaPattern = areas => areas.map(escapeRegex).join('|')
 
 // Expresión estricta de una línea de estado para las áreas de la configuración. Solo se analizan las líneas
 // que EMPIEZAN así; la prosa que menciona DONE o CERRADO no cuenta, y un área que no está en `areas` no vale.
+// Un CERRADO puede llevar la anotación ` (pendiente de H0: e2e, stress)` (solo lo pendiente, en ese orden):
+// close-milestone la escribe cuando un comando está a null en la configuración. Un DONE no la admite.
 export function statusLineRegex(areas) {
   return new RegExp(
-    `^(?<label>(?:${areaPattern(areas)}) (?:TASK|HOTFIX) [A-Za-z0-9-]+|H\\d+[A-Z]?) (?<kind>DONE|CERRADO) (?<at>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}) (?<sha>[0-9a-f]{7,40})$`,
+    `^(?<label>(?:${areaPattern(areas)}) (?:TASK|HOTFIX) [A-Za-z0-9-]+|H\\d+[A-Z]?) (?<kind>DONE|CERRADO)(?<pending>(?<=CERRADO) \\(pendiente de H0: (?:e2e, stress|e2e|stress)\\))? (?<at>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}) (?<sha>[0-9a-f]{7,40})$`,
   )
 }
 
@@ -48,7 +50,7 @@ function runOrPending(result, config, key) {
 export function checkEvidence(line, evidence, config) {
   const m = statusLineRegex(config.areas).exec(line)
   if (!m) return [`línea de estado mal formada: ${line}`]
-  const { label, kind, at, sha } = m.groups
+  const { label, kind, at, sha, pending } = m.groups
   const problems = []
   if (kind === 'DONE') {
     if (evidence.kind !== 'task' || evidence.task !== label) problems.push(`la evidencia es de «${evidence.task ?? evidence.milestone}», no de «${label}»`)
@@ -64,6 +66,11 @@ export function checkEvidence(line, evidence, config) {
     if (evidence.check?.exitCode !== 0) problems.push('el comando check no salió con 0')
     if (!runOrPending(evidence.e2e, config, 'e2e')) problems.push('el e2e no está en verde ni pendiente (H0)')
     if (!runOrPending(evidence.stress, config, 'stress')) problems.push('el stress no está en verde ni pendiente (H0)')
+    // Si la línea anuncia pendientes, deben ser exactamente los de la evidencia.
+    if (pending !== undefined) {
+      const real = ['e2e', 'stress'].filter(key => typeof evidence[key]?.pending === 'string').join(', ')
+      if (pending !== ` (pendiente de H0: ${real})`) problems.push(`la anotación de pendientes de la línea no coincide con la evidencia (pendientes reales: ${real || 'ninguno'})`)
+    }
   }
   return problems
 }

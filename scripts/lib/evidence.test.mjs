@@ -127,3 +127,31 @@ test('pending is accepted only when the command is null in the config', () => {
   assert.equal(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', close, configured).length, 1)
   assert.deepEqual(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', close, { ...configured, commands: { ...configured.commands, stress: null } }), [])
 })
+
+test('a CERRADO line may carry the pending-H0 annotation, and only a CERRADO line', () => {
+  const re = statusLineRegex(config.areas)
+  for (const what of ['e2e', 'stress', 'e2e, stress']) {
+    const m = re.exec(`H2C CERRADO (pendiente de H0: ${what}) 2026-11-11 12:00 abcdef1`)
+    assert.ok(m, what)
+    assert.equal(m.groups.kind, 'CERRADO')
+    assert.equal(m.groups.at, '2026-11-11 12:00')
+    assert.equal(m.groups.sha, 'abcdef1')
+  }
+  for (const bad of [
+    'H2C CERRADO (pendiente de H0: stress, e2e) 2026-11-11 12:00 abcdef1',
+    'H2C CERRADO (pendiente de H0: check) 2026-11-11 12:00 abcdef1',
+    'H2C CERRADO (pendiente de H0: ) 2026-11-11 12:00 abcdef1',
+    'H2C CERRADO (pendiente de H0: e2e)  2026-11-11 12:00 abcdef1',
+    'APP TASK B9 DONE (pendiente de H0: e2e) 2026-11-11 12:00 abcdef1',
+  ]) {
+    assert.ok(!re.test(bad), bad)
+  }
+})
+
+test('the pending annotation must match the pending runs of the evidence', () => {
+  const ok = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' } }
+  const at = 'H2C CERRADO (pendiente de H0: %s) 2026-11-11 12:00 aaaaaaa'
+  assert.deepEqual(checkEvidence(at.replace('%s', 'e2e, stress'), ok, config), [])
+  assert.match(checkEvidence(at.replace('%s', 'e2e'), ok, config)[0], /pendiente/)
+  assert.match(checkEvidence(at.replace('%s', 'e2e, stress'), { ...ok, stress: { exitCode: 0, seconds: 1 } }, config)[0], /pendiente/)
+})

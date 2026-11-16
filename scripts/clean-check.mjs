@@ -1,0 +1,85 @@
+// Guarda de limpieza: falla si quedan worktrees o ramas locales (distintas de `main`) que no estén permitidos.
+// NUNCA borra nada: solo informa.
+//
+// Uso: node .coordinacion/scripts/clean-check.mjs [--allow <ruta>]...
+// Sin sobrantes imprime `limpio` y sale con 0; si los hay, imprime uno por línea y sale con 1; 2 si el uso es incorrecto.
+// Una rama con checkout en un worktree permitido también queda permitida.
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// → string[] con una línea por hallazgo; vacío si todo está limpio.
+//   worktrees: { path, branch }[] (el primero es el árbol principal); branches: ramas locales; allow: rutas permitidas.
+export function findOrphans({ mainPath, worktrees, branches, allow }) {
+  const main = path.resolve(mainPath)
+  const allowed = allow.map(p => path.resolve(p))
+  const okBranches = new Set(['main'])
+  const out = []
+
+  for (const w of worktrees) {
+    const p = path.resolve(w.path)
+    if (p === main) continue
+    if (allowed.includes(p)) {
+      if (w.branch) okBranches.add(w.branch)
+      continue
+    }
+    out.push(`worktree huérfano: ${w.path}`)
+  }
+
+  const orphanBranches = new Set()
+  for (const b of [...worktrees.map(w => w.branch), ...branches]) {
+    if (b && !okBranches.has(b)) orphanBranches.add(b)
+  }
+  for (const b of orphanBranches) out.push(`rama huérfana: ${b}`)
+  return out
+}
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+
+function listWorktrees() {
+  const list = []
+  for (const block of git('worktree', 'list', '--porcelain').split('\n\n')) {
+    let wtPath = null
+    let branch = null
+    for (const line of block.split('\n')) {
+      if (line.startsWith('worktree ')) wtPath = line.slice('worktree '.length)
+      else if (line.startsWith('branch ')) branch = line.slice('branch '.length).replace(/^refs\/heads\//, '')
+    }
+    if (wtPath) list.push({ path: wtPath, branch })
+  }
+  return list
+}
+
+function parseArgs(argv) {
+  const allow = []
+  for (let i = 0; i < argv.length; i += 2) {
+    const value = argv[i + 1]
+    if (argv[i] !== '--allow') throw new Error(`argumento desconocido: ${argv[i]}`)
+    if (value === undefined) throw new Error(`falta el valor de ${argv[i]}`)
+    allow.push(value)
+  }
+  return { allow }
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const { allow } = parseArgs(process.argv.slice(2))
+    const worktrees = listWorktrees()
+    const orphans = findOrphans({
+      mainPath: worktrees[0].path,
+      worktrees,
+      branches: git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter(Boolean),
+      allow,
+    })
+    if (orphans.length === 0) {
+      console.log('limpio')
+    } else {
+      console.log(orphans.join('\n'))
+      process.exitCode = 1
+    }
+  } catch (error) {
+    console.error(`clean-check: ${error.message}`)
+    process.exitCode = 2
+  }
+}
