@@ -4,14 +4,23 @@ import { execFileSync } from 'node:child_process'
 // Marcador de estado.md: las líneas DONE/CERRADO de debajo exigen evidencia versionada.
 export const MARKER = '<!-- evidencia obligatoria desde aquí -->'
 
-// Solo se analizan las líneas que EMPIEZAN así; la prosa que menciona DONE o CERRADO no cuenta.
-export const STATUS_LINE =
-  /^(?<label>[A-Z][A-Z0-9-]* (?:TASK|HOTFIX) [A-Za-z0-9-]+|H\d+[A-Z]?) (?<kind>DONE|CERRADO) (?<at>\d{4}-\d{2}-\d{2} \d{2}:\d{2}) (?<sha>[0-9a-f]{7,40})$/
+const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const areaPattern = areas => areas.map(escapeRegex).join('|')
 
-// Una línea «candidata»: tras quitar espacios y viñetas empieza como una de estado y habla de DONE o CERRADO.
-// Toda candidata debe encajar EXACTA con STATUS_LINE; la prosa que no empieza así se ignora.
-export function isStatusCandidate(line) {
-  return /^(?:[A-Z][A-Z0-9-]* (?:TASK|HOTFIX)|H\d+[A-Z]?) /.test(line.replace(/^[\s*-]+/, '')) && /\b(?:DONE|CERRADO)\b/.test(line)
+// Expresión estricta de una línea de estado para las áreas de la configuración. Solo se analizan las líneas
+// que EMPIEZAN así; la prosa que menciona DONE o CERRADO no cuenta, y un área que no está en `areas` no vale.
+export function statusLineRegex(areas) {
+  return new RegExp(
+    `^(?<label>(?:${areaPattern(areas)}) (?:TASK|HOTFIX) [A-Za-z0-9-]+|H\\d+[A-Z]?) (?<kind>DONE|CERRADO) (?<at>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}) (?<sha>[0-9a-f]{7,40})$`,
+  )
+}
+
+// Una línea «candidata»: tras quitar espacios y viñetas empieza por un área de la configuración o por un hito
+// (`H2C`) y habla de DONE o CERRADO. Toda candidata debe encajar EXACTA con statusLineRegex; así una línea mal
+// formada (`APP B9 DONE …`) se detecta y se rechaza, y la prosa que no empieza así se ignora.
+export function isStatusCandidate(line, areas) {
+  const start = new RegExp(`^(?:(?:${areaPattern(areas)})|H\\d+[A-Z]?)\\s`)
+  return start.test(line.replace(/^[\s*-]+/, '')) && /\b(?:DONE|CERRADO)\b/.test(line)
 }
 
 // Ruta de la evidencia de una línea.
@@ -20,22 +29,24 @@ export function evidencePath(label, kind, sha7) {
 }
 
 // Un resultado de comando está en verde si salió con 0 y, cuando trae recuentos de Playwright, no hay fallos
-// y se ejecutó alguna prueba. Otros runners guardan solo exitCode y seconds.
+// y se ejecutó alguna prueba. Para otros runners el único dato fiable es exitCode (no hay recuentos que exigir).
 function runPassed(result) {
   if (!result || result.exitCode !== 0) return false
   if (typeof result.passed === 'number' && !(result.passed > 0)) return false
   return !(typeof result.failed === 'number' && result.failed > 0)
 }
 
-// «pending» marca un paso sin comando configurado (e2e o stress a null); se salda en H0.
-function runOrPending(result) {
-  return typeof result?.pending === 'string' || runPassed(result)
+// «pending» solo vale si el comando está a null en la configuración (se salda en H0); con un comando
+// configurado hace falta una ejecución real en verde.
+function runOrPending(result, config, key) {
+  if (typeof result?.pending === 'string') return config.commands[key] === null
+  return runPassed(result)
 }
 
 // Reglas de una línea y su evidencia, sin mirar git. Las usan evidence-check y los scripts que escriben
 // la línea (close-milestone, task-done), para que escribir y comprobar no puedan discrepar.
-export function checkEvidence(line, evidence) {
-  const m = STATUS_LINE.exec(line)
+export function checkEvidence(line, evidence, config) {
+  const m = statusLineRegex(config.areas).exec(line)
   if (!m) return [`línea de estado mal formada: ${line}`]
   const { label, kind, at, sha } = m.groups
   const problems = []
@@ -46,13 +57,13 @@ export function checkEvidence(line, evidence) {
   }
   if (typeof evidence.sha !== 'string' || !evidence.sha.startsWith(sha)) problems.push(`el sha de la evidencia (${evidence.sha}) no empieza por ${sha}`)
   if (evidence.recordedAt !== at) problems.push(`recordedAt de la evidencia (${evidence.recordedAt}) difiere de la línea (${at})`)
-  if (kind === 'DONE' && evidence.screens === true && !runOrPending(evidence.e2e)) {
+  if (kind === 'DONE' && evidence.screens === true && !runOrPending(evidence.e2e, config, 'e2e')) {
     problems.push('la tarea toca pantallas y su e2e no está en verde ni pendiente (H0)')
   }
   if (kind === 'CERRADO') {
     if (evidence.check?.exitCode !== 0) problems.push('el comando check no salió con 0')
-    if (!runOrPending(evidence.e2e)) problems.push('el e2e no está en verde ni pendiente (H0)')
-    if (!runOrPending(evidence.stress)) problems.push('el stress no está en verde ni pendiente (H0)')
+    if (!runOrPending(evidence.e2e, config, 'e2e')) problems.push('el e2e no está en verde ni pendiente (H0)')
+    if (!runOrPending(evidence.stress, config, 'stress')) problems.push('el stress no está en verde ni pendiente (H0)')
   }
   return problems
 }

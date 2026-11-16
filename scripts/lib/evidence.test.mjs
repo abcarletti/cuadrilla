@@ -1,7 +1,11 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, MARKER, STATUS_LINE, checkEvidence, evidencePath, insertStatusLine, instant, isStatusCandidate, parseE2E, stamp } from './evidence.mjs'
+import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, insertStatusLine, instant, isStatusCandidate, parseE2E, statusLineRegex, stamp } from './evidence.mjs'
+
+const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
+const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
+const STATUS_LINE = statusLineRegex(config.areas)
 
 test('parseE2E reads passed and skipped and defaults the rest to 0', () => {
   assert.deepEqual(parseE2E('  36 passed (1.9m)\n  4 skipped'), { passed: 36, skipped: 4, failed: 0, flaky: 0 })
@@ -63,19 +67,19 @@ test('constants', () => {
 test('checkEvidence is the single set of rules for a line and its evidence', () => {
   const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
   const ok = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: false, e2e: null }
-  assert.deepEqual(checkEvidence(line, ok), [])
-  assert.equal(checkEvidence(line, { ...ok, recordedAt: '2026-11-11 12:01' }).length, 1)
-  assert.equal(checkEvidence(line, { ...ok, screens: true }).length, 1)
+  assert.deepEqual(checkEvidence(line, ok, config), [])
+  assert.equal(checkEvidence(line, { ...ok, recordedAt: '2026-11-11 12:01' }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...ok, screens: true }, config).length, 1)
   const green = { exitCode: 0, seconds: 1, passed: 4, skipped: 0, failed: 0, flaky: 0 }
-  assert.deepEqual(checkEvidence(line, { ...ok, screens: true, e2e: green }), [])
-  assert.equal(checkEvidence(line, { ...ok, screens: true, e2e: { ...green, passed: 0 } }).length, 1)
-  assert.match(checkEvidence('basura', ok)[0], /mal formada/)
+  assert.deepEqual(checkEvidence(line, { ...ok, screens: true, e2e: green }, config), [])
+  assert.equal(checkEvidence(line, { ...ok, screens: true, e2e: { ...green, passed: 0 } }, config).length, 1)
+  assert.match(checkEvidence('basura', ok, config)[0], /mal formada/)
 })
 
 test('STATUS_LINE accepts any area, not only the Tavertti ones', () => {
   assert.ok(STATUS_LINE.test('MOBILE HOTFIX F2 DONE 2026-11-11 12:00 abcdef1'))
-  assert.ok(isStatusCandidate('- MOBILE TASK M1 DONE y algo más'))
-  assert.ok(!isStatusCandidate('Cuando una tarea llega a DONE se escribe aquí'))
+  assert.ok(isStatusCandidate('- MOBILE TASK M1 DONE y algo más', config.areas))
+  assert.ok(!isStatusCandidate('Cuando una tarea llega a DONE se escribe aquí', config.areas))
 })
 
 test('evidencePath separates tasks from milestones', () => {
@@ -86,17 +90,40 @@ test('evidencePath separates tasks from milestones', () => {
 test('checkEvidence accepts a pending e2e (H0) and non-Playwright results without counts', () => {
   const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
   const ok = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true }
-  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { pending: 'H0' } }), [])
-  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { exitCode: 0, seconds: 3 } }), [])
-  assert.equal(checkEvidence(line, { ...ok, e2e: { exitCode: 1, seconds: 3 } }).length, 1)
+  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { pending: 'H0' } }, config), [])
+  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { exitCode: 0, seconds: 3 } }, config), [])
+  assert.equal(checkEvidence(line, { ...ok, e2e: { exitCode: 1, seconds: 3 } }, config).length, 1)
 })
 
 test('checkEvidence for a milestone needs check, e2e and stress in green or pending', () => {
   const line = 'H2C CERRADO 2026-11-11 12:00 aaaaaaa'
   const ok = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0, seconds: 1 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' } }
-  assert.deepEqual(checkEvidence(line, ok), [])
-  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { exitCode: 0, seconds: 1 }, stress: { exitCode: 0, seconds: 1 } }), [])
-  assert.equal(checkEvidence(line, { ...ok, check: { exitCode: 1 } }).length, 1)
-  assert.equal(checkEvidence(line, { ...ok, stress: { exitCode: 2, seconds: 1 } }).length, 1)
-  assert.equal(checkEvidence(line, { ...ok, e2e: undefined }).length, 1)
+  assert.deepEqual(checkEvidence(line, ok, config), [])
+  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { exitCode: 0, seconds: 1 }, stress: { exitCode: 0, seconds: 1 } }, config), [])
+  assert.equal(checkEvidence(line, { ...ok, check: { exitCode: 1 } }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...ok, stress: { exitCode: 2, seconds: 1 } }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...ok, e2e: undefined }, config).length, 1)
+})
+
+test('a malformed line is a candidate and fails the strict match', () => {
+  assert.ok(isStatusCandidate('APP B9 DONE 2026-11-11 12:00 abcdef1', config.areas))
+  assert.ok(isStatusCandidate('* H2C DONE mal', config.areas))
+  assert.ok(!STATUS_LINE.test('APP B9 DONE 2026-11-11 12:00 abcdef1'))
+  assert.match(checkEvidence('APP B9 DONE 2026-11-11 12:00 abcdef1', {}, config)[0], /mal formada/)
+})
+
+test('an area outside the config is neither a candidate nor a valid DONE line', () => {
+  assert.ok(!isStatusCandidate('BACKEND TASK B9 DONE 2026-11-11 12:00 abcdef1', config.areas))
+  assert.ok(!statusLineRegex(config.areas).test('BACKEND TASK B9 DONE 2026-11-11 12:00 abcdef1'))
+  assert.match(checkEvidence('BACKEND TASK B9 DONE 2026-11-11 12:00 aaaaaaa', {}, config)[0], /mal formada/)
+})
+
+test('pending is accepted only when the command is null in the config', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const ok = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true, e2e: { pending: 'H0' } }
+  assert.deepEqual(checkEvidence(line, ok, config), [])
+  assert.equal(checkEvidence(line, ok, configured).length, 1)
+  const close = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0 }, e2e: { exitCode: 0 }, stress: { pending: 'H0' } }
+  assert.equal(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', close, configured).length, 1)
+  assert.deepEqual(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', close, { ...configured, commands: { ...configured.commands, stress: null } }), [])
 })

@@ -106,7 +106,7 @@ async function main() {
   const estado = '.coordinacion/estado.md'
   const line = `${task} DONE ${recordedAt} ${sha.slice(0, 7)}`
   // Las mismas reglas que aplicará `evidence-check` (checkEvidence); si fallan, no se escribe nada.
-  const problems = checkEvidence(line, evidence)
+  const problems = checkEvidence(line, evidence, config)
   if (problems.length > 0) fail(1, `task-done: la evidencia no cumple las reglas; no se escribe nada:\n  ${problems.join('\n  ')}`)
   const updated = insertStatusLine(fs.readFileSync(estado, 'utf8'), line)
   fs.mkdirSync('.coordinacion/evidencias/tareas', { recursive: true })

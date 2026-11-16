@@ -42,6 +42,7 @@ test('loadConfig rejects every invalid shape', t => {
     { ...valid, cuadrillaVersion: 1 },
     { ...valid, areas: [] },
     { ...valid, areas: ['backend'] },
+    { ...valid, areas: ['2D'] },
     { ...valid, areas: 'APP' },
     { ...valid, commands: { ...valid.commands, check: '' } },
     { ...valid, commands: { ...valid.commands, e2e: 3 } },

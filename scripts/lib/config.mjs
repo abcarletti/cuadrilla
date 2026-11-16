@@ -23,8 +23,8 @@ export function loadConfig(repoRoot) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) throw invalid('debe ser un objeto')
   if (config.version !== 1) throw invalid('version debe ser 1')
   if (typeof config.cuadrillaVersion !== 'string' || config.cuadrillaVersion === '') throw invalid('cuadrillaVersion debe ser una cadena')
-  if (!Array.isArray(config.areas) || config.areas.length === 0 || !config.areas.every(a => typeof a === 'string' && /^[A-Z0-9-]+$/.test(a))) {
-    throw invalid('areas debe ser una lista no vacía de cadenas en mayúsculas (A-Z, 0-9, -)')
+  if (!Array.isArray(config.areas) || config.areas.length === 0 || !config.areas.every(a => typeof a === 'string' && /^[A-Z][A-Z0-9-]*$/.test(a))) {
+    throw invalid('areas debe ser una lista no vacía de cadenas en mayúsculas que empiezan por letra (A-Z, 0-9, -)')
   }
   const commands = config.commands
   if (commands === null || typeof commands !== 'object' || Array.isArray(commands)) throw invalid('commands debe ser un objeto')
