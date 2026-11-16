@@ -19,7 +19,9 @@ interfaz. Los ids (`w1`, `w1:p1`) los da la respuesta JSON de cada comando: no l
    `--permission-mode auto` va en la orden y no en el agente: los agentes de plugin ignoran `permissionMode` de su
    frontmatter, y sin él la sesión se quedaría esperando permisos.
 3. Diálogo de confianza en una carpeta nueva: `herdr agent send-keys <nombre> down enter`.
-4. Enviar el encargo (incluye «no lances agentes» y el formato de la línea final del protocolo):
+4. Enviar el encargo. **Empieza** por «Invoca la skill `cuadrilla:cuadrilla` antes de nada» (con
+   `claude --agent` la skill del frontmatter no se precarga) e incluye «no lances agentes» y el formato de la línea
+   final del protocolo:
    ```
    herdr agent prompt <nombre> "<encargo>"
    ```

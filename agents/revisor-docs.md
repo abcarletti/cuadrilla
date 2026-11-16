@@ -40,4 +40,4 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 - No lanzas a nadie. Sin atribución a IA.
 
 ## Cómo terminas
-Responde **solo** con la ruta del informe y el recuento: `/ruta/informe.md — alta 0, media 1, baja 0`.
+Por el medio que indique tu encargo, responde **solo** con la ruta del informe y el recuento: `/ruta/informe.md — alta 0, media 1, baja 0`.

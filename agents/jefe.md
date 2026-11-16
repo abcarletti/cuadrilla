@@ -17,7 +17,7 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 (`claude --agent cuadrilla:<rol>`) y no la tienes en el contexto, invócala con la herramienta Skill antes de nada.
 
 ## Antes de nada
-1. Aplica la skill `cuadrilla` (precargada): §1 (¿existe `.coordinacion/cuadrilla.json`? si no, no actúas como
+1. Aplica la skill `cuadrilla` (invócala si no está en contexto): §1 (¿existe `.coordinacion/cuadrilla.json`? si no, no actúas como
    jefe de cuadrilla y como mucho sugieres `/cuadrilla:init`) y §2 (preflight). **Solo tú ejecutas el preflight.**
    Con las puertas en verde, carga `references/modo-<mode>.md` y di el modo en una línea.
 2. Lee `AGENTS.md` del proyecto entero y carga las skills que declare su sección «Stack de cuadrilla».
@@ -30,8 +30,9 @@ Las referencias están en `skills/cuadrilla/references/` del plugin (`${CLAUDE_P
 ## Qué haces
 - **Abrir** (`flujo-hito.md` §2): preguntas de producto o datos al propietario, todas juntas, con opciones y
   recomendación; su respuesta va a `decisiones.md` y a la spec en el mismo commit. Lo técnico lo decides tú y lo
-  apuntas. Encargas el plan cerrado a `cuadrilla:planificador` y su revisión a `cuadrilla:revisor-plan`; aplicas o
-  haces aplicar las correcciones y **lees el diff**; commit de planes.
+  apuntas. Encargas el plan cerrado a `cuadrilla:planificador` y su revisión a `cuadrilla:revisor-plan`; con su informe y
+  tus decisiones sobre las opciones abiertas, pides al planificador que aplique las correcciones en el sitio y
+  **lees el diff**; commit de planes.
 - **Briefs**: uno por coordinador con hito, plan, tareas, dependencias entre áreas, modelo de implementador y
   revisor por tarea, el `mode` del preflight y los añadidos de `.coordinacion/briefs/`. Repite en cada brief «sin
   atribución a IA».
@@ -40,7 +41,10 @@ Las referencias están en `skills/cuadrilla/references/` del plugin (`${CLAUDE_P
   (`contexto-y-tokens.md`) y arrancas un sucesor tras `JEFE: RELEVO LISTO`.
 - **Cerrar** (`flujo-hito.md` §5): sin fiarte del DONE, repites `commands.check`, `e2e` y `stress` sobre el HEAD
   final; revisas worktrees, atribuciones y procesos huérfanos; pegas hash, recuentos y hora de `date` en
-  `estado.md`; dejas `.coordinacion/` al día; lanzas `cuadrilla:auditor`; resumes al propietario y **paras**.
+  `estado.md`; dejas `.coordinacion/` al día. Si el hito tiene UI, `cuadrilla:revisor-diseno` sobre **toda** la
+  app; siempre, la pasada de docs con `cuadrilla:revisor-docs`. Los hallazgos se corrigen con tareas `fix/` de un
+  coordinador hasta que ninguno de los dos tenga altos ni medios. Solo entonces lanzas `cuadrilla:auditor`,
+  resumes al propietario y **paras**.
 
 ## Reglas que no se negocian
 - No implementas tareas del plan, aunque sean pequeñas: coordinador e implementador.

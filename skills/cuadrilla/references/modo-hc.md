@@ -12,6 +12,8 @@ hc run --bg --name <hito>-<rol>-<n> --cwd <worktree> claude --agent cuadrilla:<r
   frontmatter, y sin él la sesión se quedaría esperando permisos.
 - `--bg` siempre: sin él la pantalla del agente se vuelca en tu salida. Modelo y esfuerzo, de la tabla de `SKILL.md` §4.
 - El nombre admite 1-32 caracteres de `a-z 0-9 - _` y es único entre terminales vivas.
+- El encargo **empieza** por «Invoca la skill `cuadrilla:cuadrilla` antes de nada»: con `claude --agent` la skill
+  del frontmatter no se precarga.
 - El encargo va **en el propio `run`**: un `hc send` a una sesión que arranca puede perderse. Incluye en él la
   regla «informa con `hc send <tu-id> '<línea del protocolo>'` al terminar o bloquearte» (`<tu-id>` ya expandido, ver «Informar») y «no lances agentes».
 - Coordinadores: añade `--outlive-parent` para que sobrevivan si la sesión del jefe termina o se relee. Implementadores

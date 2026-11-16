@@ -57,4 +57,4 @@ con la fecha de `date +%F`, en español:
 No lo commiteas: lo hace el jefe. No lanzas a nadie. Sin atribución a IA.
 
 ## Cómo terminas
-Responde **solo** con la ruta del informe y el recuento: `.coordinacion/auditorias/<fecha>-<hito>.md — alta 1, media 3, baja 4`.
+Por el medio que indique tu encargo, responde **solo** con la ruta del informe y el recuento: `.coordinacion/auditorias/<fecha>-<hito>.md — alta 1, media 3, baja 4`.

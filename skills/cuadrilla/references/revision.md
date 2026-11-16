@@ -60,9 +60,9 @@ la letra. Comprueba **con herramientas, no de memoria**:
    hallazgo.
 8. Que cada tarea fija el modelo de implementador y revisor y cabe en el 55 % del contexto.
 
-No modifica el repo en la primera pasada: informe por gravedad en el scratchpad y responde con la ruta. Si el jefe
-se lo pide, aplica las correcciones en el sitio (sin addendums), respeta las decisiones que el jefe dé sobre las
-opciones abiertas y hace una pasada final de coherencia.
+No modifica el repo: informe por gravedad en el scratchpad y responde solo con la ruta y el recuento por gravedad.
+No aplica correcciones: las aplica el planificador a partir de su informe, en el sitio (sin addendums), con las
+decisiones que el jefe dé sobre las opciones abiertas y una pasada final de coherencia; el jefe lee el diff.
 
 ## Auditor de cierre de hito
 Arquitecto externo y crítico que no participó en la construcción y no se fía de la documentación ni de los commits:
@@ -78,4 +78,5 @@ lo comprueba en el código y ejecutándolo. Audita todo `main` al cierre contra 
   real de elección legítima con la que no coincide.
 - Informe en `.coordinacion/auditorias/<fecha>-<hito>.md`: veredicto en cinco líneas; hallazgos por gravedad (qué,
   dónde, por qué importa, cómo corregir, en qué hito); lo que está bien y debe preservarse; riesgos para los
-  próximos hitos; recomendación de proceso (qué guarda o paso de revisión añadiría). Responde solo con la ruta.
+  próximos hitos; recomendación de proceso (qué guarda o paso de revisión añadiría). Responde solo con la ruta y el recuento por
+  gravedad.

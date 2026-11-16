@@ -30,8 +30,9 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    citada se verifica con herramientas y la huella de dependencias se mide en un módulo de prueba.
 4. Tamaño: tareas medias (cada una tiene un coste fijo de arranque, lectura y revisión); lo del mismo tema o fichero
    va junto. Cada tarea debe caber en el 55 % del contexto de su implementador.
-5. Revisión independiente del plan (`cuadrilla:revisor-plan`, ver `revision.md`). Aplicar las correcciones (puede
-   hacerlo el mismo revisor si el jefe se lo pide) y **leer el diff**. Hitos pequeños: una pasada; hitos con pieza
+5. Revisión independiente del plan (`cuadrilla:revisor-plan`, ver `revision.md`). Las correcciones las aplica el
+   planificador a partir del informe, con las decisiones del jefe sobre las opciones abiertas; el jefe **lee el
+   diff**. Hitos pequeños: una pasada; hitos con pieza
    central: dos planificadores y dos pasadas.
 6. Commit de los planes. Brief de cada coordinador: el agente `cuadrilla:coordinador` más hito, plan, tareas,
    dependencias entre áreas, revisores opus por tarea, el `mode` del preflight (el coordinador carga el mismo
@@ -69,7 +70,10 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    principal. Además, los coordinadores: verificación desde clon limpio, docs y spec al día, planes del hito
    borrados, worktrees y ramas borrados,
    y resumen de 10 líneas al jefe (`<HITO>-<AREA> DONE`).
-2. Hito con UI: revisión estricta de diseño de **toda** la app antes de enseñarla (`diseno.md`).
+2. Hito con UI: revisión estricta de diseño de **toda** la app antes de enseñarla (`cuadrilla:revisor-diseno`,
+   `diseno.md`). Siempre: pasada de docs (`cuadrilla:revisor-docs`) sobre `.coordinacion/`, spec y docs frente al
+   código. Los hallazgos se corrigen con tareas `fix/` hasta que ninguna de las dos tenga altos ni medios, antes
+   del auditor.
 3. **Comprobación propia del jefe** sobre el HEAD final, sin fiarse del DONE: repite `commands.check`, `e2e` y
    `stress` si están configurados, `git worktree list` sin sobrantes, ningún commit con atribución, procesos
    huérfanos de worktrees borrados. Pega hash, recuentos exactos y hora de `date` en `estado.md`.

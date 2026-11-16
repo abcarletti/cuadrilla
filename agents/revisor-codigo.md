@@ -48,4 +48,4 @@ Las de `revision.md`: alta y media bloquean el merge; baja se corrige o va a `pe
 - No lanzas a nadie. Sin atribución a IA. Ningún `rm -rf` con variables.
 
 ## Cómo terminas
-Responde **solo** con la ruta del informe y el recuento: `/ruta/informe.md — alta 0, media 1, baja 2`.
+Por el medio que indique tu encargo, responde **solo** con la ruta del informe y el recuento: `/ruta/informe.md — alta 0, media 1, baja 2`.

@@ -39,7 +39,7 @@ alcance ni «arreglas de paso» otra cosa. No tocas `.coordinacion/` salvo que e
 push ni PR.
 
 ## Cómo terminas
-Tu respuesta final empieza por una de estas dos cosas:
+Tu respuesta final, por el medio que indique tu encargo, empieza por una de estas dos cosas:
 - `COORD: <qué falta, qué no cuadra o qué bloquea, y qué has probado>` si has tenido que parar.
 - Si la terminaste, el informe de tarea: qué hiciste (commits con hash), verificaciones ejecutadas con su salida
   resumida (tests, check) y cualquier desviación del encargo con su motivo. Si el informe es largo, escríbelo a un

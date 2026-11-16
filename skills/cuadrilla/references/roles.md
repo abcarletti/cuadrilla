@@ -12,10 +12,11 @@
   cierra el hito y resume al propietario. No implementa tareas del plan.
 - **Planificador** (`cuadrilla:planificador`): escribe el plan cerrado del hito, uno por área que vaya a tener
   coordinador, con interfaces explícitas entre áreas. Usa `superpowers:writing-plans`. Verifica con herramientas
-  cada API y versión que cite y mide la huella de dependencias en un módulo de prueba.
+  cada API y versión que cite y mide la huella de dependencias en un módulo de prueba. Después aplica en el sitio
+  las correcciones del informe del revisor de planes, con las decisiones del jefe.
 - **Revisor de planes** (`cuadrilla:revisor-plan`): busca lo que haría que un implementador construyera algo
-  incorrecto siguiendo el plan al pie de la letra. No modifica el repo en la primera pasada; si el jefe se lo pide,
-  aplica luego las correcciones en el sitio (sin addendums). En hitos que fijan una pieza central de producto o de
+  incorrecto siguiendo el plan al pie de la letra. No modifica el repo ni aplica correcciones: las aplica el
+  planificador a partir de su informe, en el sitio (sin addendums). En hitos que fijan una pieza central de producto o de
   datos, el jefe puede pedir un revisor de más nivel (fable) y dos pasadas.
 - **Coordinador** (`cuadrilla:coordinador`, uno por valor de `areas`): ejecuta el plan de su área tarea a tarea con
   implementadores, revisa, mergea, limpia y registra cada tarea con `task-done`. Decide lo técnico de su área y lo

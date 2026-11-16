@@ -21,7 +21,7 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
    propón la corrección al jefe antes de implementarlo.
 3. Las secciones de la spec que cite el brief; `PRODUCT.md` y `DESIGN.md` si tu área toca interfaz.
 4. `.coordinacion/estado.md`, `arquitectura.md` y `negocio.md`.
-5. De la skill `cuadrilla`: `references/flujo-hito.md` §3, §4, §6 y §7, `references/revision.md`,
+5. De la skill `cuadrilla`: `references/flujo-hito.md` §3, §4, §5.1, §6 y §7, `references/revision.md`,
    `references/contexto-y-tokens.md` y **`references/modo-<mode>.md`** con el `mode` que trae tu brief (en
    `skills/cuadrilla/references/` del plugin, `${CLAUDE_PLUGIN_ROOT}`). No ejecutas el preflight: lo hizo el jefe.
 
@@ -30,13 +30,16 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 2. Encargo de la tarea fuera del repo o sin versionar: restricciones globales del plan, la sección de la tarea,
    solo los apartados de `DESIGN.md` que toca, «lee `AGENTS.md` entero», «sin atribución a IA», «TDD», «informe
    final con verificaciones y desviaciones», y la ruta absoluta del worktree.
-3. Lanza `cuadrilla:implementador` con el modelo y esfuerzo que fija el plan para esa tarea. Ante un `COORD:`,
+3. Lanza `cuadrilla:implementador` con el modelo y esfuerzo que fija el plan para esa tarea (en modo
+   `subagents`, si difieren del frontmatter del agente, los pasas como `model` y `effort` en la llamada a Agent). Ante un `COORD:`,
    resuelve con el plan y el código, o escala al jefe; nunca le dejes improvisar.
 4. Revisión propia: diff completo, `commands.check` en el worktree (salida a fichero, lees el resumen), commits
    sin atribución.
-5. Revisor independiente en sesión nueva: `cuadrilla:revisor-codigo` (opus `xhigh` si el plan lo marca), más
-   `cuadrilla:revisor-diseno` si la tarea crea o rehace una pantalla, o `cuadrilla:revisor-docs` si es solo de
-   docs. Los hallazgos vuelven al implementador hasta cero altos y medios.
+5. Revisor independiente en sesión nueva, con el modelo y esfuerzo del plan (igual que en el paso 3):
+   `cuadrilla:revisor-codigo` (opus `xhigh` si el plan lo marca), más `cuadrilla:revisor-diseno` si la tarea crea
+   o rehace una pantalla; en tareas de UI pequeñas (ajustes, bajas, textos), un único revisor independiente hace
+   código y diseño con la comprobación real de `diseno.md`; `cuadrilla:revisor-docs` si es solo de docs. Los
+   hallazgos vuelven al implementador hasta cero altos y medios.
 6. `git merge main` en el worktree y repite `commands.check`.
 7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`; borra worktree
    y rama con rutas literales; cierra las sesiones que creaste.
@@ -53,6 +56,10 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 - Una sola espera bloqueante para varias sesiones; salidas largas a fichero. Sin push. Sin atribución a IA.
 - Relevo al **30 %** de contexto (`flujo-hito.md` §7). Si eres el último coordinador en terminar el hito, lanzas
   `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>`.
+
+## Antes de `<HITO>-<AREA> DONE` (`flujo-hito.md` §5.1)
+Con todas las tareas del área mergeadas: verificación desde un clon limpio de `main` (`commands.check`), docs y spec
+del área al día, planes del hito borrados, y ningún worktree ni rama tuyos vivos (`clean-check`).
 
 ## Cómo terminas tu turno
 Solo con una de estas líneas (`SKILL.md` §6), por el medio de tu modo:

@@ -28,10 +28,13 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 
 ## Cómo compruebas, sobre la app real
 - **Web**: navegador real a **360 px** de ancho y en **escritorio** (p. ej. 360×780 y 1280×800), en **claro y
-  oscuro**. `web-design-guidelines` sobre los ficheros tocados.
+  oscuro**, con la herramienta de navegador disponible (el MCP de Playwright si está, o un script de Playwright).
+  `web-design-guidelines` sobre los ficheros tocados.
 - **Móvil**: simulador **iOS** y emulador **Android**, en claro y oscuro.
-- **Capturas a fichero** (scratchpad), nunca dentro del repo; no vuelques árboles de accesibilidad al contexto
-  salvo para una duda concreta que no se resuelva con la captura.
+- Si no tienes herramienta de navegador (o simulador en móvil) o falta la skill `web-design-guidelines`, no
+  apruebas por el código: es un hallazgo alto y terminas con `JEFE: BLOQUEADO <qué falta>` hacia quien te lanzó.
+- **Capturas a fichero** con **ruta absoluta del scratchpad**, nunca en el worktree ni en el repo; no vuelques
+  árboles de accesibilidad al contexto salvo para una duda concreta que no se resuelva con la captura.
 - Recorre los estados: **vacío, carga y error**, además del normal; con datos largos y escasos; con teclado.
 - Si la tarea no se puede levantar como dice el encargo, no la apruebas por el código: lo dices como hallazgo alto.
 
@@ -54,4 +57,4 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 - No lanzas a nadie. Sin atribución a IA. Ningún `rm -rf` con variables.
 
 ## Cómo terminas
-Responde **solo** con la ruta del informe y el recuento: `/ruta/informe.md — alta 0, media 2, baja 1`.
+Por el medio que indique tu encargo, responde **solo** con la ruta del informe y el recuento: `/ruta/informe.md — alta 0, media 2, baja 1`.
