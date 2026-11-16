@@ -1,0 +1,55 @@
+# Modo `herdr` (multiplexor CLI)
+
+Se usa cuando el preflight devuelve `mode: herdr` (`HERDR_ENV=1`, sin `HC_TERMINAL_ID`). Guía: skill `herdr`
+(`herdr --help` y `herdr agent` muestran la sintaxis instalada, que manda). No ejecutes `herdr` a secas: abre la
+interfaz. Los ids (`w1`, `w1:p1`) los da la respuesta JSON de cada comando: no los inventes.
+
+## Lanzar una sesión
+1. Panel hermano sin quitar el foco al propietario:
+   ```
+   herdr pane split --current --direction right --cwd <worktree> --no-focus
+   ```
+   El id sale de `.result.pane.pane_id`. `right` en paneles anchos, `down` en estrechos; no encadenes divisiones
+   del mismo sentido.
+2. Arrancar el agente en ese panel (debe estar en el prompt de la shell), con rol, modelo y esfuerzo explícitos:
+   ```
+   herdr agent start <hito>-<rol>-<n> --kind claude --pane <pane-id> -- --agent cuadrilla:<rol> --model <modelo> --effort <esfuerzo>
+   ```
+   Nombre: `[a-z][a-z0-9_-]{0,31}`, único entre agentes vivos. Modelo y esfuerzo, de la tabla de `SKILL.md` §4.
+3. Diálogo de confianza en una carpeta nueva: `herdr agent send-keys <nombre> down enter`.
+4. Enviar el encargo (incluye «no lances agentes» y el formato de la línea final del protocolo):
+   ```
+   herdr agent prompt <nombre> "<encargo>"
+   ```
+   Con `--wait --timeout <ms>` espera al primer estado asentado (`--timeout` solo con `--wait`). Un
+   `agent_blocked` o un `timeout` no prueban que no llegara: lee antes de reenviar.
+
+## Esperar sin consumir
+```
+herdr agent wait <nombre> --until working; herdr agent wait <nombre>
+```
+Se lanza en segundo plano y se lee el panel al despertar. Varios hijos: una sola espera que vuelva con el primero
+que termine o escale (`contexto-y-tokens.md`), no un aviso por sesión. Sin sondeo ni `sleep`.
+
+## Leer y hablar
+```
+herdr agent list
+herdr agent get <nombre>
+herdr agent read <nombre> --source recent-unwrapped --lines <N>
+herdr agent prompt <nombre> "<mensaje>"      # p. ej. «BACKEND: contrato mergeado en main (<sha>)»
+herdr agent send-keys <nombre> esc
+```
+Los hijos informan **terminando su turno** con la línea del protocolo (`SKILL.md` §6): el padre la lee con
+`herdr agent read`. Entre coordinadores, con `herdr agent prompt <otro> "<AREA>: <aviso>"`. Estados:
+`idle`/`done` listos, `blocked` pide input (léelo con `read`), `unknown` no prueba que haya terminado.
+
+## Worktrees
+```
+herdr worktree create --cwd <repo> --branch <rama> --base main --path <ruta-worktree> --no-focus
+herdr worktree remove <ruta-worktree> && git branch -d <rama>
+```
+(`git worktree add` y `git worktree remove` sirven igual.) Tras mergear, se borran worktree y rama.
+
+## Seguridad
+Usa `--no-focus` y ids o nombres explícitos. No cierres paneles, pestañas ni espacios que no creaste. Nunca
+`herdr server stop` desde una sesión viva.
