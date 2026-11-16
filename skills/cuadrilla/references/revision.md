@@ -1,0 +1,80 @@
+# Revisión
+
+Revisar no es comprobar que se cumple el plan: es comprobar que el resultado es buena ingeniería aunque el plan
+diga otra cosa. Si el plan contiene algo mejorable, se cuestiona y se corrige el plan; no se ejecuta en silencio.
+El propietario nunca debe ser quien detecte un problema técnico.
+
+## Gravedades
+
+| Gravedad | Significa | Efecto |
+|---|---|---|
+| Alta | Fallo de corrección, seguridad, pérdida o fuga de datos, guarda apagada, API deprecada, dependencia innecesaria en producción | Bloquea el merge |
+| Media | Deuda que dolerá pronto: test que prueba implementación, doc falsa, duplicación, convención rota, estado vacío o de error ausente | Bloquea el merge |
+| Baja | Mejora de estilo o de claridad sin coste futuro claro | Se corrige o se apunta en `pendientes.md` con su hito |
+
+**Nada se mergea con hallazgos altos o medios abiertos**, de código ni de diseño. Los hallazgos vuelven al
+implementador y el revisor confirma la corrección.
+
+## Revisor de código: checklist (cada tarea, sesión independiente)
+
+1. **Deprecados y sin mantenimiento**: ninguna API ni paquete deprecado o abandonado, en ningún lenguaje del
+   proyecto; el lint de deprecados está activo y en verde.
+2. **Huella de dependencias**: diff de los manifiestos y ficheros de bloqueo; por qué entra cada dependencia nueva
+   (`go mod why`, `npm ls`, `pnpm why`…); nada sin uso; nada de desarrollo en producción.
+3. **Código muerto, duplicado o copiado sin adaptar.**
+4. **Seguridad**: secretos, inyección, permisos comprobados en el servidor, aislamiento entre usuarios u
+   organizaciones (con el mecanismo del proyecto: políticas de la base de datos, filtros por propietario…).
+5. **Tests de comportamiento real**, no de implementación; el test falla sin el cambio.
+6. **Documentación y comentarios** que siguen siendo ciertos; `.coordinacion/` al día en el mismo commit.
+7. **Repo limpio**: sin ficheros sueltos, generados desactualizados ni rutas absolutas de la máquina del
+   propietario en código o docs.
+8. **Convenciones** del `AGENTS.md` del proyecto (idiomas, nombres, commits sin atribución a IA).
+9. **Sesión y datos por usuario**: si la tarea toca sesión, login o datos por usuario u organización, ¿se ha
+   probado con dos cuentas en el mismo navegador y en dos pestañas?
+10. **Conexiones dentro de transacciones**: ¿alguna llamada dentro de una transacción pide otra conexión, del mismo
+    pool o de otro?
+
+Revisor opus `xhigh` cuando la tarea toca seguridad, esquema, permisos, propiedad, sesión, aislamiento o contrato;
+además responde explícitamente: «¿puede un usuario u organización ver o escribir datos de otro?» y «¿puede alguien
+escalar privilegios?».
+
+El revisor escribe el informe en un fichero (scratchpad o worktree sin versionar), por gravedad, cada hallazgo con
+fichero y línea, por qué importa y la corrección concreta, y **responde solo con la ruta y el recuento por
+gravedad**. Usa `superpowers:requesting-code-review` como formato de encargo.
+
+## Revisor estricto de diseño
+Ver `diseno.md`. Mismas gravedades; nada de UI se mergea con hallazgos de diseño altos o medios.
+
+## Revisor de planes (antes de ejecutar un hito)
+Busca lo que haría que un implementador construyera algo incorrecto o de mala calidad siguiendo el plan al pie de
+la letra. Comprueba **con herramientas, no de memoria**:
+1. Que cada función, tipo u opción de librería citada existe y no está deprecada en la versión fijada (módulo
+   temporal en el scratchpad; `go doc`, `npm view` con la fecha de publicación, context7).
+2. Huella de dependencias medida y si alguna sobra o tiene una alternativa mucho más ligera.
+3. Coherencia entre los planes de las áreas y con el código real de `main` (nombres, firmas, rutas).
+4. Ciclos de dependencias y violaciones de las reglas de módulos del `AGENTS.md` y `arquitectura.md`.
+5. Seguridad: sesiones, CSRF, tokens, aislamiento, enumeración, límites de frecuencia, secretos en logs o colas.
+6. Huecos respecto a lo que la spec exige para el hito.
+7. Pasos ambiguos donde el implementador tendría que adivinar algo que importa; un «valorar» o un «o bien» es un
+   hallazgo.
+8. Que cada tarea fija el modelo de implementador y revisor y cabe en el 55 % del contexto.
+
+No modifica el repo en la primera pasada: informe por gravedad en el scratchpad y responde con la ruta. Si el jefe
+se lo pide, aplica las correcciones en el sitio (sin addendums), respeta las decisiones que el jefe dé sobre las
+opciones abiertas y hace una pasada final de coherencia.
+
+## Auditor de cierre de hito
+Arquitecto externo y crítico que no participó en la construcción y no se fía de la documentación ni de los commits:
+lo comprueba en el código y ejecutándolo. Audita todo `main` al cierre contra lo que se pretendía (spec, ADR,
+`.coordinacion/`), no contra sus gustos.
+- Por orden: **arquitectura** (límites, acoplamientos que dolerán en los hitos siguientes, sobreingeniería),
+  **estabilidad** (tests intermitentes: repetir el check y los tests varias veces; concurrencia; medidas de
+  «estabilización» que tapan la causa), **rendimiento** (consultas N+1, índices frente a consultas reales, pools,
+  tamaño de bundle), **seguridad**, **buenas prácticas y mantenibilidad**, y **proceso** (¿las guardas y revisiones
+  cazan lo que deben?, ¿qué se les escapa?).
+- No modifica ningún fichero del repo; si experimenta, en un worktree aparte que borra al terminar.
+- Concreto: fichero y línea, consulta exacta, medida obtenida, corrección propuesta con su coste. Distingue defecto
+  real de elección legítima con la que no coincide.
+- Informe en `.coordinacion/auditorias/<fecha>-<hito>.md`: veredicto en cinco líneas; hallazgos por gravedad (qué,
+  dónde, por qué importa, cómo corregir, en qué hito); lo que está bien y debe preservarse; riesgos para los
+  próximos hitos; recomendación de proceso (qué guarda o paso de revisión añadiría). Responde solo con la ruta.
