@@ -13,9 +13,11 @@ interfaz. Los ids (`w1`, `w1:p1`) los da la respuesta JSON de cada comando: no l
    del mismo sentido.
 2. Arrancar el agente en ese panel (debe estar en el prompt de la shell), con rol, modelo y esfuerzo explícitos:
    ```
-   herdr agent start <hito>-<rol>-<n> --kind claude --pane <pane-id> -- --agent cuadrilla:<rol> --model <modelo> --effort <esfuerzo>
+   herdr agent start <hito>-<rol>-<n> --kind claude --pane <pane-id> -- --agent cuadrilla:<rol> --model <modelo> --effort <esfuerzo> --permission-mode auto
    ```
    Nombre: `[a-z][a-z0-9_-]{0,31}`, único entre agentes vivos. Modelo y esfuerzo, de la tabla de `SKILL.md` §4.
+   `--permission-mode auto` va en la orden y no en el agente: los agentes de plugin ignoran `permissionMode` de su
+   frontmatter, y sin él la sesión se quedaría esperando permisos.
 3. Diálogo de confianza en una carpeta nueva: `herdr agent send-keys <nombre> down enter`.
 4. Enviar el encargo (incluye «no lances agentes» y el formato de la línea final del protocolo):
    ```
@@ -28,8 +30,8 @@ interfaz. Los ids (`w1`, `w1:p1`) los da la respuesta JSON de cada comando: no l
 ```
 herdr agent wait <nombre> --until working; herdr agent wait <nombre>
 ```
-Se lanza en segundo plano y se lee el panel al despertar. Varios hijos: una sola espera que vuelva con el primero
-que termine o escale (`contexto-y-tokens.md`), no un aviso por sesión. Sin sondeo ni `sleep`.
+Se lanza en segundo plano y se lee el panel al despertar. `herdr agent wait` espera a un solo agente y no hay espera múltiple. Con varios hijos: un `herdr agent wait <nombre>`
+en segundo plano por hijo, y atiende al primero que vuelva (`contexto-y-tokens.md`); no uses sondeo. Sin sondeo ni `sleep`.
 
 ## Leer y hablar
 ```

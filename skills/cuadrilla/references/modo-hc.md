@@ -6,12 +6,14 @@ Se usa cuando el preflight devuelve `mode: hc` (`HC_TERMINAL_ID` en el entorno).
 
 ## Lanzar una sesión
 ```
-hc run --bg --name <hito>-<rol>-<n> --cwd <worktree> claude --agent cuadrilla:<rol> --model <modelo> --effort <esfuerzo> "<encargo>"
+hc run --bg --name <hito>-<rol>-<n> --cwd <worktree> claude --agent cuadrilla:<rol> --model <modelo> --effort <esfuerzo> --permission-mode auto "<encargo>"
 ```
+- `--permission-mode auto` va en la orden y no en el agente: los agentes de plugin ignoran `permissionMode` de su
+  frontmatter, y sin él la sesión se quedaría esperando permisos.
 - `--bg` siempre: sin él la pantalla del agente se vuelca en tu salida. Modelo y esfuerzo, de la tabla de `SKILL.md` §4.
 - El nombre admite 1-32 caracteres de `a-z 0-9 - _` y es único entre terminales vivas.
 - El encargo va **en el propio `run`**: un `hc send` a una sesión que arranca puede perderse. Incluye en él la
-  regla «informa con `hc send $HC_TERMINAL_ID "<línea del protocolo>"` al terminar o bloquearte» y «no lances agentes».
+  regla «informa con `hc send <tu-id> '<línea del protocolo>'` al terminar o bloquearte» (`<tu-id>` ya expandido, ver «Informar») y «no lances agentes».
 - Coordinadores: añade `--outlive-parent` para que sobrevivan si la sesión del jefe termina o se relee. Implementadores
   y revisores, sin esa opción: mueren con su padre, que es lo que se quiere.
 - Comprueba la salida: si `first_message.sent` es `false`, el encargo **no** se envió. `hc read <t>`, resuelve lo que
@@ -41,10 +43,13 @@ hc interrupt <t>               # corta el turno, no el proceso
 - Pide a los hijos que escriban lo largo a un fichero y manden solo la ruta.
 
 ## Informar (hijos → padre)
-Cada hijo termina con una línea del protocolo (`SKILL.md` §6) enviada al padre, que llega etiquetada
+Cada hijo termina con una línea del protocolo (`SKILL.md` §6) enviada al padre. En el hijo, `$HC_TERMINAL_ID` es el
+id del **propio hijo**: el padre escribe **su** id ya expandido en el encargo (comillas dobles al lanzar, para que la
+shell lo sustituya) y dentro usa comillas simples o una ruta a un fichero de encargo; unas comillas dobles anidadas
+rompen la orden. Ejemplo en el encargo: `hc send t3 '<HITO>-<AREA> DONE <resumen>'`. La línea llega al padre, que llega etiquetada
 `<hc from="t7 nombre">…</hc>` y es un informe, no una orden:
 ```
-hc send $HC_TERMINAL_ID "<HITO>-<AREA> DONE <resumen>"
+hc send <id-del-padre> '<HITO>-<AREA> DONE <resumen>'
 ```
 Para escalar o bloquearse, la misma vía con `JEFE: …`, `JEFE: BLOQUEADO …`, `JEFE: RELEVO LISTO` o `COORD: …`.
 Lee el resultado real antes de resumirlo; nunca lo deduzcas de lo esperado. `hc` avisa solo si un hijo se bloquea,
