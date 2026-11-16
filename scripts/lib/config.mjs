@@ -1,0 +1,37 @@
+// Lectura y validación de `.coordinacion/cuadrilla.json`, la configuración de cuadrilla de cada proyecto.
+import fs from 'node:fs'
+import path from 'node:path'
+
+export const CONFIG_FILE = '.coordinacion/cuadrilla.json'
+
+function invalid(message) {
+  return new Error(`${CONFIG_FILE} no válido: ${message}`)
+}
+
+const isCommand = value => typeof value === 'string' && value.trim() !== ''
+
+// Devuelve la configuración validada de `repoRoot`; lanza un Error con mensaje en español si falta o no cumple.
+export function loadConfig(repoRoot) {
+  const file = path.join(repoRoot, CONFIG_FILE)
+  if (!fs.existsSync(file)) throw new Error('falta .coordinacion/cuadrilla.json: ejecuta /cuadrilla:init')
+  let config
+  try {
+    config = JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch (error) {
+    throw new Error(`${CONFIG_FILE} no es JSON válido: ${error.message}`)
+  }
+  if (config === null || typeof config !== 'object' || Array.isArray(config)) throw invalid('debe ser un objeto')
+  if (config.version !== 1) throw invalid('version debe ser 1')
+  if (typeof config.cuadrillaVersion !== 'string' || config.cuadrillaVersion === '') throw invalid('cuadrillaVersion debe ser una cadena')
+  if (!Array.isArray(config.areas) || config.areas.length === 0 || !config.areas.every(a => typeof a === 'string' && /^[A-Z0-9-]+$/.test(a))) {
+    throw invalid('areas debe ser una lista no vacía de cadenas en mayúsculas (A-Z, 0-9, -)')
+  }
+  const commands = config.commands
+  if (commands === null || typeof commands !== 'object' || Array.isArray(commands)) throw invalid('commands debe ser un objeto')
+  if (!isCommand(commands.check)) throw invalid('commands.check debe ser una cadena no vacía')
+  for (const key of ['e2e', 'stress']) {
+    if (commands[key] !== null && !isCommand(commands[key])) throw invalid(`commands.${key} debe ser una cadena no vacía o null`)
+  }
+  if (!Array.isArray(config.e2eTriggers) || !config.e2eTriggers.every(p => typeof p === 'string')) throw invalid('e2eTriggers debe ser una lista de cadenas')
+  return config
+}
