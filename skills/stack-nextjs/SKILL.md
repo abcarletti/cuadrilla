@@ -28,13 +28,17 @@ y el diseño en `diseno.md`.
 - Un Client Component no es `async`. Librerías de terceros solo cliente se envuelven en un fichero `'use client'`.
 
 ## Datos y caché
-- Con Cache Components (`cacheComponents: true`, por defecto en apps nuevas): `'use cache'` + `cacheLife` (siempre
+- Con Cache Components (`cacheComponents: true` y `partialPrefetching: true`, ambos explícitos; por defecto en apps nuevas): `'use cache'` + `cacheLife` (siempre
   explícito) + `cacheTag` para lo compartido; lo que depende de la petición (`cookies()`, `headers()`,
   `searchParams`) va dentro de `<Suspense>` con fallback; se pasan los valores extraídos como argumentos a la
-  función cacheada. `connection()` antes de valores por petición (`Date.now()`, `Math.random()`).
+  función cacheada. Antes de `Date.now()`, `Math.random()` o `crypto.randomUUID()`: `await io()` (de
+  `next/cache`, desde 16.3) dentro de `<Suspense>`; en un Client Component, `use(io())`. `connection()` solo si hay que
+  esperar a una petición real (lanza dentro de `'use cache'`).
 - Sin Cache Components, sigue la guía «caching without cache components» de la versión instalada.
-- Mutaciones solo en Server Actions; tras mutar, revalidar con `revalidateTag`/`revalidatePath`. Nunca mutar ni
-  poner cookies durante el render.
+- Mutaciones solo en Server Actions. Tras mutar: `updateTag(tag)` (lee lo escrito al instante) o
+  `revalidateTag(tag, 'max')`; nunca `revalidateTag(tag)` con un argumento (deprecado desde 16). Desde un webhook o
+  Route Handler: `revalidateTag(tag, { expire: 0 })`. `revalidatePath` para rutas. Nunca mutar ni poner cookies
+  durante el render.
 - `error.tsx` por ruta y `loading.tsx`/Suspense para los estados de error y de carga.
 
 ## Server Actions (seguridad)
@@ -42,13 +46,14 @@ y el diseño en `diseno.md`.
   acción** (también propiedad del recurso, contra IDOR), no solo en la página que la contiene.
 - Validar con un esquema todo lo que llega (formularios, params, searchParams, cabeceras).
 - Devolver solo lo que la UI necesita, no el registro de base de datos. Acciones finas que delegan en la capa de datos.
-- Detrás de proxy inverso, `serverActions.allowedOrigins`; en varios servidores, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`
+- Detrás de proxy inverso, `experimental.serverActions.allowedOrigins`; en varios servidores, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`
   fija. Los secretos no viajan en closures de acciones. Limitar la tasa en acciones costosas.
 - Solo `NEXT_PUBLIC_*` llega al cliente: nada secreto con ese prefijo.
 
 ## Lint, deprecados y tipos
 - Desde Next 16 `next lint` no existe: `eslint .` con `eslint.config.mjs` (`eslint-config-next/core-web-vitals` y
-  `eslint-config-next/typescript`). Añadir `@typescript-eslint/no-deprecated` y `tsc --noEmit` al check.
+  `eslint-config-next/typescript`). Añadir `@typescript-eslint/no-deprecated` (exige lint con tipos:
+  `parserOptions.projectService: true`) y `tsc --noEmit` al check.
 - `next/image`, `next/link`, `next/font`; nada de `<img>` ni `<a>` para rutas internas (lo marca el lint).
 - Una API deprecada de Next o React se sustituye; si no hay alternativa se explica en un comentario.
 
@@ -60,6 +65,6 @@ y el diseño en `diseno.md`.
   incluida la acción llamada sin sesión y con la sesión de otro usuario.
 
 ## Comprobación en navegador
-Con la app real (build de producción cuando se pueda), a 360 px (360×780) y en escritorio (1280×800), en claro y
-oscuro, con el plugin `playwright` y capturas a fichero; consola sin errores ni avisos de hidratación; navegación
-por teclado. El detalle de diseño está en `diseno.md`.
+Anchuras, temas y capturas, en `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/diseno.md`. Aquí solo lo propio de
+Next: sobre el build de producción (`next build && next start`), consola sin avisos de hidratación y navegación por
+teclado.

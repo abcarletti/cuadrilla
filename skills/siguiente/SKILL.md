@@ -14,13 +14,10 @@ detalle de abrir un hito, `references/flujo-hito.md`. Argumentos: `$ARGUMENTS`.
    Si no existe, **esta skill no aplica**: ignórala y sigue el proceso propio del proyecto (su `AGENTS.md` y su
    `.coordinacion/`, si lo tiene) como si no se hubiera cargado. Como mucho, menciona una vez y en una línea que
    `/cuadrilla:init` puede montar la cuadrilla, sin insistir. Aquí termina.
-2. **Preflight.** Ejecuta `node ${CLAUDE_PLUGIN_ROOT}/scripts/preflight.mjs`. Si no sale con 0, **para** y presenta al
-   propietario las opciones de instalación exactamente como dice el núcleo (`skills/cuadrilla/SKILL.md`, §2); no sigas
-   hasta que estén las dos puertas. Con ellas en verde, carga el fichero del modo
-   (`hc` → `modo-hc.md`, `herdr` → `modo-herdr.md`, `subagents` → `modo-subagentes.md`, en
-   `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/`) y dilo en una línea.
-3. **Lee `.coordinacion/` entero** (README, estado, decisiones, arquitectura, negocio, pendientes, flujo de agentes)
-   y el plan del hito en curso, si lo hay.
-4. **Abre el hito.** Lee entero `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/flujo-hito.md` y sigue su lista de
-   apertura. Si hay un plan de H0 pendiente (algún comando de `cuadrilla.json` a `null`), el siguiente hito es el H0.
+2. **Preflight.** Ejecuta `node ${CLAUDE_PLUGIN_ROOT}/scripts/preflight.mjs`; si no sale con 0, para y sigue lo que
+   dice `flujo-hito.md` §0 (el núcleo, `skills/cuadrilla/SKILL.md` §2, detalla las opciones de instalación). Con las
+   puertas en verde, carga el fichero del modo que indique el preflight y dilo en una línea.
+3. **Arranque y lectura.** Lo que hay que leer y comprobar al arrancar está en `flujo-hito.md` §0; no se repite aquí.
+4. **Abre el hito.** Lee entero `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/flujo-hito.md` y sigue §0 (retomar
+   o parar), §1 (H0) y §2 (abrir).
 5. Resume al propietario en pocas líneas qué hito abres y por qué, y pregunta solo lo que sea de producto o de datos.

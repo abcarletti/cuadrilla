@@ -15,7 +15,6 @@ Solo lo específico de Go. Lo transversal (TDD, deprecados, huella de dependenci
 - Interfaces pequeñas definidas donde se consumen, no donde se implementan. Devolver structs, aceptar interfaces.
 - Sin `panic` fuera de arranque; sin variables globales mutables; sin `init()` con efectos.
 - Goroutines con dueño: quien las lanza sabe cómo y cuándo terminan (`errgroup`, `context` cancelado).
-- Tiempos en UTC en el servidor (`time.Time`), convertidos solo al mostrar.
 - Los `//nolint` nombran el linter y llevan motivo en la misma línea; uno que ya no suprime nada se borra.
 
 ## Deprecados
@@ -32,19 +31,18 @@ Solo lo específico de Go. Lo transversal (TDD, deprecados, huella de dependenci
 - Las herramientas de desarrollo (generadores, linters, CLIs de migración) van en un **módulo aparte**
   (p. ej. `tools/go.mod`) con directivas `tool`, nunca como `tool` del módulo de producción; así `go build ./...`,
   `go test ./...` y el lint no entran en ellas y `go.sum` de producción se mantiene pequeño.
-- `go mod tidy` sin diff y `govulncheck ./...` limpio en el check del proyecto.
+- `go mod tidy -diff` limpio y `govulncheck ./...` limpio en el check del proyecto.
 - Versiones verificadas con `go list -m -versions` o `go doc`, no de memoria.
 
 ## Tests
 - Tabla de casos con `t.Run` y `t.Parallel()` cuando el caso no comparte estado. `t.Helper()` en los auxiliares.
 - Siempre `go test -race ./...` en el check; el detector de carreras no es opcional.
 - `t.Cleanup` y `t.TempDir()` en vez de limpiar a mano; `testing/synctest` o relojes inyectados en vez de `Sleep`.
-- Tests de integración contra servicios reales (base de datos, cola, almacenamiento) cuando el riesgo está ahí,
-  etiquetados o aislados para que el check los ejecute con el entorno levantado; no se simulan con mocks que
-  repiten la implementación.
+- Integración contra servicios reales: ver `buenas-practicas.md`. En Go, aislados (etiqueta o paquete) para que el
+  check los ejecute con el entorno levantado.
 - Los tests de comportamiento van por la API pública del paquete (`package foo_test`).
 - Un test que falla de forma intermitente se investiga con `-race -count=N` antes de tocar esperas.
 
 ## Comprobación antes de dar por hecho
-`gofmt -l .` vacío, `go vet ./...`, linter, `go test -race ./...`, `go mod tidy` sin diff y el check único del
+`gofmt -l .` vacío, `go vet ./...`, linter, `go test -race ./...`, `go mod tidy -diff` limpio y el check único del
 proyecto (`commands.check`). La salida delante, no de memoria.

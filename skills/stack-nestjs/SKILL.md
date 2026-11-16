@@ -20,15 +20,16 @@ docs.nestjs.com). Sin detalles de ORM, base de datos ni auth: los fija el `AGENT
 - Módulos dinámicos: `forRoot()`/`forRootAsync()` se llama en un único sitio; para compartirlo se reexporta la clase
   del módulo sin volver a llamar a `forRoot()`.
 - Inyección por constructor. Para interfaces se usa un token `Symbol` (en un fichero de constantes) o una clase
-  abstracta; las interfaces no existen en ejecución. Las dependencias circulares se rompen rediseñando, no con
-  `forwardRef`.
-- Ámbito por defecto `SINGLETON`; `REQUEST` o `TRANSIENT` solo con motivo medido (se propagan a quien los inyecta).
+  abstracta; las interfaces no existen en ejecución. Las dependencias circulares se rompen rediseñando; si no se puede,
+  `forwardRef` en ambos lados o `ModuleRef`, con el motivo en un comentario.
+- Ámbito por defecto `SINGLETON`. `REQUEST` sube por la cadena de inyección (coste por petición): solo con motivo
+  medido. `TRANSIENT` da una instancia por consumidor y no se propaga.
 
 ## DTO y validación
 - `ValidationPipe` **global** con `whitelist: true`, `forbidNonWhitelisted: true` y `transform: true`;
   `disableErrorMessages` en producción si no se quiere exponer el detalle.
 - DTO como **clases** con decoradores de `class-validator` (las interfaces no tienen metadatos); importar la clase,
-  no con `import type`. Arrays validados con `ParseArrayPipe` o `@ValidateNested({ each: true })`.
+  no con `import type`. Alternativa: `StandardSchemaValidationPipe` con Zod, Valibot o ArkType. Arrays validados con `ParseArrayPipe` o `@ValidateNested({ each: true })`.
 - Derivar DTO de actualización con `PartialType`/`PickType`/`OmitType` (de `@nestjs/swagger` si se usa Swagger,
   si no de `@nestjs/mapped-types`), sin duplicar decoradores.
 - Parámetros de ruta con pipes (`ParseUUIDPipe`, `ParseIntPipe`). Las respuestas se modelan con DTO de salida, nunca
@@ -48,7 +49,7 @@ docs.nestjs.com). Sin detalles de ORM, base de datos ni auth: los fija el `AGENT
   si falta una variable el proceso no arranca. Coerción y valores por defecto en el esquema; lo obligatorio, sin
   defecto; `getOrThrow()` en vez de `get()`.
 - Configuración tipada con `registerAs()` y `ConfigType`, no cadenas sueltas. Ningún `process.env` fuera de la config.
-- Secretos fuera del repo y de los logs; `.env.example` sin valores reales.
+- Secretos: ver `buenas-practicas.md` (núcleo); `.env.example` sin valores reales.
 
 ## Tests
 - Unitarios junto a la clase (`*.spec.ts`) con `Test.createTestingModule()`; dependencias externas sustituidas con
@@ -60,7 +61,8 @@ docs.nestjs.com). Sin detalles de ORM, base de datos ni auth: los fija el `AGENT
   con cuerpos inválidos y propiedades de más.
 
 ## Lint y deprecados
-- ESLint con `typescript-eslint` y `@typescript-eslint/no-deprecated` activo, `tsc --noEmit` y los tests en el check.
+- ESLint con `typescript-eslint` y `@typescript-eslint/no-deprecated` activo (lint con tipos:
+  `parserOptions.projectService: true`), `tsc --noEmit` y los tests en el check.
 - APIs deprecadas de `@nestjs/*` se sustituyen al subir de versión (leer la guía de migración); si no hay
   alternativa, se explica en un comentario.
 
