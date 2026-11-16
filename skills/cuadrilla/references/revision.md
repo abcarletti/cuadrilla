@@ -34,9 +34,10 @@ implementador y el revisor confirma la corrección.
 10. **Conexiones dentro de transacciones**: ¿alguna llamada dentro de una transacción pide otra conexión, del mismo
     pool o de otro?
 
-Revisor opus `xhigh` cuando la tarea toca seguridad, esquema, permisos, propiedad, sesión, aislamiento o contrato;
-además responde explícitamente: «¿puede un usuario u organización ver o escribir datos de otro?» y «¿puede alguien
-escalar privilegios?».
+Revisor opus `xhigh` cuando la tarea toca seguridad, esquema, permisos, propiedad, sesión, aislamiento o contrato,
+o fija un patrón nuevo que otras heredarán (p. ej. componentes base). En las de seguridad y datos responde además
+explícitamente: «¿puede un usuario u organización ver o escribir datos de otro?» y «¿puede alguien escalar
+privilegios?».
 
 El revisor escribe el informe en un fichero (scratchpad o worktree sin versionar), por gravedad, cada hallazgo con
 fichero y línea, por qué importa y la corrección concreta, y **responde solo con la ruta y el recuento por

@@ -34,7 +34,9 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    hacerlo el mismo revisor si el jefe se lo pide) y **leer el diff**. Hitos pequeños: una pasada; hitos con pieza
    central: dos planificadores y dos pasadas.
 6. Commit de los planes. Brief de cada coordinador: el agente `cuadrilla:coordinador` más hito, plan, tareas,
-   dependencias entre áreas, revisores opus por tarea y los añadidos de `.coordinacion/briefs/`.
+   dependencias entre áreas, revisores opus por tarea, el `mode` del preflight (el coordinador carga el mismo
+   `modo-<mode>.md` para lanzar y esperar a implementadores y revisores, que no lanzan a nadie) y los añadidos de
+   `.coordinacion/briefs/`.
 7. Lanzar los coordinadores y apuntar el hito en curso en `estado.md`.
 8. Mientras trabajan: el jefe espera sin consumir (una sola espera bloqueante), comprueba por sí mismo `main` tras
    cada merge relevante y traslada al propietario solo producto, datos y hallazgos que le afecten. Vigila el
@@ -64,7 +66,8 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
 
 ## 5. Cerrar un hito
 1. Último coordinador en terminar: `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` en el árbol
-   principal. Además, los coordinadores: docs y spec al día, planes del hito borrados, worktrees y ramas borrados,
+   principal. Además, los coordinadores: verificación desde clon limpio, docs y spec al día, planes del hito
+   borrados, worktrees y ramas borrados,
    y resumen de 10 líneas al jefe (`<HITO>-<AREA> DONE`).
 2. Hito con UI: revisión estricta de diseño de **toda** la app antes de enseñarla (`diseno.md`).
 3. **Comprobación propia del jefe** sobre el HEAD final, sin fiarse del DONE: repite `commands.check`, `e2e` y

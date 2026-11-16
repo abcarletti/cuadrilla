@@ -1,6 +1,6 @@
 ---
 name: cuadrilla
-description: Úsala cuando el propietario diga «jefe, vamos con lo siguiente» o pida abrir, continuar o cerrar un hito, lanzar o relevar coordinadores, planificar un hito, revisar, mergear o registrar una tarea, o auditar un cierre, en un proyecto con `.coordinacion/cuadrilla.json`; la cargan también todos los agentes `cuadrilla:*`. Si el proyecto no tiene ese fichero (aunque tenga `.coordinacion/`), no actúa y solo sugiere `/cuadrilla:init`.
+description: Úsala cuando el propietario diga «jefe, vamos con lo siguiente» o pida abrir, continuar o cerrar un hito, lanzar o relevar coordinadores, planificar un hito, revisar, mergear o registrar una tarea, o auditar un cierre, en un proyecto con `.coordinacion/cuadrilla.json`; la cargan también todos los agentes `cuadrilla:*`. Si el proyecto no tiene ese fichero (aunque tenga `.coordinacion/` propio), no aplica: se sigue el proceso propio del proyecto.
 ---
 
 # cuadrilla — metodología de trabajo con agentes
@@ -13,8 +13,9 @@ anterior. **El propietario solo decide producto y datos, y nunca debe ser quien 
 ## 1. ¿Aplica aquí?
 
 1. Busca `.coordinacion/cuadrilla.json` en la raíz del repositorio (`git rev-parse --show-toplevel`).
-2. Si no existe: **para**. No leas ni toques nada más del flujo; responde en una línea que el proyecto no usa
-   cuadrilla y que `/cuadrilla:init` lo prepara (o lo actualiza, si ya tiene `.coordinacion/` propio).
+2. Si no existe, **esta skill no aplica**: ignórala y sigue el proceso propio del proyecto (su `AGENTS.md` y su
+   `.coordinacion/`, si lo tiene) como si no se hubiera cargado; no ejecutes el preflight ni nada de lo que sigue.
+   Como mucho, menciona una vez y en una línea que `/cuadrilla:init` puede montarlo o actualizarlo, sin insistir.
 3. Si existe: sigue. Sus claves (`areas`, `commands.check|e2e|stress`, `e2eTriggers`) mandan sobre cualquier
    ejemplo de este plugin. Un comando a `null` es infraestructura pendiente del H0, nunca «en verde».
 
@@ -29,7 +30,9 @@ pasan. Si sale con otro código, **para** y presenta al propietario las dos opci
 los dos plugins:
 - (a) «Lo instalo yo»: tras su confirmación, ejecuta los comandos de `install.<plugin>.cli` de cada puerta caída.
 - (b) «Lo instalas tú»: dale los pasos de `install.<plugin>.manual` y la nota `install.nota` (reiniciar la sesión).
-Después vuelve a lanzar el preflight. Los agentes lanzados por la cuadrilla no lo repiten.
+Después vuelve a lanzar el preflight. Los agentes lanzados por la cuadrilla no lo repiten: el jefe escribe `mode`
+en el brief de cada coordinador, y el coordinador carga el mismo `references/modo-<mode>.md` para lanzar y esperar
+a implementadores y revisores. Implementadores y revisores no lanzan a nadie.
 
 Con las puertas en verde, carga el fichero del modo y dilo en una línea:
 
@@ -123,7 +126,8 @@ Un coordinador termina su turno **solo** con una de estas líneas; el resto del 
   (dentro del check del proyecto) rechaza las demás.
 - `main` siempre en verde: `commands.check` antes de cada merge, ejecutado por quien mergea.
 - Nada se mergea con hallazgos altos o medios abiertos, de código o de diseño.
-- Repo limpio: sin ficheros sueltos, docs obsoletas, worktrees ni ramas sobrantes (`clean-check`).
+- Repo limpio: sin ficheros sueltos ni docs obsoletas (árbol limpio, que exige `close-milestone`) y sin worktrees
+  ni ramas sobrantes (`clean-check`).
 - `.coordinacion/` al día **en el mismo commit** que deja algo obsoleto; decisiones apuntadas en el momento.
 - Toda medida que sea una mitigación (no una causa demostrada) abre en el mismo commit una entrada en
   `pendientes.md` con el experimento que la confirmaría o la retiraría.

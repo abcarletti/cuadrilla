@@ -16,7 +16,7 @@
 - **Revisor de planes** (`cuadrilla:revisor-plan`): busca lo que haría que un implementador construyera algo
   incorrecto siguiendo el plan al pie de la letra. No modifica el repo en la primera pasada; si el jefe se lo pide,
   aplica luego las correcciones en el sitio (sin addendums). En hitos que fijan una pieza central de producto o de
-  datos, el plan puede pedir un revisor de más nivel (fable) y dos pasadas.
+  datos, el jefe puede pedir un revisor de más nivel (fable) y dos pasadas.
 - **Coordinador** (`cuadrilla:coordinador`, uno por valor de `areas`): ejecuta el plan de su área tarea a tarea con
   implementadores, revisa, mergea, limpia y registra cada tarea con `task-done`. Decide lo técnico de su área y lo
   documenta; escala al jefe solo producto, datos o bloqueos. Es dueño de lo que su área expone a las otras (p. ej.
@@ -45,10 +45,10 @@ el encargo): el valor por defecto de la máquina no debe decidir.
 |---|---|---|
 | Jefe | opus | `high` |
 | Planificador | opus | `xhigh` |
-| Revisor de planes | opus (fable si el plan lo pide para una pieza central) | `xhigh` |
+| Revisor de planes | opus (fable si el jefe lo pide para una pieza central) | `xhigh` |
 | Coordinador | opus | `high` |
 | Implementador | haiku / sonnet / opus | `medium` / `high` / `high` |
-| Revisor de código | sonnet / opus (seguridad, esquema, permisos, propiedad, sesión, aislamiento, contrato) | `high` / `xhigh` |
+| Revisor de código | sonnet / opus (seguridad, esquema, permisos, propiedad, sesión, aislamiento, contrato, componentes base) | `high` / `xhigh` |
 | Revisor estricto de diseño | opus | `high` |
 | Revisor de documentación | sonnet | `medium` |
 | Auditor | fable | `xhigh` |
@@ -63,7 +63,8 @@ ventana de uso.
   sonnet con revisor opus. Las tareas opus largas se parten.
 - **Implementador haiku**: solo tareas puramente mecánicas (renombrados, textos, configuración copiada del plan).
 - **Revisor de código opus `xhigh`**: siempre que la tarea toque seguridad, esquema de datos, permisos, sesión,
-  aislamiento entre usuarios u organizaciones, o el contrato entre áreas.
+  aislamiento entre usuarios u organizaciones, el contrato entre áreas, o un patrón nuevo que otras tareas
+  heredarán (p. ej. componentes base).
 - El cambio lo fija **el plan**, tarea a tarea; el coordinador no lo decide sobre la marcha.
 
 ## Qué lee cada uno antes de empezar
