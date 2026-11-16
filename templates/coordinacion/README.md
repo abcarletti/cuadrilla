@@ -51,7 +51,7 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 
 | Orden | Qué hace |
 |---|---|
-| `node .coordinacion/scripts/task-done.mjs --task "<<ÁREA>> TASK <id>"` | Justo tras el merge `--no-ff`: e2e si toca rutas de `e2eTriggers`, evidencia y línea `DONE` con hash y hora reales. `<ÁREA> HOTFIX <id>` para correcciones fuera de plan |
+| `node .coordinacion/scripts/task-done.mjs --task "<ÁREA> TASK <id>"` | Justo tras el merge `--no-ff`: e2e si toca rutas de `e2eTriggers`, evidencia y línea `DONE` con hash y hora reales. `<ÁREA> HOTFIX <id>` para correcciones fuera de plan |
 | `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Árbol limpio, `clean-check`, check, e2e y stress; solo si todo pasa, evidencia y línea `CERRADO` |
 | `node .coordinacion/scripts/evidence-check.mjs` | Enganchado al check del proyecto: rechaza un `DONE` o `CERRADO` sin evidencia ni commit del script |
 | `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Worktrees y ramas sobrantes; nunca borra nada |

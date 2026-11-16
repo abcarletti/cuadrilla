@@ -12,7 +12,9 @@ agentes o de producto (el resumen de las primeras líneas engaña: las contradic
 1. **Instrucciones de agentes**: `CLAUDE.md`, `AGENTS.md`, `.claude/` (`settings*.json`, `agents/`, `skills/`,
    `commands/`), `.cursor/`, `.github/copilot-instructions.md`, `GEMINI.md`, y los `CLAUDE.md`/`AGENTS.md` de
    subdirectorios (`find . -name CLAUDE.md -o -name AGENTS.md`, sin `node_modules`). Si `CLAUDE.md` importa `@AGENTS.md`,
-   léelos como uno; si no, compáralos línea a línea (`diff` o lectura cruzada).
+   léelos como uno; si no, compáralos línea a línea (`diff` o lectura cruzada). Los de subdirectorios se conservan;
+   si duplican contenido del `AGENTS.md` raíz, se reducen a lo local de su directorio.
+   Si existe `.coordinacion/` (con o sin `cuadrilla.json`), se lee entero: es lo que hay que integrar (§10 y §10 bis).
 2. **Producto y diseño**: `README*`, `PRODUCT.md`, `DESIGN.md`, `docs/` entero por títulos (specs, ADR, requisitos,
    briefs, planes, mediciones), resúmenes sueltos en la raíz (`NOTES.md`, `TODO.md`, `brief-*.md`…).
 3. **Manifiestos y stack real**: `package.json` (raíz y de cada workspace), lockfile (`bun.lock`, `pnpm-lock.yaml`,
@@ -73,8 +75,9 @@ Cada punto es «está» (con la ruta o el comando que lo prueba), «falta» o «
 | Stress | Prueba de carga o de volumen de lo crítico, con un comando | H0; `commands.stress: null` hasta entonces |
 | Revisión independiente | Checklist y revisor por tarea | La aporta cuadrilla |
 
-Para decir «está» basta con que el script exista y llame a lo que dice (léelo). Nunca instales dependencias, ni
-arranques servicios, ni ejecutes órdenes que escriban (builds, migraciones, `db:push`) para comprobarlo.
+Para decir «está» basta con que el script exista y llame a lo que dice (léelo). El diagnóstico solo lee: no ejecuta
+el check ni los tests, no instala dependencias, no arranca servicios ni ejecuta órdenes que escriban. Si un comando
+hay que ejecutarlo para fijarlo, lo hace el montaje (§8).
 
 ## 4. Incongruencias
 
@@ -165,8 +168,8 @@ La plantilla trae valores de ejemplo válidos que `init` sustituye siempre por l
 - `areas`: las de §6.
 - `commands.check`: el check único **si existe y pasa hoy**. Si no existe, el comando que más se acerque y exista
   (p. ej. `turbo check-types && turbo test`) y el H0 lo convierte en el check único; nunca un comando inventado.
-  Si en el diagnóstico no se pudo ejecutar, el informe lo dice y el montaje lo ejecuta antes de fijarlo; si falla,
-  se apunta en `estado.md` y el arreglo es la primera tarea del H0.
+  El diagnóstico no lo ejecuta (solo lee) y el informe lo dice; el montaje lo ejecuta antes de fijarlo y, si falla,
+  lo apunta en `estado.md` y su arreglo es la primera tarea del H0.
 - `commands.e2e` y `commands.stress`: el comando real si existe y funciona; si no, `null` hasta que lo monte el H0.
   `null` deja el cierre «pendiente de H0», nunca verde.
 - `e2eTriggers`: prefijos de las rutas cuyo cambio debe pasar el e2e antes de registrar una tarea (pantallas,
@@ -189,11 +192,30 @@ El H0 se ejecuta con el flujo normal de cuadrilla (`/cuadrilla:siguiente`). En `
 ## 10. Modo actualización
 
 Cuando ya existe `.coordinacion/cuadrilla.json`:
-1. Compara `cuadrillaVersion` con la versión de `plugin.json` y `diff -r` de `.coordinacion/scripts/` frente a
-   `${CLAUDE_PLUGIN_ROOT}/scripts/` (solo los `.mjs` de guardas y `lib/`, sin tests).
+1. Compara `cuadrillaVersion` con la versión de `plugin.json` y las guardas con las del plugin:
+   `diff -r -x '*.test.mjs' -x preflight.mjs ${CLAUDE_PLUGIN_ROOT}/scripts .coordinacion/scripts`.
 2. Pasa `node .coordinacion/scripts/evidence-check.mjs`: falla si `cuadrilla.json` no es válido o si hay un `DONE`
    o `CERRADO` sin evidencia; cualquiera de las dos cosas entra en el informe.
 3. Repite el diagnóstico completo (§1-§6) sobre lo que hay ahora: plantillas nuevas que falten, incongruencias
    nuevas, piezas del H0 que ya existen y siguen a `null` en `cuadrilla.json`.
 4. Informe con el mismo formato, más una sección «Versiones» (plugin, proyecto, scripts que cambian). Se para y
    espera el visto bueno igual que en el montaje.
+5. **Aplicar**, tras el visto bueno, en el worktree y la rama `chore/cuadrilla-update` (desde la rama por defecto,
+   como el montaje): se vuelven a copiar las guardas que cambian (solo `task-done`, `close-milestone`, `evidence-check`,
+   `clean-check` y `lib/` sin tests), se sube `cuadrillaVersion`, se añaden solo las secciones de plantilla que
+   falten sin reescribir lo que hay, y se escribe un plan de H0 solo para las piezas que sigan faltando. Commit `chore: update cuadrilla to <versión>`, sin
+   atribución a IA; merge `--no-ff` solo con el visto bueno del propietario.
+
+## 10 bis. Adopción: `.coordinacion/` sin `cuadrilla.json`
+
+El proyecto ya trabaja con su propio cerebro compartido (p. ej. uno anterior a cuadrilla). Se **integra, nunca se
+pisa**:
+- Cada fichero de `.coordinacion/` que exista se conserva y se completa con las secciones de la plantilla que le
+  falten; la propuesta fichero a fichero dice qué sección se añade a cuál. Lo que el proyecto tenga y la plantilla
+  no (otros ficheros, scripts propios, guardas equivalentes) se queda; si una guarda propia duplica a una de
+  cuadrilla, el informe propone cuál queda y la otra se retira en el H0, no en el montaje.
+- Líneas `DONE` o `CERRADO` anteriores sin evidencia de cuadrilla: el marcador `<!-- evidencia obligatoria desde
+  aquí -->` se pone **debajo** de ellas, para que queden como histórico y `evidence-check` no las mire. El informe
+  lo dice.
+- `AGENTS.md` y `PRODUCT.md` (y `DESIGN.md`) que existan se completan sin pisar; solo se crean si faltan.
+- Áreas y comandos se toman de los que el proyecto ya use, si los tiene.

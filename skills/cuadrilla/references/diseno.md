@@ -5,8 +5,8 @@ puerta del preflight). Los revisores de código y los detectores por texto no ca
 eso hay un revisor estricto de diseño independiente.
 
 ## Documentos
-- `PRODUCT.md` (qué es el producto y para quién) y `DESIGN.md` (el mundo visual decidido) son obligatorios. Se leen
-  antes de escribir un componente.
+- `PRODUCT.md` (qué es el producto y para quién) y `DESIGN.md` (el mundo visual decidido) son obligatorios cuando
+  el proyecto tiene UI. Se leen antes de escribir un componente. Sin UI no hay `DESIGN.md`.
 - Si una tarea necesita algo que `DESIGN.md` no cubre, o lo que dice es mejorable, **se amplía o corrige
   `DESIGN.md` primero**, de forma coherente con lo que ya dice, y se anota en el commit. Nunca se improvisa un
   estilo en el componente.

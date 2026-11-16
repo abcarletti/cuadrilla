@@ -6,7 +6,7 @@ efectos. Tras cada pasada, `git status --short` de la copia salió vacío.
 
 ## Escenario
 
-Copia de zetero (`git clone --branch main --single-branch ~/Proyectos/zetero <scratchpad>/zetero-copia`, sin remoto):
+Copia de zetero (`git clone --branch main --single-branch <ruta de zetero> <scratchpad>/zetero-copia`, sin remoto):
 monorepo bun + turbo con `apps/native` (Expo, `expo-router`, `@expo/ui`), `apps/web` (Astro), `apps/server` (Hono,
 congelado), `packages/*` y `tools/`. `AGENTS.md` (114 líneas, el del generador: «Frontend: astro, native-bare») y
 `CLAUDE.md` (563 líneas, el vivo) difieren. Sin `.coordinacion/`, `PRODUCT.md`, `DESIGN.md`, lint, e2e ni CI.
