@@ -8,8 +8,8 @@ description: Buenas prácticas de Next.js (App Router). Úsala cuando el AGENTS.
 Consultado el 2026-11-16 en la documentación oficial (nextjs.org/docs, páginas actualizadas en octubre de 2026)
 para **Next.js 16.4** (`npm view next version` → 16.4.6). Antes de aplicar nada, comprueba la versión instalada
 (`package.json`) y, si difiere, relee la doc de esa versión (context7 o nextjs.org/docs). Lo transversal
-(deprecados, dependencias, TDD, check único) está en `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/buenas-practicas.md`
-y el diseño en `diseno.md`.
+(deprecados, dependencias, TDD, check único) está en
+`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/buenas-practicas.md` y el diseño en `diseno.md`.
 
 ## Estructura
 - Rutas en `app/` (layouts, pages, `loading`, `error`, `not-found`); código de la feature junto a su ruta o en
@@ -28,7 +28,8 @@ y el diseño en `diseno.md`.
 - Un Client Component no es `async`. Librerías de terceros solo cliente se envuelven en un fichero `'use client'`.
 
 ## Datos y caché
-- Con Cache Components (`cacheComponents: true` y `partialPrefetching: true`, ambos explícitos; por defecto en apps nuevas): `'use cache'` + `cacheLife` (siempre
+- Cache Components viene por defecto en apps nuevas; `partialPrefetching` se fija a mano (si no, aviso). Con
+  `cacheComponents: true` y `partialPrefetching: true` explícitos: `'use cache'` + `cacheLife` (siempre
   explícito) + `cacheTag` para lo compartido; lo que depende de la petición (`cookies()`, `headers()`,
   `searchParams`) va dentro de `<Suspense>` con fallback; se pasan los valores extraídos como argumentos a la
   función cacheada. Antes de `Date.now()`, `Math.random()` o `crypto.randomUUID()`: `await io()` (de
@@ -46,8 +47,9 @@ y el diseño en `diseno.md`.
   acción** (también propiedad del recurso, contra IDOR), no solo en la página que la contiene.
 - Validar con un esquema todo lo que llega (formularios, params, searchParams, cabeceras).
 - Devolver solo lo que la UI necesita, no el registro de base de datos. Acciones finas que delegan en la capa de datos.
-- Detrás de proxy inverso, `experimental.serverActions.allowedOrigins`; en varios servidores, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`
-  fija. Los secretos no viajan en closures de acciones. Limitar la tasa en acciones costosas.
+- Detrás de proxy inverso, `experimental.serverActions.allowedOrigins`; en varios servidores,
+  `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` fija. Los secretos no viajan en closures de acciones. Limitar la tasa en
+  acciones costosas.
 - Solo `NEXT_PUBLIC_*` llega al cliente: nada secreto con ese prefijo.
 
 ## Lint, deprecados y tipos

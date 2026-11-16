@@ -111,8 +111,9 @@ montaje: pregunta.
 
 En modo actualización, el paso 5 es «Aplicar» de `diagnostico.md` §10 (rama `chore/cuadrilla-update`), con el
 mismo merge. Resume al propietario qué se ha montado y cómo verlo (rama y worktree). **Solo con su visto bueno**:
-merge `--no-ff` a la rama por defecto (`merge: set up cuadrilla`), borrar worktree y rama. Sin push salvo que lo pida. El siguiente paso es el H0
-con `/cuadrilla:siguiente`.
+merge `--no-ff` a la rama por defecto (`merge: set up cuadrilla`; en actualización,
+`merge: update cuadrilla to <versión>`), borrar worktree y rama. Sin push salvo que lo pida. El siguiente paso es el
+H0 con `/cuadrilla:siguiente`.
 
 ## Errores típicos
 

@@ -5,7 +5,8 @@ Este es el guion de «jefe, vamos con lo siguiente». Cómo se lanza, se espera 
 
 ## 0. Al arrancar la sesión del jefe
 1. Comprobación de `cuadrilla.json` y preflight (`SKILL.md` §1 y §2).
-2. Leer `.coordinacion/` entero (`estado.md` primero, sobre todo «Por dónde continuar»), `AGENTS.md`, y comprobar
+2. Leer `.coordinacion/` entero (`estado.md` primero, sobre todo «Por dónde continuar»; también la última auditoría
+   de `auditorias/`, no solo lo que `pendientes.md` copió de ella), `AGENTS.md`, y comprobar
    `git log`, `git worktree list` y las sesiones vivas del modo.
 3. Si hay trabajo a medias (un coordinador con relevo pendiente, worktrees vivos), se retoma eso antes de abrir nada.
 4. Si `estado.md` dice que el último hito está cerrado y auditado a la espera del propietario, y el propietario no

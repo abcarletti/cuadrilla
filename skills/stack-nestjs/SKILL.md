@@ -20,8 +20,8 @@ docs.nestjs.com). Sin detalles de ORM, base de datos ni auth: los fija el `AGENT
 - Módulos dinámicos: `forRoot()`/`forRootAsync()` se llama en un único sitio; para compartirlo se reexporta la clase
   del módulo sin volver a llamar a `forRoot()`.
 - Inyección por constructor. Para interfaces se usa un token `Symbol` (en un fichero de constantes) o una clase
-  abstracta; las interfaces no existen en ejecución. Las dependencias circulares se rompen rediseñando; si no se puede,
-  `forwardRef` en ambos lados o `ModuleRef`, con el motivo en un comentario.
+  abstracta; las interfaces no existen en ejecución. Las dependencias circulares se rompen rediseñando; si no se
+  puede, `forwardRef` en ambos lados o `ModuleRef`, con el motivo en un comentario.
 - Ámbito por defecto `SINGLETON`. `REQUEST` sube por la cadena de inyección (coste por petición): solo con motivo
   medido. `TRANSIENT` da una instancia por consumidor y no se propaga.
 
@@ -29,7 +29,8 @@ docs.nestjs.com). Sin detalles de ORM, base de datos ni auth: los fija el `AGENT
 - `ValidationPipe` **global** con `whitelist: true`, `forbidNonWhitelisted: true` y `transform: true`;
   `disableErrorMessages` en producción si no se quiere exponer el detalle.
 - DTO como **clases** con decoradores de `class-validator` (las interfaces no tienen metadatos); importar la clase,
-  no con `import type`. Alternativa: `StandardSchemaValidationPipe` con Zod, Valibot o ArkType. Arrays validados con `ParseArrayPipe` o `@ValidateNested({ each: true })`.
+  no con `import type`. Alternativa: `StandardSchemaValidationPipe` con Zod, Valibot o ArkType. Arrays validados
+  con `ParseArrayPipe` o `@ValidateNested({ each: true })`.
 - Derivar DTO de actualización con `PartialType`/`PickType`/`OmitType` (de `@nestjs/swagger` si se usa Swagger,
   si no de `@nestjs/mapped-types`), sin duplicar decoradores.
 - Parámetros de ruta con pipes (`ParseUUIDPipe`, `ParseIntPipe`). Las respuestas se modelan con DTO de salida, nunca

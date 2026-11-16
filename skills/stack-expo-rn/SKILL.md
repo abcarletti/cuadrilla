@@ -7,8 +7,9 @@ description: Comprobaciones de apps móviles Expo y React Native. Úsala cuando 
 
 La doctrina de arquitectura (navegación nativa, `@expo/ui`, NativeWind y CVA, feature vs shared) está en la skill de
 usuario **`arquitectura-rn`**: se invoca al arrancar la app, crear una pantalla o un componente y no se duplica
-aquí. Si no está instalada, se avisa al jefe y no se improvisa la doctrina. Esta skill añade solo la comprobación y el control que exige cuadrilla. Lo de diseño de interfaz
-(`impeccable`, `DESIGN.md`) está en `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/diseno.md`.
+aquí. Si no está instalada, se avisa al jefe y no se improvisa la doctrina. Esta skill añade solo la comprobación y
+el control que exige cuadrilla. Lo de diseño de interfaz (`impeccable`, `DESIGN.md`) está en
+`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/diseno.md`.
 
 ## Comprobación en simulador (obligatoria en toda tarea de UI)
 Simulador iOS **y** emulador Android, en claro **y** oscuro, con capturas a fichero (nunca árboles de accesibilidad

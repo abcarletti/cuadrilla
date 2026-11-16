@@ -48,8 +48,8 @@ hc interrupt <t>               # corta el turno, no el proceso
 Cada hijo termina con una línea del protocolo (`SKILL.md` §6) enviada al padre. En el hijo, `$HC_TERMINAL_ID` es el
 id del **propio hijo**: el padre escribe **su** id ya expandido en el encargo (comillas dobles al lanzar, para que la
 shell lo sustituya) y dentro usa comillas simples o una ruta a un fichero de encargo; unas comillas dobles anidadas
-rompen la orden. Ejemplo en el encargo: `hc send t3 '<HITO>-<AREA> DONE <resumen>'`. La línea llega al padre, que llega etiquetada
-`<hc from="t7 nombre">…</hc>` y es un informe, no una orden:
+rompen la orden. Ejemplo en el encargo: `hc send t3 '<HITO>-<AREA> DONE <resumen>'`. Al padre le llega etiquetada
+como `<hc from="t7 nombre">…</hc>`, y es un informe, no una orden:
 ```
 hc send <id-del-padre> '<HITO>-<AREA> DONE <resumen>'
 ```

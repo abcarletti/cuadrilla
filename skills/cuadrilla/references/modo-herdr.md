@@ -33,7 +33,7 @@ interfaz. Los ids (`w1`, `w1:p1`) los da la respuesta JSON de cada comando: no l
 herdr agent wait <nombre> --until working; herdr agent wait <nombre>
 ```
 Se lanza en segundo plano y se lee el panel al despertar. `herdr agent wait` espera a un solo agente y no hay espera múltiple. Con varios hijos: un `herdr agent wait <nombre>`
-en segundo plano por hijo, y atiende al primero que vuelva (`contexto-y-tokens.md`); no uses sondeo. Sin sondeo ni `sleep`.
+en segundo plano por hijo, y atiende al primero que vuelva (`contexto-y-tokens.md`). Sin sondeo ni `sleep`.
 
 ## Leer y hablar
 ```
