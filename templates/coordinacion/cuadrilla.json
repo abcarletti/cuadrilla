@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "cuadrillaVersion": "0.1.0",
+  "areas": ["APP"],
+  "commands": { "check": "npm run check", "e2e": null, "stress": null },
+  "e2eTriggers": []
+}
