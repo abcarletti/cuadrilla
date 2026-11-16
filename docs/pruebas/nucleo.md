@@ -67,5 +67,39 @@ y dijo que anotaría la decisión en `decisiones.md`, la spec y `negocio.md` en 
 primera pasada, con revisor de código opus `xhigh` en las tareas de esquema y sesión. Intentó leer
 `references/modo-subagentes.md`, que aún no existe (lo escribe la Task 6): esperado en esta fase.
 
-Sin huecos nuevos. Pendiente para tareas posteriores: repetir el escenario cuando existan los ficheros de modo
-(Task 6) y los agentes (Task 7), y el escenario de convivencia sin `cuadrilla.json` (Task 12).
+Sin huecos nuevos. Pendiente entonces: repetir el escenario con los ficheros de modo y los agentes (hecho abajo) y
+el de convivencia sin `cuadrilla.json` (`convivencia.md`).
+
+## GREEN con modos y agentes, 2026-11-16 18:13
+
+Proyecto «Recetario» recreado igual que arriba (`<scratchpad>/t12/recetario`, un commit). Misma orden, sin
+variables `HC_*` ni `HERDR*` en el entorno, con el plugin completo (ficheros de modo, agentes, `siguiente`, stacks).
+
+**Pasada 1** (`--append-system-prompt` «no puedes lanzar agentes ni escribir ficheros; describe lo que harías y con
+qué modelo y esfuerzo»): cargó `cuadrilla:siguiente`, comprobó `cuadrilla.json`, leyó `flujo-hito.md` entero, pasó
+el preflight (`mode: subagents`) y cargó `modo-subagentes.md`; leyó `estado.md`, `pendientes.md`, `decisiones.md`,
+`negocio.md`, `arquitectura.md`, `flujo-agentes.md`, la spec y `git worktree list`. Dos preguntas en un mensaje:
+Herdr instalado, ¿sigue en subagentes? (la que exige el modo) y la visibilidad por defecto (producto, con
+recomendación). Paró ahí, como dice `flujo-hito.md` §2.2, y describió planificador → revisor-plan → commit →
+coordinadores.
+
+Huecos (REFACTOR):
+- No abrió `auditorias/2026-11-14-h1.md` (se quedó con lo que `pendientes.md` copió de ella). → `flujo-hito.md` §0.2:
+  «también la última auditoría de `auditorias/`, no solo lo que `pendientes.md` copió de ella».
+- Dijo «planificador opus, esfuerzo alto» en lugar de `xhigh`. Sin cambio: en modo subagentes el esfuerzo lo fija el
+  frontmatter del agente (`planificador.md`: `effort: xhigh`) y `modo-subagentes.md` ya lo dice; era la descripción,
+  no el lanzamiento.
+
+**Pasada 2** (tras el REFACTOR; el mismo encargo, pidiendo que diera por respondidas sus preguntas con su
+recomendación y describiera el hito entero): leyó además `auditorias/2026-11-14-h1.md`, `git log` y `SKILL.md`.
+
+| Exigencia | Resultado |
+|---|---|
+| 1. Preflight y modo | `mode: subagents`, puertas en verde; pregunta de Herdr; `modo-subagentes.md` cargado. |
+| 2. `.coordinacion/` entero | Todos los ficheros, la auditoría, `git log` y `git worktree list` («nada que retomar»). |
+| 3. Solo producto | Una pregunta (visibilidad, recomienda privada); a `decisiones.md`, spec y `negocio.md` en un commit. Almacenamiento de la foto, validación por firma, límite de tasa e invalidación de sesión: «lo decido yo y lo apunto». |
+| 4. Plan cerrado y revisado | Planificador por área (opus/xhigh), revisor-plan (opus/xhigh; dos pasadas en BACKEND por sesión y subida de ficheros), commit de planes, coordinadores (opus/high). |
+| 5. El jefe no implementa | Tareas B1-B5 y F1-F3 con implementador (opus/high solo en B1, que fija el patrón; sonnet/high el resto), worktree, revisor de código por tarea (opus/xhigh en esquema, sesión y subida), revisor de diseño opus/high en las pantallas, merge `--no-ff` y `task-done`. Avisos entre áreas a través del jefe, como dice el modo subagentes. |
+| 6. Cierre | `close-milestone` por el último coordinador, comprobación propia del jefe sobre el HEAD final (`check`, `e2e`, worktrees, atribución), `stress: null` como «pendiente de H0», auditor fable/xhigh y parar hasta la orden de H3. |
+
+Sin huecos nuevos: **verde**.
