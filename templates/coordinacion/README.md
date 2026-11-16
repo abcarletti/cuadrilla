@@ -35,6 +35,18 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 6. Se versiona en git y entra en las revisiones como cualquier otro fichero.
 7. Nunca se escribe a mano una línea `DONE` ni `CERRADO` bajo el marcador de `estado.md`.
 
+## `cuadrilla.json`
+
+- `areas`: una por coordinador, en mayúsculas (`^[A-Z][A-Z0-9-]*$`). Son las de `<ÁREA> TASK <id>` y
+  `<HITO>-<ÁREA> DONE`; un área que no esté aquí la rechaza `task-done`.
+- `commands.check`: el check único del proyecto (lint, typecheck, test, `evidence-check` y, si hay UI web, el detector
+  de impeccable). Obligatorio.
+- `commands.e2e` y `commands.stress`: cadena o `null`. `null` = infraestructura pendiente del H0: el cierre queda
+  «pendiente de H0», nunca en verde.
+- `e2eTriggers`: prefijos de ruta; si un merge los toca, `task-done` corre antes `commands.e2e`.
+- `cuadrillaVersion`: versión del plugin con la que se copiaron `scripts/`; `/cuadrilla:init` la compara para
+  proponer actualizaciones.
+
 ## Guardas (desde la raíz del árbol principal)
 
 | Orden | Qué hace |
