@@ -69,7 +69,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
     const orphans = findOrphans({
       mainPath: worktrees[0].path,
       worktrees,
-      branches: git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter(Boolean),
+      branches: git('for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads').split('\n').filter(Boolean),
       allow,
     })
     if (orphans.length === 0) {

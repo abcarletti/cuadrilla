@@ -66,11 +66,11 @@ export function checkEvidence(line, evidence, config) {
     if (evidence.check?.exitCode !== 0) problems.push('el comando check no salió con 0')
     if (!runOrPending(evidence.e2e, config, 'e2e')) problems.push('el e2e no está en verde ni pendiente (H0)')
     if (!runOrPending(evidence.stress, config, 'stress')) problems.push('el stress no está en verde ni pendiente (H0)')
-    // Si la línea anuncia pendientes, deben ser exactamente los de la evidencia.
-    if (pending !== undefined) {
-      const real = ['e2e', 'stress'].filter(key => typeof evidence[key]?.pending === 'string').join(', ')
-      if (pending !== ` (pendiente de H0: ${real})`) problems.push(`la anotación de pendientes de la línea no coincide con la evidencia (pendientes reales: ${real || 'ninguno'})`)
-    }
+    // La anotación va si y solo si hay pendientes, y lista exactamente esos en el orden e2e, stress:
+    // un cierre con pendientes nunca puede leerse como verde.
+    const real = ['e2e', 'stress'].filter(key => typeof evidence[key]?.pending === 'string')
+    const expected = real.length > 0 ? ` (pendiente de H0: ${real.join(', ')})` : ''
+    if ((pending ?? '') !== expected) problems.push(`la anotación de pendientes de la línea (${pending?.trim() ?? 'ninguna'}) no coincide con la evidencia (pendientes reales: ${real.join(', ') || 'ninguno'})`)
   }
   return problems
 }

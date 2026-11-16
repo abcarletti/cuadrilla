@@ -110,6 +110,13 @@ test('accepts a CERRADO with e2e and stress pending only when both commands are 
   assert.equal(run({ lines: [pendingLine], evidence, info: milestoneInfo, cfg: config }).length, 1)
 })
 
+test('rejects an unannotated CERRADO whose evidence has pending runs', () => {
+  const evidence = { [MILESTONE_JSON]: milestoneEvidence({ e2e: { pending: 'H0' }, stress: { pending: 'H0' } }) }
+  const errors = run({ lines: [milestoneLine], evidence, info: milestoneInfo, cfg: nullConfig })
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /anotación/)
+})
+
 test('accepts a DONE with screens and a pending e2e only when the command is null', () => {
   const evidence = { [TASK_JSON]: taskEvidence({ screens: true, e2e: { pending: 'H0' } }) }
   assert.deepEqual(run({ evidence, cfg: nullConfig }), [])

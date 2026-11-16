@@ -96,13 +96,14 @@ test('checkEvidence accepts a pending e2e (H0) and non-Playwright results withou
 })
 
 test('checkEvidence for a milestone needs check, e2e and stress in green or pending', () => {
-  const line = 'H2C CERRADO 2026-11-11 12:00 aaaaaaa'
+  const line = 'H2C CERRADO (pendiente de H0: e2e, stress) 2026-11-11 12:00 aaaaaaa'
+  const plain = 'H2C CERRADO 2026-11-11 12:00 aaaaaaa'
   const ok = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0, seconds: 1 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' } }
   assert.deepEqual(checkEvidence(line, ok, config), [])
-  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { exitCode: 0, seconds: 1 }, stress: { exitCode: 0, seconds: 1 } }, config), [])
+  assert.deepEqual(checkEvidence(plain, { ...ok, e2e: { exitCode: 0, seconds: 1 }, stress: { exitCode: 0, seconds: 1 } }, config), [])
   assert.equal(checkEvidence(line, { ...ok, check: { exitCode: 1 } }, config).length, 1)
-  assert.equal(checkEvidence(line, { ...ok, stress: { exitCode: 2, seconds: 1 } }, config).length, 1)
-  assert.equal(checkEvidence(line, { ...ok, e2e: undefined }, config).length, 1)
+  assert.equal(checkEvidence(plain, { ...ok, e2e: { exitCode: 0 }, stress: { exitCode: 2, seconds: 1 } }, config).length, 1)
+  assert.equal(checkEvidence('H2C CERRADO (pendiente de H0: stress) 2026-11-11 12:00 aaaaaaa', { ...ok, e2e: undefined }, config).length, 1)
 })
 
 test('a malformed line is a candidate and fails the strict match', () => {
@@ -124,8 +125,8 @@ test('pending is accepted only when the command is null in the config', () => {
   assert.deepEqual(checkEvidence(line, ok, config), [])
   assert.equal(checkEvidence(line, ok, configured).length, 1)
   const close = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0 }, e2e: { exitCode: 0 }, stress: { pending: 'H0' } }
-  assert.equal(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', close, configured).length, 1)
-  assert.deepEqual(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', close, { ...configured, commands: { ...configured.commands, stress: null } }), [])
+  assert.equal(checkEvidence('H2C CERRADO (pendiente de H0: stress) 2026-11-11 12:00 aaaaaaa', close, configured).length, 1)
+  assert.deepEqual(checkEvidence('H2C CERRADO (pendiente de H0: stress) 2026-11-11 12:00 aaaaaaa', close, { ...configured, commands: { ...configured.commands, stress: null } }), [])
 })
 
 test('a CERRADO line may carry the pending-H0 annotation, and only a CERRADO line', () => {
@@ -154,4 +155,11 @@ test('the pending annotation must match the pending runs of the evidence', () =>
   assert.deepEqual(checkEvidence(at.replace('%s', 'e2e, stress'), ok, config), [])
   assert.match(checkEvidence(at.replace('%s', 'e2e'), ok, config)[0], /pendiente/)
   assert.match(checkEvidence(at.replace('%s', 'e2e, stress'), { ...ok, stress: { exitCode: 0, seconds: 1 } }, config)[0], /pendiente/)
+})
+
+test('a CERRADO with pending runs needs the annotation, and without pending runs it must not carry one', () => {
+  const ok = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' } }
+  assert.match(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', ok, config)[0], /anotación/)
+  const green = { ...ok, e2e: { exitCode: 0 }, stress: { exitCode: 0 } }
+  assert.match(checkEvidence('H2C CERRADO (pendiente de H0: e2e) 2026-11-11 12:00 aaaaaaa', green, config)[0], /anotación/)
 })

@@ -123,3 +123,12 @@ test('a failing command stops the close and writes nothing', t => {
     assert.equal(fs.existsSync(path.join(dir, '.coordinacion/evidencias')), false)
   }
 })
+
+test('a check command that dirties the tree exits 1 and writes nothing', t => {
+  const { dir, git } = repo(t, { check: 'touch stray.txt' })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /sucio/)
+  assert.equal(git('log', '--format=%s').trim(), 'chore: first')
+  assert.equal(fs.existsSync(path.join(dir, '.coordinacion/evidencias')), false)
+})

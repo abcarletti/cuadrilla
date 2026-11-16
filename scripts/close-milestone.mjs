@@ -89,6 +89,7 @@ async function main() {
 
   const { recordedAt, offset } = stamp()
   const evidenceFile = `.coordinacion/evidencias/${milestone}-${sha.slice(0, 7)}.json`
+  // Con recuentos a 0 (runner que no es Playwright) la única evidencia es exitCode: pérdida consciente frente a exigir passed>0.
   // Solo Playwright da recuentos; otros runners guardan únicamente exitCode y seconds.
   const e2eSummary = e2e ? parseE2E(e2e.output) : {}
   const evidence = {
