@@ -47,14 +47,17 @@ hc run --bg --name <hito>-<rol>-<n> --cwd <worktree> --label herdr.space=<espaci
   No reenvíes a ciegas: léelo antes, puede haber llegado.
 - Sin plantilla ni `--cwd` explícito, la sesión nace en el directorio donde corre `hc`: pasa siempre `--cwd`.
 
-## Esperar (nunca `sleep` ni sondeo)
+## Esperar (nunca `sleep` ni sondeo, y siempre con plazo)
 ```
-hc wait --children any      # novedad del siguiente hijo, o un mensaje para ti
-hc wait --children all      # hasta que ninguno trabaje
-hc wait <t>                 # una sola sesión
+hc wait --children any --timeout 1200      # novedad del siguiente hijo, o un mensaje para ti
+hc wait <t> --timeout 1200                 # una sola sesión
 ```
-- Un `reason: timeout` (180 s por defecto, `--timeout <s>`) es un aviso, no un fallo: vuelve a esperar.
-- Un `reason: message` significa que el mensaje llega como tu siguiente entrada; no se lee con `hc read`.
+- **Nunca sin `--timeout`** (en segundos; 1200 = los `heartbeat.staleMinutes` por defecto, 20 min; si el proyecto los
+  cambia, el plazo es ese). `hc wait --children all` tampoco se usa sin él.
+- Un `reason: timeout` no es un fallo ni invita a volver a esperar sin más: es el momento de la comprobación de
+  `flujo-hito.md` §10 (`hc ls`, último commit de cada rama, `hc read --lines <N> <t>` de quien no avance).
+- Un `reason: message` significa que el mensaje llega como tu siguiente entrada; no se lee con `hc read`. Si empieza
+  por `LATIDO:`, se atiende como un plazo vencido (§10).
 - Una sola espera bloqueante por turno de supervisión, no una por sesión (`contexto-y-tokens.md`).
 
 ## Leer y hablar
@@ -80,6 +83,22 @@ hc send <id-del-padre> '<HITO>-<AREA> DONE <resumen>'
 Para escalar o bloquearse, la misma vía con `JEFE: …`, `JEFE: BLOQUEADO …`, `JEFE: RELEVO LISTO` o `COORD: …`.
 Lee el resultado real antes de resumirlo; nunca lo deduzcas de lo esperado. `hc` avisa solo si un hijo se bloquea,
 falla o sale: entonces `hc read <t>`.
+
+## Latido
+El jefe lanza **un solo latido** al abrir el hito (`flujo-hito.md` §2.8 y §10), con un `--hc` por coordinador y otro
+para él mismo, y sin etiquetas de Herdr: no es una sesión de agente y no debe salir en la ventana:
+```
+hc run --bg --no-notify --outlive-parent --name <hito>-latido --cwd <árbol principal> node .coordinacion/scripts/heartbeat.mjs --hc <nombre-del-coordinador> --hc "$HC_TERMINAL_ID"
+```
+- Repite `--hc <nombre>` por cada coordinador vivo. El mensaje `LATIDO: …` le llega a esa sesión como un `hc send`, y
+  cada coordinador atiende solo las ramas de los worktrees que creó él.
+- `--hc "$HC_TERMINAL_ID"` (comillas dobles: la shell del jefe lo expande al lanzar) hace al jefe un destino más: así
+  le llegan los avisos de las ramas que no atiende ningún coordinador. Recibe también los de las ramas de los
+  coordinadores; solo atiende las que nadie atiende.
+- `--no-notify` evita que sus salidas se escriban en el padre, y `--outlive-parent` lo mantiene si el jefe se relee.
+- Si un coordinador se releva o se añade otro, se relanza el latido con la lista al día (`hc kill <hito>-latido` y
+  `hc run` otra vez).
+- Al cerrar el hito: `hc kill <hito>-latido`.
 
 ## Worktrees
 `hc` no tiene comando de worktrees. Los crea y borra el coordinador con git, rutas literales:

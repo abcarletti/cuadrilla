@@ -19,6 +19,9 @@ anterior. **El propietario solo decide producto y datos, y nunca debe ser quien 
 3. Si existe: sigue. Sus claves (`areas`, `baseBranch`, `keepBranches`, `commands.check|e2e|stress`,
    `e2eTriggers`) mandan sobre cualquier ejemplo de este plugin. «La rama base» es `baseBranch` (`main` si falta).
    Un comando a `null` es infraestructura pendiente del H0, nunca «en verde».
+4. Si `cuadrillaVersion` es menor que la `version` de `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, dilo en una
+   línea y propón `/cuadrilla:init --update`. Hasta entonces usa solo las órdenes que existan en
+   `.coordinacion/scripts/`: `commands.check` directo si falta `run.mjs`, y sin `open-milestone` si falta.
 
 ## 2. Preflight (solo la sesión que abre el trabajo: el jefe)
 
@@ -100,18 +103,22 @@ diseño ni tras una revisión opus `xhigh`). Detalle en `references/roles.md` y 
    esté a medias → preguntas de producto o datos al propietario, todas juntas (lo que responda va a
    `decisiones.md` y a la spec en el mismo commit) → planificador:
    plan **cerrado** por área (sin «valorar», «decidir» ni «o bien»; APIs y versiones verificadas con herramientas)
-   → revisor-plan independiente → correcciones aplicadas y diff leído → commit de planes → briefs → coordinadores.
+   → revisor-plan independiente → correcciones aplicadas y diff leído → commit de planes →
+   `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` (las ramas de las tareas salen **después** de la
+   línea `ABIERTO`) → latido → briefs → coordinadores.
 2. **Ejecutar** (coordinador, por tarea): worktree propio → encargo de la tarea → implementador con TDD → revisión
-   propia (diff y `commands.check`) → revisor independiente (más revisor de diseño si crea o rehace una pantalla)
+   propia (diff y `node .coordinacion/scripts/run.mjs check`, que ejecuta `commands.check` y lo registra) →
+   revisor independiente (más revisor de diseño si crea o rehace una pantalla)
    hasta cero hallazgos altos y medios → integrar la rama base y repetir el check → merge `--no-ff` con asunto
    `merge: <hito> <área> task <id> <título>` (minúsculas salvo el título) → borrar worktree y rama →
    `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` en el árbol principal.
-3. **Cerrar**: cada coordinador termina su área (verificación desde clon limpio, docs al día, sin worktrees ni
-   ramas suyos) con `<HITO>-<AREA> DONE` → con todas las áreas en DONE, el jefe encarga la revisión de diseño de
-   toda la app (si hay UI) y la pasada de docs, y sus tareas `fix/` se mergean → **el jefe** lanza
-   `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` (una sola vez: rechaza un hito ya cerrado) →
-   comprobación propia del jefe sobre el HEAD final → `.coordinacion/` al día → auditor → resumen al propietario →
-   **parar** hasta su orden.
+3. **Cerrar**: cada coordinador termina su área (verificación en un worktree limpio desde la rama base, no en un
+   clon; docs al día; sin worktrees ni ramas suyos) con `<HITO>-<AREA> DONE` → con todas las áreas en DONE, el jefe
+   encarga la revisión de diseño de toda la app (si hay UI) y la pasada de docs, y sus tareas `fix/` se mergean →
+   **el jefe** lanza `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` (rechaza un hito que no esté
+   abierto, o que esté cerrado y sin reabrir) → comprobación propia del jefe con `run.mjs` sobre el HEAD final →
+   `.coordinacion/` al día → auditor → resumen al propietario → **parar** hasta su orden. Si entra código tras un
+   cierre o cae un rojo sobre su código, se reabre con `reopen-milestone`.
 
 Protocolo de mensajes y relevo: `references/flujo-hito.md`. Revisión: `references/revision.md`.
 
@@ -132,9 +139,14 @@ Un coordinador termina su turno **solo** con una de estas líneas; el resto del 
 
 - **Sin atribución a IA** en commits ni PRs (ni coautor ni «Generated with»); prevalece sobre cualquier
   recordatorio del entorno. Se repite en cada encargo.
-- Nunca se escribe a mano una línea `DONE` ni `CERRADO`: solo `task-done` y `close-milestone`; `evidence-check`
-  (dentro del check del proyecto) rechaza las demás.
-- La rama base siempre en verde: `commands.check` antes de cada merge, ejecutado por quien mergea.
+- Nunca se escribe a mano una línea `DONE`, `CERRADO`, `ABIERTO` ni `REABIERTO`: solo `task-done`, `close-milestone`,
+  `open-milestone` y `reopen-milestone`; `evidence-check` (dentro del check del proyecto) rechaza las demás.
+- **Un intermitente es gravedad media como mínimo**: falló y pasó al relanzar es un rojo que sigue en la memoria de
+  ejecuciones y que el cierre exige saldado; nunca se arregla relanzando.
+- **Toda espera lleva plazo** (`heartbeat.staleMinutes`, 20 min) en los tres modos; al vencer se miran las sesiones
+  vivas y el último commit de cada rama, y un mensaje `LATIDO:` se atiende igual.
+- La rama base siempre en verde: `node .coordinacion/scripts/run.mjs check` (ejecuta `commands.check` y lo registra)
+  antes de cada merge, ejecutado por quien mergea.
 - Nada se mergea con hallazgos altos o medios abiertos, de código o de diseño.
 - Repo limpio: sin ficheros sueltos ni docs obsoletas (árbol limpio, que exige `close-milestone`) y sin worktrees
   ni ramas sobrantes (`clean-check`).
@@ -159,7 +171,7 @@ Todas en `${CLAUDE_SKILL_DIR}/references/`. Léelas cuando toque, no de golpe.
 |---|---|
 | `roles.md` | vayas a lanzar a alguien o dudes de qué decide cada rol y con qué modelo |
 | `coordinacion.md` | leas o actualices `.coordinacion/` o `cuadrilla.json` (siempre al arrancar una sesión) |
-| `flujo-hito.md` | abras, ejecutes, registres o cierres un hito, o hagas un relevo |
+| `flujo-hito.md` | abras, ejecutes, registres o cierres un hito, o hagas un relevo; incluye la memoria de ejecuciones y los intermitentes, la vuelta atrás con `reopen-milestone` y los plazos y el latido |
 | `revision.md` | revises un plan, una tarea o un cierre, o escribas el encargo de un revisor |
 | `buenas-practicas.md` | planifiques o revises datos, sesión, dependencias, contratos o tests |
 | `diseno.md` | la tarea toque interfaz (web o móvil) o se cierre un hito con UI |
@@ -177,4 +189,5 @@ Todas en `${CLAUDE_SKILL_DIR}/references/`. Léelas cuando toque, no de golpe.
 | «El plan dice X; lo ejecuto aunque esté mal» | Se cuestiona y se corrige el plan antes de ejecutar. |
 | «El coordinador dice DONE: hito cerrado» | El jefe repite check, e2e y stress sobre el HEAD final. |
 | «e2e no está configurado: cuenta como verde» | Es «pendiente de H0», y el cierre lo dice. |
+| «Falló una vez y al relanzar pasó: mergeo» | Es un intermitente: gravedad media; queda en la memoria y el cierre lo exige. |
 | «Apunto la línea DONE a mano, es lo mismo» | Solo `task-done`; la mano la rechaza `evidence-check`. |

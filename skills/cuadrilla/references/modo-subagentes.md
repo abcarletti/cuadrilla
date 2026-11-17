@@ -36,6 +36,20 @@ El encargo del implementador y de cada revisor dice: «Trabaja solo en `<ruta-ab
 No hay nada que sondear: el Agent tool devuelve el resultado del subagente al terminar, y las notificaciones de
 los lanzados en segundo plano llegan solas. No uses `sleep`. Mientras tanto, el padre trabaja en lo suyo.
 
+El plazo (`flujo-hito.md` §10) lo pone el latido, porque aquí no hay una espera con `--timeout`. El coordinador lanza
+a sus hijos en segundo plano y, además, su propio latido, también en segundo plano (Bash con `run_in_background`):
+```
+node .coordinacion/scripts/heartbeat.mjs --exit-on-stale --as <hito>-<área> --branch <rama> [--branch <rama>]...
+```
+con las ramas que ha creado **él**. Cuando sale con 1, su notificación lo despierta con el mensaje `LATIDO: …`: atiende
+las ramas paradas (mira la sesión y el último commit; reencarga, interrumpe o escala) y lo relanza, también cada vez
+que crea una rama nueva, con la lista al día.
+
+El jefe lanza otro con `--as jefe` y **sin** `--branch`, como red de seguridad sobre todas las ramas. Cuando sale con
+1, se lo pasa al coordinador de esas ramas con `SendMessage` (le llega al terminar su turno) y lo relanza. Cada `--as`
+lleva su propia cuenta de avisos: el aviso al jefe no silencia el del coordinador. El coordinador para el
+suyo antes de su `<HITO>-<AREA> DONE` y el jefe el suyo al cerrar el hito (`TaskStop` sobre su tarea en segundo plano).
+
 ## Protocolo
 La **respuesta final** del subagente es la línea del protocolo (`SKILL.md` §6), en la primera línea y con lo largo
 en un fichero cuya ruta se da:

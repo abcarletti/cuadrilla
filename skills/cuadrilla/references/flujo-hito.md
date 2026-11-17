@@ -39,10 +39,18 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    dependencias entre áreas, revisores opus por tarea, el `mode` del preflight (el coordinador carga el mismo
    fichero de modo de la tabla de `SKILL.md` §2 para lanzar y esperar a implementadores y revisores, que no lanzan a nadie) y los añadidos de
    `.coordinacion/briefs/`.
-7. Lanzar los coordinadores y apuntar el hito en curso en `estado.md`.
-8. Mientras trabajan: el jefe espera sin consumir (una sola espera bloqueante), comprueba por sí mismo la rama base tras
-   cada merge relevante y traslada al propietario solo producto, datos y hallazgos que le afecten. Vigila el
-   contexto de cada coordinador (`contexto-y-tokens.md`).
+7. **Abrir el hito**, tras commitear los planes y antes de lanzar a nadie: en el árbol principal, limpio y en la
+   rama base, `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>`. Escribe la línea `ABIERTO` con su
+   evidencia en un commit propio, rechaza (sale con 1) si hay código posterior a un cierre, e imprime los otros
+   hitos que sigan abiertos. Desde la primera línea `ABIERTO` o `REABIERTO` rigen las reglas estrictas. **Las ramas de
+   las tareas salen de la rama base después de la línea `ABIERTO`.** Un hito que se queda abierto (olvidado o abierto
+   por error) corta el tramo de los cierres posteriores en su propio commit: mientras siga abierto, el código
+   posterior cuenta como trabajo suyo. Ciérralo o reábrelo a tiempo.
+8. Con el hito abierto: lanzar el latido (§10; cómo, en el fichero de modo), lanzar los coordinadores y apuntar el
+   hito en curso en `estado.md`.
+9. Mientras trabajan: el jefe espera sin consumir (una sola espera bloqueante, con plazo, §10), comprueba por sí mismo
+   la rama base tras cada merge relevante y traslada al propietario solo producto, datos y hallazgos que le afecten.
+   Vigila el contexto de cada coordinador (`contexto-y-tokens.md`).
 
 ## 3. Ejecutar (coordinador, por tarea)
 1. Worktree propio desde la rama base (`baseBranch`; `superpowers:using-git-worktrees` o el comando del modo), fuera del árbol
@@ -52,11 +60,15 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    final con verificaciones y desviaciones».
 3. Implementador con el modelo y esfuerzo que fija el plan. Si escala con `COORD:`, el coordinador resuelve con el
    plan y el código o escala al jefe; nunca deja que improvise.
-4. Revisión propia del coordinador: diff completo, `commands.check` en el worktree, commits sin atribución.
+4. Revisión propia del coordinador: diff completo, check en el worktree con
+   `node .coordinacion/scripts/run.mjs check` (ejecuta `commands.check` y lo registra en la memoria, §8), commits sin
+   atribución. Un rojo no se «arregla» relanzando: si al repetir pasa, el rojo sigue en la memoria y es un
+   intermitente (gravedad media): hotfix con su causa o, si fue del entorno, `runs.mjs explain` con su motivo.
 5. Revisor independiente (sesión nueva) con la checklist; revisor de diseño si crea o rehace una pantalla. Los
    hallazgos vuelven al implementador hasta que no quede ninguno alto ni medio. Si todos los hallazgos a confirmar
    son mecánicos, la confirmación va con haiku `medium` (`revision.md`).
-6. Integrar la rama base en el worktree (`git merge <baseBranch>`) y repetir `commands.check`.
+6. Integrar la rama base en el worktree (`git merge <baseBranch>`) y repetir el check con `run.mjs check`. Mismas
+   reglas: un rojo no se arregla relanzando; se corrige con su causa o se explica.
 7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`, todo en
    minúsculas salvo el título (`merge: h2 backend task b9 add the invoice export`; `hotfix` en lugar de `task` para
    un `HOTFIX`). `task-done` rechaza un merge cuyo asunto no contenga `<área> task <id>` de su tarea, para no
@@ -68,11 +80,16 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
 
 ## 4. Registrar una tarea
 `task-done` pone en `estado.md` la línea `DONE` con hash y hora reales y su evidencia en
-`.coordinacion/evidencias/tareas/`, y antes corre `commands.e2e` si el merge toca `e2eTriggers`. Nunca a mano.
+`.coordinacion/evidencias/tareas/`, y antes corre `commands.e2e` si el merge toca `e2eTriggers` (queda en la memoria,
+§8). Nunca a mano. Las líneas `DONE`, `CERRADO`, `ABIERTO` y `REABIERTO` las escriben solo los scripts, debajo del
+marcador de `estado.md`: una línea de debajo que empiece por un área o un hito y lleve una de esas palabras en
+mayúsculas («- H3 ABIERTO desde el lunes») se toma por línea de estado y `evidence-check` la rechaza por mal
+formada. La prosa con esas palabras va encima del marcador o en minúsculas.
 
 ## 5. Cerrar un hito
-1. Cada coordinador, con todas las tareas de su área mergeadas: verificación desde un clon limpio de la rama base
-   (`commands.check`), docs y spec del área al día, planes del hito borrados, worktrees y ramas suyos borrados
+1. Cada coordinador, con todas las tareas de su área mergeadas: verificación en un **worktree** limpio desde la rama
+   base, no en un clon (comparte la memoria de ejecuciones, §8; un clon registraría en otra), con
+   `node .coordinacion/scripts/run.mjs check`, docs y spec del área al día, planes del hito borrados, worktrees y ramas suyos borrados
    (`clean-check`), y termina con `<HITO>-<AREA> DONE` y su resumen de 10 líneas. Un coordinador no sabe si es el
    último ni cierra el hito: no lanza `close-milestone`.
 2. Con todas las áreas en DONE, el jefe encarga, si el hito tiene UI, la revisión estricta de diseño de **toda** la
@@ -81,16 +98,29 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    tareas `fix/` de un coordinador (mergeadas y registradas con `task-done` como cualquier tarea) hasta que ninguna
    de las dos tenga altos ni medios.
 3. Con esas correcciones mergeadas y el árbol principal limpio, **el jefe** lanza
-   `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` en el árbol principal. Es la única vez: el
-   script rechaza (sale con 2) un hito que ya tiene su línea `CERRADO` en `estado.md`.
-4. **Comprobación propia del jefe** sobre el HEAD final, sin fiarse del DONE ni del CERRADO: repite
-   `commands.check`, `e2e` y `stress` si están configurados, `git worktree list` sin sobrantes, ningún commit con
-   atribución, procesos huérfanos de worktrees borrados. Pega hash, recuentos y hora de `date` en `estado.md`.
+   `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` en el árbol principal. Exige el hito abierto
+   (`ABIERTO` o `REABIERTO`: rechaza, con 2, uno que no lo esté, también uno ya cerrado, que solo vuelve a cerrarse
+   tras `reopen-milestone`, §9), la rama base, ninguna variable de `closing.forbiddenEnv` (presente en el entorno,
+   también si llegó como `make close-milestone X=…`, o en un fichero de `closing.envFiles`) y cero rojos sin explicar.
+   Corre `clean-check`, `skip-check`, el check, el e2e y el stress hasta `closing.minGreenRuns` verdes, y las
+   repeticiones pendientes (§8). Si una variable recorta las pruebas o un rojo no está saldado, para sin cerrar. Al
+   cerrar imprime los otros hitos que sigan abiertos: ciérralos o reábrelos si no deben estarlo (§2.7).
+4. **Comprobación propia del jefe** sobre el HEAD final, sin fiarse del DONE ni del CERRADO: repite el check, el e2e
+   y el stress si están configurados con `node .coordinacion/scripts/run.mjs check|e2e|stress`. Con `make`, un
+   rojo sale con 2, igual que un rechazo de uso (`run.mjs` devuelve el código del comando): la salida dice cuál fue.
+   Si da rojo con pruebas identificadas sobre el código cerrado, `evidence-check` (y con él el check del proyecto)
+   falla hasta reabrir el hito o explicar el rojo (§9). Además `git worktree list` sin sobrantes, ningún commit con
+   atribución y procesos huérfanos de worktrees borrados. Pega hash, recuentos y hora de `date` en `estado.md`.
 5. El jefe actualiza `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md`, `pendientes.md` y cierra
    las sesiones que creó.
 6. Auditor → informe en `.coordinacion/auditorias/<fecha>-<hito>.md` → resumen al propietario con lo que recomienda
    corregir antes de seguir (`superpowers:verification-before-completion` antes de afirmar nada).
-7. **Parar** y esperar la orden del propietario para el siguiente hito. El jefe hace `/clear` (o se releva).
+7. **Parar** y esperar la orden del propietario para el siguiente hito. El jefe para el latido (§10) y hace `/clear`
+   (o se releva). Entre un cierre y la apertura del siguiente hito no entra ningún commit de código, ni en la rama
+   base ni en una rama de tarea. Las correcciones que el propietario acepta tras la auditoría van en el hito siguiente,
+   abierto con `open-milestone` **antes** de crear sus ramas, o se reabre el cerrado (§9) si el propietario quiere que
+   ese hito vuelva a cerrar con ellas. Los ficheros de la raíz (`README.md`, `AGENTS.md`, `DESIGN.md`…) cuentan como
+   código; solo `.coordinacion/` y `docs/` quedan fuera.
 
 ## 6. Protocolo de mensajes
 - Coordinador → jefe, y solo para terminar su turno: `JEFE: <pregunta, opciones y recomendación>` (producto o
@@ -112,3 +142,78 @@ Cuando un agente se acerca a su umbral de contexto (`contexto-y-tokens.md`):
 4. Termina con `JEFE: RELEVO LISTO`. El jefe arranca un sucesor con el plan y esa sección; el sucesor repite
    `clean-check` al arrancar.
 El jefe se aplica lo mismo: `estado.md` y `decisiones.md` al día para poder limpiar su sesión en cualquier momento.
+
+## 8. Memoria de ejecuciones e intermitentes
+Un `CERRADO` significa «estable y sin cambios desde que se comprobó», y eso lo prueba la memoria, no la última
+ejecución en verde.
+
+- **Dónde vive.** `<git common dir>/cuadrilla/` (`runs.jsonl`, `logs/<id>.log` de cada rojo y `heartbeat.json`): fuera
+  del árbol versionado, compartida por todos los worktrees del repositorio (por eso la verificación final va en un
+  worktree). Es fricción y trazabilidad, no una firma: se puede editar a mano, y eso lo vigila la revisión.
+- **Qué se registra.** Solo lo que lanzan `run.mjs check|e2e|stress` (ejecuta `commands.<tipo>`), `task-done` (su e2e),
+  `close-milestone` y `repeat.mjs`, y cada registro lleva el código sobre el que corrió (los ficheros de la raíz
+  cuentan como código; `.coordinacion/` y `docs/`, no: un commit solo de documentación no reinicia la cuenta). Un
+  verde solo cuenta si no hubo cambios de código sin commitear y su comando es el configurado hoy.
+- **Qué no se registra.** Una ejecución interrumpida (el script recibe SIGINT, SIGTERM o SIGHUP) o con un código de
+  `closing.notRunExitCodes` (129, 130 y 143 por defecto, que incluye `hc kill`): no cuenta ni como verde ni como rojo y
+  sale con ese código sin escribir nada. Un crash del runner (SIGSEGV, 139) sí es un rojo. Si el código del árbol
+  cambia durante la ejecución, queda `dirty` y no cuenta; `run.mjs` lo dice. Con `make`, `run.mjs` devuelve el código
+  del comando: un rojo sale con 2, igual que un rechazo por uso o por variables prohibidas.
+- **Ver el estado.** `node .coordinacion/scripts/runs.mjs status`: código actual, verdes que lleva (cada `check`
+  vale 1 y cada `stress` vale `closing.stressSuites`; el cierre pide `closing.minGreenRuns`, 30 por defecto), rojos sin
+  explicar con la ruta de su log y las últimas ejecuciones. Una línea rota de `runs.jsonl` se ignora y se avisa.
+- **Variables que recortan las pruebas.** `run.mjs`, `repeat.mjs` y el cierre salen con 2 sin ejecutar nada si una
+  variable de `closing.forbiddenEnv` tiene valor en el entorno o en un fichero de `closing.envFiles`; los comandos
+  corren sin `MAKEFLAGS`, `MFLAGS`, `MAKEOVERRIDES` ni `MAKELEVEL`.
+- **Todo intermitente es de gravedad media como mínimo** (`revision.md`). Un check que falló y al repetir pasó **no
+  está en verde**: el rojo sigue en la memoria. Un verde con un recuento `N flaky` de Playwright (falló y pasó al
+  reintentar) se registra en rojo, con `flaky`, y `run.mjs` sale con 1; una prueba con `test.fail()` que falla como
+  se espera no es un intermitente. Vitest no deja rastro de sus reintentos: por eso `retry: 0` es obligatorio en su
+  configuración y `skip-check` rechaza otro valor.
+- **Cómo se salda un rojo.** Sobre el código del cierre: cualquier rojo sin explicar impide cerrar; o fue del entorno
+  y se explica, o es un intermitente y se corrige con código nuevo. Sobre código anterior, desde la apertura del
+  hito: un rojo sin pruebas identificadas (lint, tipos, compilación) no se cuenta, porque se corrigió cambiando el
+  código, salvo un `flaky` sin pruebas identificadas, que solo se salda explicándolo; uno con más de
+  `closing.maxRepeatIds` (10) pruebas es una rotura en bloque y se salda con un `check` en verde posterior sobre un
+  commit descendiente; el resto, cuando cada prueba que falló tiene una repetición en verde de `closing.repeatTimes`
+  (50) veces sobre el código del cierre, posterior al rojo.
+- **`runs.mjs explain --run <id> --reason "<motivo>"`** vale solo para un rojo del entorno, una prueba que ya no
+  existe o una rama abandonada que no entra en la rama base. El motivo (al menos 10 caracteres) queda en la evidencia
+  del cierre y lo lee el auditor: no es una forma de callar un intermitente.
+- **Repetir.** `node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>]` repite una prueba con la plantilla
+  `repeat.<runner>` de `cuadrilla.json` (`<id>` es `go:<paquete>:<Test>`, `js:<paquete>:<fichero>`, `node:<fichero>` o
+  `playwright:<paquete>:<proyecto>:<fichero>`, tal como lo imprimen `runs.mjs status` y los rojos). Con `--pending
+  --milestone <H#>` repite las que el hito aún debe, y con `--list` solo las lista. `--command "<orden>"` solo vale si el
+  runner no tiene plantilla o la plantilla no puede construir la orden de ese id (queda en el registro y en la
+  evidencia). Una vuelta que no ejecuta ninguna prueba (una prueba renombrada) es un fallo, no 50 verdes; una vuelta
+  con un recuento `flaky` o con el código cambiado mientras corría no cuenta, y `repeat.mjs` sale con 1.
+
+## 9. Vuelta atrás
+Un `CERRADO` es **vigente** hasta que hay después un `REABIERTO` del mismo hito. Se reabre cuando:
+- **entró código tras el cierre**, en la rama base o en una rama de tarea (`open-milestone` y `evidence-check` lo
+  rechazan; el tramo acaba en la apertura de otro hito o, si había otro abierto al cerrar, en el propio cierre), o
+- **cayó un rojo con pruebas identificadas sobre el código del cierre**: `evidence-check`, y con él el check del
+  proyecto, falla hasta reabrir o explicar el rojo (§8).
+
+Se reabre con `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H#>`, en el árbol principal, limpio y en
+la rama base: escribe la línea `REABIERTO` con su evidencia (el código posterior y los rojos que lo motivan) en un
+commit propio, y sale con 1 si no hay nada que reabrir. Después se corrige con tareas normales y el hito vuelve a
+cerrarse con `close-milestone`. Los `CERRADO` anteriores a la primera línea `ABIERTO` o `REABIERTO` del fichero son de
+antes de 0.3.0: no se les aplican estas reglas, y reabrirlos es una decisión explícita del proyecto.
+
+## 10. Plazos y latido
+**Toda espera lleva plazo**: `heartbeat.staleMinutes` minutos (20 por defecto) en los tres modos (`hc wait --timeout`,
+`herdr agent wait --timeout`, el latido en modo subagentes). Nunca una espera sin límite.
+
+Al vencer el plazo, el agente que espera mira las sesiones vivas y el último commit de cada rama. Si un agente no
+avanza, lee su salida y lo reencarga, lo interrumpe o lo escala (`JEFE: BLOQUEADO …`); no vuelve a esperar a ciegas.
+
+`heartbeat.mjs` es un latido sin tokens: cada `heartbeat.everyMinutes` (10) lista las ramas fuera de la rama base y de
+`keepBranches` sin merge (o mergeadas pero con un worktree vivo) sin actividad (commit o reflog) desde hace
+`heartbeat.staleMinutes`, con la ruta de su worktree, y avisa con un mensaje `LATIDO: <rama> sin actividad desde hace
+<n> min (…)`. No repite la misma rama y commit al mismo consumidor antes de `heartbeat.repeatMinutes` (30). Un
+mensaje `LATIDO:` se atiende como un plazo vencido: **cada coordinador atiende solo las ramas de los worktrees que
+creó él**; el jefe, las que nadie atiende (la de un `fix/` suyo, la de un coordinador ya terminado o relevado). Por eso
+en los modos `hc` y `herdr` el jefe es un destino más del latido y recibe también todos los avisos; en modo
+subagentes lo cubre su propio latido `--as jefe`. El jefe lanza el latido al abrir el hito (§2.8) y lo para al cerrarlo
+(§5.7). Cómo se lanza y se para, en el fichero de cada modo.
