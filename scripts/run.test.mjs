@@ -187,12 +187,14 @@ test('records a runner that crashes with a signal as a red run', t => {
   assert.equal(records(compound.dir)[0].exitCode, 139)
 })
 
-test('does not record a Ctrl-C to a runner that traps SIGINT and exits with another code', async t => {
+test('does not record a Ctrl-C to a runner that traps SIGINT and exits with another code', { timeout: 10_000 }, async t => {
   const { dir } = repo(t, { check: "trap 'exit 1' INT; echo listo; sleep 2 & wait" })
   const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), 'check'], { cwd: dir, env: gitEnv, stdio: ['ignore', 'pipe', 'ignore'] })
   const closed = new Promise(resolve => child.on('close', code => resolve(code)))
-  // La señal se manda solo cuando el comando avisa de que está listo: a esas alturas run.mjs ya escucha.
+  // La señal se manda solo cuando el comando avisa de que está listo: a esas alturas run.mjs ya escucha. Si run.mjs
+  // sale antes (error de configuración…), la espera acaba igual y fallan los assert de abajo en vez de colgarse.
   await new Promise(resolve => {
+    child.on('close', resolve)
     let seen = ''
     child.stdout.on('data', chunk => {
       seen += chunk
