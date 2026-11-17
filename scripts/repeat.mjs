@@ -26,7 +26,8 @@ import { instant, openingEntry, parseE2E } from './lib/evidence.mjs'
 import { appendRun, cleanEnv, forbiddenEnvProblems, isAncestor, newRunId, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState } from './lib/runs.mjs'
 import { readEntries, readEvidenceOf } from './lib/status-commit.mjs'
 
-export const SAFE_VALUE = /^[A-Za-z0-9@._\/-]+$/
+// Sin `-` al principio: un valor así llegaría al runner como una opción.
+export const SAFE_VALUE = /^(?!-)[A-Za-z0-9@._\/-]+$/
 const ID_PATTERN = /^[A-Za-z0-9@._/:-]+$/
 const USAGE = 'uso: repeat.mjs --id <id> [--times <n>] [--command "<orden>"] | repeat.mjs --pending --milestone <H#> [--list]'
 
@@ -65,7 +66,7 @@ export function repeatCommand(id, template, times) {
     if (!Object.hasOwn(fields, name)) throw new Error(`el marcador ${marker} no existe para el runner ${runner} (usa ${Object.keys(fields).map(n => `{${n}}`).join(', ')} y {times})`)
     const value = fields[name]
     if (value === '') throw new Error(`el marcador ${marker} está vacío en el identificador «${id}»`)
-    if (!SAFE_VALUE.test(value)) throw new Error(`valor no seguro «${value}» en ${marker}: solo A-Z, a-z, 0-9, @ . _ / -`)
+    if (!SAFE_VALUE.test(value)) throw new Error(`valor no seguro «${value}» en ${marker}: solo A-Z, a-z, 0-9, @ . _ / - (sin - al principio)`)
     return value
   })
   return { command, loops }

@@ -92,6 +92,8 @@ test('repeatCommand refuses unsafe values, empty values used by the template and
   assert.throws(() => repeatCommand('js::src/a.test.ts', 'pnpm --filter {pkg} exec vitest run {file}', 3), /vacío/)
   assert.throws(() => repeatCommand('playwright:::e2e/a.spec.ts', '--project={project} {file}', 3), /vacío/)
   assert.throws(() => repeatCommand('node:a.test.mjs', 'node --test {fichero}', 3), /marcador/)
+  assert.throws(() => repeatCommand('node:--version', 'node --test {file}', 3), /no seguro/)
+  assert.throws(() => repeatCommand('go:example.com/m/a:-run', "go test -run '^{test}$' {pkg}", 3), /no seguro/)
 })
 
 test('parseId splits each runner and refuses anything else', () => {
