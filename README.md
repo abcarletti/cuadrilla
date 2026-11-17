@@ -6,7 +6,7 @@
 
 Tú decides el producto. La cuadrilla planifica, construye, revisa y audita.
 
-![versión](https://img.shields.io/badge/versión-0.1.0-2f6f4f)
+![versión](https://img.shields.io/badge/versión-0.2.0-2f6f4f)
 ![claude code](https://img.shields.io/badge/Claude_Code-plugin-d97757)
 ![node](https://img.shields.io/badge/node-%E2%89%A5%2022-3c873a)
 ![privado](https://img.shields.io/badge/repo-privado-555)
@@ -19,13 +19,13 @@ Tú decides el producto. La cuadrilla planifica, construye, revisa y audita.
 
 ```mermaid
 flowchart TD
-    P([👤 Propietario<br/>producto y datos]) --> J[🧭 Jefe<br/>planifica y supervisa]
-    J --> PL[📝 Planificador] --> RP[🔍 Revisor de plan]
-    J --> C1[🛠️ Coordinador · área A]
-    J --> C2[🛠️ Coordinador · área B]
-    C1 --> I1[⚙️ Implementadores] --> R1[🔍 Revisores<br/>código · diseño · docs]
-    C2 --> I2[⚙️ Implementadores] --> R2[🔍 Revisores<br/>código · diseño · docs]
-    J --> A[🧾 Auditor<br/>cierre de hito]
+    P(["Propietario<br/>producto y datos"]) --> J["Jefe<br/>planifica y supervisa"]
+    J --> PL["Planificador"] --> RP["Revisor de plan"]
+    J --> C1["Coordinador de área A"]
+    J --> C2["Coordinador de área B"]
+    C1 --> I1["Implementadores"] --> R1["Revisores<br/>código, diseño y docs"]
+    C2 --> I2["Implementadores"] --> R2["Revisores<br/>código, diseño y docs"]
+    J --> A["Auditor<br/>cierre de hito"]
 ```
 
 - 🧠 **Memoria compartida** en `.coordinacion/`: una sesión nueva sigue donde se quedó la anterior.
@@ -68,7 +68,7 @@ Solo te pregunta decisiones de **producto o datos**, juntas y con recomendación
 
 ```mermaid
 flowchart LR
-    A[Abrir] --> B[Planificar] --> C[Revisar plan] --> D[Ejecutar por tareas] --> E[Revisión final] --> F[Cerrar] --> G[Auditar]
+    A["Abrir"] --> B["Planificar"] --> C["Revisar plan"] --> D["Ejecutar por tareas"] --> E["Revisión final"] --> F["Cerrar"] --> G["Auditar"]
 ```
 
 Cada tarea va en su worktree, con TDD, revisión independiente y merge `--no-ff`. Nada se mergea con hallazgos altos
@@ -94,7 +94,7 @@ o medios abiertos.
 | `revisor-plan` | Opus | Busca fallos en el plan antes de ejecutarlo |
 | `coordinador` | Opus | Lleva un área tarea a tarea |
 | `implementador` | Sonnet · Haiku · Opus | El plan elige por tarea: Haiku para lo mecánico, Opus para patrones nuevos |
-| `revisor-codigo` | Sonnet · Opus | Opus si toca seguridad, esquema, permisos o contrato |
+| `revisor-codigo` | Sonnet · Opus · Haiku | Opus si toca seguridad, esquema, permisos o contrato; Haiku para confirmar correcciones mecánicas |
 | `revisor-diseno` | Opus | Navegador real o simulador, claro y oscuro |
 | `revisor-docs` | Sonnet | Que lo escrito siga siendo cierto |
 | `auditor` | Fable | Auditoría externa de cada cierre |
@@ -128,7 +128,7 @@ Lo que falte de infraestructura (check, e2e, stress) no se improvisa: queda como
 ```json
 {
   "version": 1,
-  "cuadrillaVersion": "0.1.0",
+  "cuadrillaVersion": "0.2.0",
   "areas": ["BACKEND", "FRONTEND"],
   "baseBranch": "main",
   "keepBranches": ["develop", "release/*"],
