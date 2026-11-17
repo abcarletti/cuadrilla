@@ -98,7 +98,11 @@ montaje: pregunta.
    la plantilla que le falten, sin pisar lo que dice. Lo propio del proyecto que hoy esté en `CLAUDE.md` (u otros
    ficheros de agentes) se mueve a `AGENTS.md` antes; nada se pierde. Después `CLAUDE.md` queda en una sola línea:
    `@AGENTS.md`. Sección «Stack de cuadrilla» con las skills de stack deducidas. Sin UI, se quitan la sección de
-   diseño de interfaz y las menciones a `DESIGN.md`.
+   diseño de interfaz y las menciones a `DESIGN.md`. Con UI móvil, la sección de diseño se adapta: la comprobación
+   en navegador a 360 px y escritorio pasa a ser simulador iOS y emulador Android, en claro y oscuro, con capturas
+   (la de `cuadrilla:stack-expo-rn` en Expo o React Native, declarada en «Stack de cuadrilla»), y
+   `web-design-guidelines` y `npx impeccable detect` se quitan si no hay también UI web. Con web y móvil quedan las
+   dos comprobaciones, cada una con sus directorios.
 6. **`PRODUCT.md`**: solo si falta, desde la plantilla con las respuestas del propietario y lo deducido; lo que no
    sepa, «pendiente». Si existe, se completa con los apartados de la plantilla que le falten, sin pisarlo.
 7. **`DESIGN.md`**: si falta y el proyecto tiene UI, se produce con la skill `impeccable` (su flujo de documentar o

@@ -49,7 +49,8 @@ Salen de `.coordinacion/cuadrilla.json`; si cambian allí, se cambian aquí en e
 - Dependencias: nada que no se use, nada de desarrollo en producción; cada dependencia nueva se justifica en la revisión.
 
 ## Diseño de interfaz (obligatorio en cualquier tarea que toque UI)
-Si el proyecto no tiene UI, borrar esta sección.
+Si el proyecto no tiene UI, borrar esta sección. Si la UI es móvil, `/cuadrilla:init` la adapta (simulador en lugar de
+navegador; ver su paso 5.5).
 - Lee `PRODUCT.md` (qué es el producto y para quién) y `DESIGN.md` (el mundo visual decidido) antes de escribir un
   componente. Si tu tarea necesita algo que `DESIGN.md` no cubre, se amplía `DESIGN.md` primero, nunca se improvisa un
   estilo en el componente.
