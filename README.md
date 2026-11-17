@@ -6,7 +6,7 @@
 
 Tú decides el producto. La cuadrilla planifica, construye, revisa y audita.
 
-![versión](https://img.shields.io/badge/versión-0.2.0-2f6f4f)
+![versión](https://img.shields.io/badge/versión-0.2.1-2f6f4f)
 ![claude code](https://img.shields.io/badge/Claude_Code-plugin-d97757)
 ![node](https://img.shields.io/badge/node-%E2%89%A5%2022-3c873a)
 ![privado](https://img.shields.io/badge/repo-privado-555)
@@ -78,7 +78,7 @@ o medios abiertos.
 
 | Entorno | Detección | Sesiones |
 |---|---|---|
-| Herdr app | `HC_TERMINAL_ID` | Paneles con `hc` |
+| Herdr app | `HC_TERMINAL_ID` | Una pestaña por área y un panel por tarea, con `hc` |
 | Herdr CLI | `HERDR_ENV=1` | Paneles con `herdr` |
 | Sin Herdr | — | Subagentes |
 
@@ -128,7 +128,7 @@ Lo que falte de infraestructura (check, e2e, stress) no se improvisa: queda como
 ```json
 {
   "version": 1,
-  "cuadrillaVersion": "0.2.0",
+  "cuadrillaVersion": "0.2.1",
   "areas": ["BACKEND", "FRONTEND"],
   "baseBranch": "main",
   "keepBranches": ["develop", "release/*"],
