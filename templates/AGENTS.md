@@ -34,7 +34,7 @@ Salen de `.coordinacion/cuadrilla.json`; si cambian allí, se cambian aquí en e
 - Arranque en local: <<comandos para levantar dependencias, API, web o app móvil>>.
 - Guardas de cuadrilla, desde la raíz del árbol principal:
   - `node .coordinacion/scripts/task-done.mjs --task "<ÁREA> TASK <id>"`: justo tras cada merge; escribe la línea `DONE` con evidencia.
-  - `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>`: cierre de hito, lo lanza el jefe una sola vez; escribe la evidencia y la línea `CERRADO`.
+  - `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>`: cierre de hito, lo lanza el jefe y rechaza un hito no abierto; escribe la evidencia y la línea `CERRADO`.
   - `node .coordinacion/scripts/evidence-check.mjs`: parte del check; rechaza un `DONE` o `CERRADO` sin evidencia ni commit del script.
   - `node .coordinacion/scripts/clean-check.mjs`: worktrees y ramas sobrantes (nunca borra nada).
   Nunca se escribe a mano un `DONE` ni un `CERRADO`.
