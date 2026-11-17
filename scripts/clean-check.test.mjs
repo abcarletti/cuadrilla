@@ -6,7 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { findOrphans } from './clean-check.mjs'
+import { findOrphans, listWorktrees } from './clean-check.mjs'
 
 const base = { mainPath: '/r', worktrees: [{ path: '/r', branch: 'main' }], branches: ['main'], allow: [], baseBranch: 'main', keepBranches: [] }
 const find = over => findOrphans({ ...base, ...over })
@@ -158,4 +158,33 @@ test('usage errors exit 2', t => {
   for (const args of [['--allow'], ['--bogus', 'x'], ['--allow-branch', 'x']]) {
     assert.equal(runIn(dir, ...args).status, 2, JSON.stringify(args))
   }
+})
+
+test('listWorktrees lists the worktrees of the given directory and skips one whose directory was deleted by hand', t => {
+  const { dir, git } = repo(t)
+  const live = path.join(dir, 'live')
+  const gone = path.join(dir, 'gone')
+  git('worktree', 'add', '-q', '-b', 'feat/live', live)
+  git('worktree', 'add', '-q', '-b', 'feat/gone', gone)
+  assert.deepEqual(listWorktrees(dir), [
+    { path: dir, branch: 'main' },
+    { path: gone, branch: 'feat/gone' },
+    { path: live, branch: 'feat/live' },
+  ])
+  fs.rmSync(gone, { recursive: true, force: true })
+  assert.deepEqual(listWorktrees(dir), [
+    { path: dir, branch: 'main' },
+    { path: live, branch: 'feat/live' },
+  ])
+})
+
+test('a worktree deleted by hand is not reported as an orphan worktree, but its branch still is', t => {
+  const { dir, git } = repo(t)
+  const gone = path.join(dir, 'gone')
+  git('worktree', 'add', '-q', '-b', 'feat/gone', gone)
+  fs.rmSync(gone, { recursive: true, force: true })
+  const result = runIn(dir)
+  assert.equal(result.status, 1)
+  assert.doesNotMatch(result.stdout, /worktree huérfano/)
+  assert.match(result.stdout, /rama huérfana: feat\/gone/)
 })

@@ -9,11 +9,17 @@ El propietario nunca debe ser quien detecte un problema técnico.
 | Gravedad | Significa | Efecto |
 |---|---|---|
 | Alta | Fallo de corrección, seguridad, pérdida o fuga de datos, guarda apagada, API deprecada, dependencia innecesaria en producción | Bloquea el merge |
-| Media | Deuda que dolerá pronto: test que prueba implementación, doc falsa, duplicación, convención rota, estado vacío o de error ausente | Bloquea el merge |
+| Media | Deuda que dolerá pronto: test que prueba implementación, doc falsa, duplicación, convención rota, estado vacío o de error ausente, **un intermitente** | Bloquea el merge |
 | Baja | Mejora de estilo o de claridad sin coste futuro claro | Se corrige o se apunta en `pendientes.md` con su hito |
 
 **Nada se mergea con hallazgos altos o medios abiertos**, de código ni de diseño. Los hallazgos vuelven al
 implementador y el revisor confirma la corrección.
+
+**Un intermitente** (una prueba que falla y pasa con el mismo código, también si pasa al reintentar dentro del
+runner) es **gravedad media como mínimo** y nunca se arregla relanzando: queda en la memoria de ejecuciones
+(`flujo-hito.md` §8) y el cierre lo exige saldado, con código nuevo o con una explicación si fue del entorno. Los
+reintentos de Vitest no dejan rastro, por eso `retry: 0` es obligatorio en su configuración y `skip-check` rechaza
+otro valor.
 
 **Confirmación de correcciones.** Revisa solo lo que cambió y si cierra cada hallazgo, con el mismo modelo que la
 revisión original salvo en un caso: si **todos** los hallazgos a confirmar son mecánicos (un texto, un import o una
@@ -40,6 +46,10 @@ confirmación con el modelo original.
    probado con dos cuentas en el mismo navegador y en dos pestañas?
 10. **Conexiones dentro de transacciones**: ¿alguna llamada dentro de una transacción pide otra conexión, del mismo
     pool o de otro?
+11. **Reintentos que `skip-check` no ve.** Solo detecta reintentos en la configuración del runner (`retry` o
+    `retries` con valor literal). No ve la forma abreviada (`const retries = 2; export default { retries }`) ni los
+    reintentos por prueba o por `describe` (`it('x', { retry: 2 }, f)`, `test.describe.configure({ retries: 2 })`):
+    búscalos en el diff, porque esconden intermitentes.
 
 Revisor opus `xhigh` cuando la tarea toca seguridad, esquema, permisos, propiedad, sesión, aislamiento o contrato,
 o fija un patrón nuevo que otras heredarán (p. ej. componentes base). En las de seguridad y datos responde además
@@ -76,8 +86,9 @@ Arquitecto externo y crítico que no participó en la construcción y no se fía
 lo comprueba en el código y ejecutándolo. Audita toda la rama base al cierre contra lo que se pretendía (spec, ADR,
 `.coordinacion/`), no contra sus gustos.
 - Por orden: **arquitectura** (límites, acoplamientos que dolerán en los hitos siguientes, sobreingeniería),
-  **estabilidad** (tests intermitentes: repetir el check y los tests varias veces; concurrencia; medidas de
-  «estabilización» que tapan la causa), **rendimiento** (consultas N+1, índices frente a consultas reales, pools,
+  **estabilidad** (tests intermitentes: lee `node .coordinacion/scripts/runs.mjs status` y la evidencia v2 del
+  cierre (memoria, rojos explicados con su motivo, repeticiones); repite el check y los tests varias veces;
+  concurrencia; medidas de «estabilización» que tapan la causa; una explicación que calle un intermitente), **rendimiento** (consultas N+1, índices frente a consultas reales, pools,
   tamaño de bundle), **seguridad**, **buenas prácticas y mantenibilidad**, y **proceso** (¿las guardas y revisiones
   cazan lo que deben?, ¿qué se les escapa?).
 - No modifica ningún fichero del repo; si experimenta, en un worktree aparte que borra al terminar.

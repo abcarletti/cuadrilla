@@ -1,69 +1,139 @@
-// Rechaza un DONE o un CERRADO de estado.md que no venga con evidencia versionada y con el commit del script
-// (task-done o close-milestone), según `.coordinacion/cuadrilla.json`. Solo mira las líneas de debajo del marcador de estado.md; lo escrito antes
-// queda como histórico.
+// Rechaza un DONE, CERRADO, ABIERTO o REABIERTO de estado.md que no venga con evidencia versionada y con el commit del
+// script (task-done, close-milestone, open-milestone o reopen-milestone), según `.coordinacion/cuadrilla.json`, y vigila
+// que el código y las ejecuciones en rojo no contradigan un cierre.
+//
+// Qué comprueba:
+//   - Cada línea de debajo del marcador de estado.md: evidencia, commit propio del script, transiciones y orden de los
+//     hitos. Las líneas de encima del marcador son histórico (proyecto adoptado), con dos límites: ninguna línea
+//     ABIERTO o REABIERTO puede estar encima (solo las escriben los scripts, debajo), y desde la primera apertura no
+//     entran líneas de estado nuevas encima.
+//   - Todas las evidencias de `.coordinacion/evidencias/`, también las de líneas de encima del marcador: cada una es la
+//     de una línea de estado.md, ninguna se borra y cada una es idéntica a la que escribió el commit de su línea.
+//   - `screens` de cada DONE cuyo commit desciende del de la primera apertura se recalcula con el cuadrilla.json de su
+//     commit (los anteriores los escribió un task-done de otra versión).
+//   - Para cada CERRADO vigente y estricto (posterior a la primera apertura): sin código nuevo entre su commit y el
+//     final de su tramo, y sin ejecuciones en rojo con pruebas identificadas sobre su código que nadie haya
+//     explicado. La memoria de ejecuciones está en `<git common dir>/cuadrilla/runs.jsonl`. La salida es
+//     `reopen-milestone.mjs` o `runs.mjs explain`.
+//   - Cada CERRADO estricto lo escribió close-milestone: evidencia v2, apertura previa del hito, `code` y rama correctos,
+//     mínimo de verdes del cuadrilla.json de su commit y, si la memoria tiene registros de antes del cierre, que las
+//     ejecuciones que cita existen y que lo que afirma (verdes, rojos sin explicar, pruebas sin repetir) cuadra con ella.
+//     Sin registros de antes del cierre solo imprime una nota en stdout.
 //
 // Uso: node .coordinacion/scripts/evidence-check.mjs
 // Salida: «evidencias: N líneas comprobadas» y código 0, o un error por línea y código 1 (también si falta o es
-// inválida la configuración: la guarda no puede quedar apagada).
+// inválida la configuración, o si el marcador falta o aparece más de una vez: la guarda no puede quedar apagada).
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadConfig } from './lib/config.mjs'
-import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, instant, isStatusCandidate, statusLineRegex } from './lib/evidence.mjs'
+import { loadConfig, validateConfig } from './lib/config.mjs'
+import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, milestoneState, parsePorcelain, statusEntries, statusLineRegex, touchesE2E } from './lib/evidence.mjs'
+import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems } from './lib/closes.mjs'
+import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
+import { changedPaths, lineCommit } from './lib/status-commit.mjs'
 
-const ESTADO = '.coordinacion/estado.md'
+const OPENING = ['ABIERTO', 'REABIERTO']
 
-// Líneas de estado.md que hay debajo del marcador. Sin marcador es un error: la guarda no puede quedar apagada.
-export function linesAfterMarker(markdown) {
-  const lines = markdown.split('\n')
-  const marker = lines.findIndex(l => l.trim() === MARKER)
-  if (marker === -1) throw new Error(`${ESTADO} no contiene el marcador ${MARKER}`)
-  return lines.slice(marker + 1)
-}
+export { linesAfterMarker } from './lib/evidence.mjs'
 
 function sameSet(a, b) {
   return a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i])
 }
 
-// Rutas de `git status --porcelain -z`: «XY ruta\0»; en renombrados y copias sigue un campo aparte con la ruta antigua.
-export function parsePorcelain(output) {
-  const fields = output.split('\0')
-  const paths = []
-  for (let i = 0; i < fields.length; i++) {
-    if (fields[i] === '') continue
-    paths.push(fields[i].slice(3))
-    if (/[RC]/.test(fields[i].slice(0, 2))) i++
-  }
-  return paths
-}
+export { parsePorcelain } from './lib/evidence.mjs'
 
 // Problemas del commit que introdujo la línea.
 function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPaths) {
   const problems = []
-  const subject = kind === 'DONE' ? COMMIT_SUBJECT.task(label) : COMMIT_SUBJECT.milestone(label)
+  const subject = commitSubject(label, kind)
   if (info.subject !== subject) problems.push(`el asunto del commit es «${info.subject}», no «${subject}»`)
   if (!sameSet(info.files, [ESTADO, evidenceFile])) problems.push(`el commit toca los ficheros ${info.files.join(', ')}; solo debe tocar ${ESTADO} y ${evidenceFile}`)
-  if (kind === 'DONE') {
+  if (kind !== 'CERRADO') {
     if (info.parents.length !== 1 || info.parents[0] !== evidence.sha) problems.push(`el único padre del commit debe ser ${evidence.sha}`)
   } else {
-    const outside = changedPaths(evidence.sha, info.commit).filter(p => !p.startsWith('.coordinacion/') && !p.startsWith('docs/'))
+    const outside = changedPaths(evidence.sha, info.commit).filter(isCodePath)
     if (outside.length > 0) problems.push(`entre la evidencia y su commit cambió código fuera de .coordinacion/ y docs/: ${outside.join(', ')}`)
   }
   if (instant(evidence.recordedAt, evidence.offset) > new Date(info.time)) problems.push('la línea es posterior a su commit')
   return problems
 }
 
-// Devuelve un error por cada línea que no cumple. Todo lo que lee de git y del disco entra por parámetro.
+// Devuelve un error por cada línea que no cumple (`validateWithNotes` devuelve además las notas informativas). Todo lo
+// que lee de git y del disco entra por parámetro.
 //   config            configuración validada (áreas y comandos).
 //   lineCommit(line)  commit que introdujo la línea, o null si aún no está commiteada.
 //   commitInfo(sha)   { subject, files, parents, time }
 //   changedPaths(a,b) rutas que cambian entre a y b.
+//   isAncestor(a,b)   ¿es el commit a ancestro de b? (el orden de las líneas de hito debe seguir el de sus commits).
 //   dirtyPaths        rutas modificadas en el árbol (solo se usa para una línea sin commitear).
-export function validate({ config, lines, readEvidence, lineCommit, commitInfo, changedPaths, dirtyPaths = [] }) {
+//   lines, allLines   las líneas de estado.md de debajo del marcador y todas (para las de encima).
+//   evidenceFiles     los .json de evidencias que hay hoy; addedEvidenceFiles, los que alguna vez se añadieron.
+//   readRaw(f)        texto de la evidencia en disco, o null.
+//   evidenceAt(c, f)  texto de la evidencia en el commit c, o null; estadoAt(c), el de estado.md.
+//   configAt(c)       cuadrilla.json de ese commit validado, o null (una línea antigua no deja el check en rojo para siempre).
+//   codeOf(sha)       `codeHash` del commit; records, la memoria de ejecuciones.
+//   commitExists(sha) ¿sigue el commit en el repositorio? (por defecto sí; una rama podada deja una nota, no un error).
+export function validate(args) {
+  return validateWithNotes(args).errors
+}
+
+export function validateWithNotes({
+  config,
+  lines,
+  allLines,
+  readEvidence,
+  lineCommit: lineCommitOf,
+  commitInfo,
+  changedPaths,
+  isAncestor,
+  dirtyPaths = [],
+  evidenceFiles,
+  addedEvidenceFiles,
+  readRaw,
+  evidenceAt,
+  configAt,
+  estadoAt,
+  codeOf,
+  records,
+  commitExists,
+}) {
   const errors = []
+  const commits = new Map()
+  const lineCommit = line => {
+    if (!commits.has(line)) commits.set(line, lineCommitOf(line))
+    return commits.get(line)
+  }
   const statusLine = statusLineRegex(config.areas)
-  for (const line of lines) {
+  const entries = statusEntries(lines, config.areas)
+  errors.push(...milestoneOrderProblems({ entries, lineCommit, isAncestor }))
+  // Cada evidencia de disco es la de una línea bien formada de estado.md (también de las de encima del marcador), y
+  // ninguna que alguna vez se añadió ha desaparecido.
+  const evidenceOfLines = new Set(statusEntries(allLines, config.areas).map(e => evidencePath(e.label, e.kind, e.sha.slice(0, 7))))
+  for (const f of evidenceFiles) if (!evidenceOfLines.has(f)) errors.push(`evidencia sin línea: ${f} (¿es de una línea de un área que ya no está en config.areas, o con otro formato?)`)
+  for (const f of addedEvidenceFiles) if (!evidenceFiles.includes(f)) errors.push(`evidencia borrada: ${f}`)
+  // Las líneas ABIERTO y REABIERTO solo las escriben los scripts y siempre debajo del marcador: encima solo pueden estar
+  // si alguien movió el marcador o la línea, y entonces las reglas estrictas se apagarían.
+  const markerAt = Math.max(allLines.findIndex(l => l.trim() === MARKER), 0)
+  const aboveNow = statusEntries(allLines.slice(0, markerAt), config.areas)
+  for (const e of aboveNow) {
+    if (OPENING.includes(e.kind)) errors.push(`línea ${e.kind} encima del marcador (solo la escriben los scripts, debajo de él): ${e.line}`)
+  }
+  // Tras la primera apertura (con commit) no entran líneas de estado nuevas encima del marcador (aflorarían cierres sin evidencia).
+  const firstOpening = entries.find(e => OPENING.includes(e.kind) && lineCommit(e.line) !== null)
+  const openingCommit = firstOpening ? lineCommit(firstOpening.line) : null
+  if (firstOpening) {
+    const estadoThen = estadoAt(openingCommit)
+    if (estadoThen === null) {
+      errors.push(`no se puede leer ${ESTADO} en el commit de la primera apertura (${firstOpening.line})`)
+    } else {
+      const aboveThen = new Set(aboveLines(estadoThen))
+      for (const e of aboveNow) {
+        if (!aboveThen.has(e.line)) errors.push(`línea de estado añadida encima del marcador después de la primera apertura: ${e.line}`)
+      }
+    }
+  }
+  for (const [position, line] of lines.entries()) {
     if (!isStatusCandidate(line, config.areas)) continue
     const m = statusLine.exec(line)
     if (!m) {
@@ -78,29 +148,96 @@ export function validate({ config, lines, readEvidence, lineCommit, commitInfo, 
       continue
     }
     let problems = checkEvidence(line, evidence, config)
+    if (kind === 'ABIERTO' || kind === 'REABIERTO') {
+      // ABIERTO solo abre un hito sin líneas anteriores; REABIERTO solo reabre un CERRADO.
+      const before = milestoneState(entries.filter(e => e.index < position), label)
+      if (before !== (kind === 'ABIERTO' ? null : 'CERRADO')) problems.push(`transición no válida: ${label} ${kind} después de ${before ?? 'ninguna línea'}`)
+    }
+    if (kind === 'REABIERTO') {
+      // Debe reabrir el último cierre de su hito anterior a la línea.
+      const closed = entries.findLast(e => e.kind === 'CERRADO' && e.label === label && e.index < position)
+      if (!closed || typeof evidence.closedSha !== 'string' || !evidence.closedSha.startsWith(closed.sha)) problems.push(`closedSha no es el del último cierre de ${label}`)
+    }
     const commit = lineCommit(line)
     if (commit === null) {
       // El estado del script justo antes de commitear: exactamente la línea y la evidencia sin commitear.
       if (!sameSet(dirtyPaths, [ESTADO, file])) problems.push(`línea sin commit propio (¿entró en un merge o a mano?): el árbol tampoco tiene exactamente ${ESTADO} y ${file} modificados`)
-    } else if (problems.length === 0) {
-      problems = commitProblems(m.groups, evidence, file, { ...commitInfo(commit), commit }, changedPaths)
+    } else {
+      const info = { ...commitInfo(commit), commit }
+      if (problems.length === 0) problems = commitProblems(m.groups, evidence, file, info, changedPaths)
+      // La evidencia es la que escribió el commit de su línea, no otra editada después.
+      if (readRaw(file) !== evidenceAt(commit, file)) problems.push(`evidencia modificada después del commit de su línea: ${file}`)
+      // Solo si el commit de la línea cuelga del merge de la evidencia: así `evidence.sha` es un commit real.
+      // `screens` solo se recalcula en los DONE cuyo commit desciende del de la primera apertura: los anteriores los
+      // escribió un task-done de otra versión (decisión 9). Se decide por commits, no por la posición de la línea.
+      if (kind === 'DONE' && openingCommit !== null && isAncestor(openingCommit, commit) && info.parents.length === 1 && info.parents[0] === evidence.sha) {
+        problems.push(...screensProblems(evidence, configAt(commit), commitInfo, changedPaths))
+      }
     }
     if (problems.length > 0) errors.push(`${line}\n  ${problems.join('\n  ')}`)
   }
-  return errors
+  const readEvidenceOf = entry => readEvidence(evidencePath(entry.label, entry.kind, entry.sha.slice(0, 7)))
+  const codePathsBetween = (a, b) => changedPaths(a, b).filter(isCodePath)
+  errors.push(...codeAfterCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, codePathsBetween }))
+  errors.push(...redRunProblems({ entries, readEvidence: readEvidenceOf, codeOf, records }))
+  const strict = strictCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists })
+  errors.push(...strict.problems)
+  return { errors, notes: strict.notes }
 }
 
+// Líneas de estado.md de antes del marcador.
+function aboveLines(markdown) {
+  const lines = markdown.split('\n')
+  const marker = lines.findIndex(l => l.trim() === MARKER)
+  return marker === -1 ? [] : lines.slice(0, marker)
+}
+
+// `screens` de un DONE se recalcula con el cuadrilla.json de su commit: el merge (primer padre → merge) toca o no e2eTriggers.
+// Sin cuadrilla.json válido en ese commit (línea anterior a cuadrilla) no se recalcula.
+function screensProblems(evidence, cfg, commitInfo, changedPaths) {
+  if (cfg === null) return []
+  const parent = commitInfo(evidence.sha).parents[0]
+  if (parent === undefined) return []
+  const recomputed = touchesE2E(changedPaths(parent, evidence.sha), cfg.e2eTriggers)
+  return recomputed === evidence.screens ? [] : [`screens de la evidencia (${evidence.screens}) no coincide con el merge (${recomputed})`]
+}
+
+// Sin `stdio` por defecto, git escribiría sus `fatal:` en la terminal incluso cuando el fallo es esperado.
 function git(args) {
-  return execFileSync('git', args, { encoding: 'utf8' })
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+}
+
+// Texto de `git show <commit>:<ruta>` sin tocar, o null si no existe en ese commit.
+function showAt(commit, file) {
+  try {
+    return git(['show', `${commit}:${file}`])
+  } catch {
+    return null
+  }
+}
+
+// Los .json de `.coordinacion/evidencias` que existen en disco y están en el índice o sin seguimiento.
+function evidenceFilesNow(root) {
+  const listed = git(['ls-files', '-co', '--exclude-standard', '-z', '--', '.coordinacion/evidencias']).split('\0')
+  return listed.filter(f => f.endsWith('.json') && fs.existsSync(path.join(root, f)))
+}
+
+// Los .json de evidencias que alguna vez se añadieron en el historial.
+function evidenceFilesEver() {
+  const added = git(['log', '--diff-filter=A', '--name-only', '-z', '--format=', '--', '.coordinacion/evidencias']).split('\0')
+  return [...new Set(added.filter(f => f.endsWith('.json')))]
 }
 
 function main() {
   const root = git(['rev-parse', '--show-toplevel']).trim()
   const config = loadConfig(root)
-  const lines = linesAfterMarker(fs.readFileSync(path.join(root, ESTADO), 'utf8'))
-  const errors = validate({
+  const markdown = fs.readFileSync(path.join(root, ESTADO), 'utf8')
+  const lines = linesAfterMarker(markdown)
+  const { records, invalid } = readRuns(runsFile())
+  const { errors, notes } = validateWithNotes({
     config,
     lines,
+    allLines: markdown.split('\n'),
     readEvidence: file => {
       try {
         return JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))
@@ -108,22 +245,50 @@ function main() {
         return null
       }
     },
-    lineCommit: line => {
-      const hashes = git(['log', '--format=%H', '-S', line, '--', ESTADO]).split('\n').filter(Boolean)
-      return hashes.length === 0 ? null : hashes[hashes.length - 1]
-    },
+    lineCommit,
     commitInfo: sha => {
       const [subject, parents, time] = git(['show', '-s', '--format=%s%n%P%n%cI', sha]).split('\n')
       const files = git(['show', '--name-only', '--format=', sha]).split('\n').filter(Boolean)
       return { subject, files, parents: parents.split(' ').filter(Boolean), time }
     },
-    changedPaths: (from, to) => git(['diff', '--name-only', from, to]).split('\n').filter(Boolean),
+    changedPaths,
+    isAncestor: (a, b) => isAncestor(a, b),
     dirtyPaths: parsePorcelain(git(['status', '--porcelain', '-z', '--untracked-files=all'])),
+    evidenceFiles: evidenceFilesNow(root),
+    addedEvidenceFiles: evidenceFilesEver(),
+    readRaw: file => {
+      try {
+        return fs.readFileSync(path.join(root, file), 'utf8')
+      } catch {
+        return null
+      }
+    },
+    evidenceAt: showAt,
+    estadoAt: commit => showAt(commit, ESTADO),
+    configAt: commit => {
+      try {
+        return validateConfig(JSON.parse(showAt(commit, '.coordinacion/cuadrilla.json')))
+      } catch {
+        return null
+      }
+    },
+    codeOf: sha => codeHash(sha),
+    records,
+    commitExists: sha => {
+      try {
+        git(['cat-file', '-e', `${sha}^{commit}`])
+        return true
+      } catch {
+        return false
+      }
+    },
   })
+  if (invalid > 0) console.error(`aviso: ${invalid} línea${invalid === 1 ? '' : 's'} de runs.jsonl no se pudo leer y se ignora; mira node .coordinacion/scripts/runs.mjs status`)
   if (errors.length > 0) {
     console.error(errors.join('\n'))
     process.exit(1)
   }
+  for (const note of notes) console.log(note)
   console.log(`evidencias: ${lines.filter(l => isStatusCandidate(l, config.areas)).length} líneas comprobadas`)
 }
 

@@ -26,8 +26,10 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 - Solo en el worktree cuya ruta absoluta te da el encargo; nunca en el árbol principal ni en otro worktree.
 - TDD con `superpowers:test-driven-development`: test que falla → implementación mínima → test en verde → commit.
   Commits pequeños, en inglés, Conventional Commits, **sin ninguna línea de atribución a IA**.
-- Ejecuta el comando de check que indique el encargo (`commands.check` de `.coordinacion/cuadrilla.json`) antes de
-  dar la tarea por hecha; su salida larga, a fichero.
+- Ejecuta el check que indique el encargo, con `node .coordinacion/scripts/run.mjs check` (ejecuta `commands.check` de
+  `.coordinacion/cuadrilla.json` y lo registra) antes de dar la tarea por hecha; su salida larga, a fichero. Si falta
+  `run.mjs` en ese proyecto, el comando de `commands.check` directo. Un rojo que pasa al relanzar es un intermitente:
+  no lo relances para taparlo, repórtalo.
 - Tareas de UI: lo que pide `diseno.md` (skills `impeccable` y `frontend-design`, i18n, accesibilidad, comprobación
   en navegador o simulador con capturas a fichero).
 - Versiones y APIs, con herramientas; nada deprecado. Ningún `rm -rf` con variables. Horas de `date`.

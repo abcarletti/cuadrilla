@@ -63,13 +63,15 @@ Cada punto es «está» (con la ruta o el comando que lo prueba), «falta» o «
 | Pieza | Qué se busca | Si falta |
 |---|---|---|
 | `.coordinacion/` y `cuadrilla.json` | Cerebro compartido con los ficheros de las plantillas | Montaje |
-| Guardas en `.coordinacion/scripts/` | `task-done`, `close-milestone`, `evidence-check`, `clean-check` y `lib/` | Montaje |
+| Guardas en `.coordinacion/scripts/` | Todos los `.mjs` del plugin salvo `preflight` (`task-done`, `close-milestone`, `evidence-check`, `clean-check`, `run`, `runs`, `repeat`, `open-milestone`, `reopen-milestone`, `skip-check`, `heartbeat`) y `lib/` | Montaje |
 | `AGENTS.md` fuente única | Un solo fichero de reglas; `CLAUDE.md` = `@AGENTS.md` | Montaje |
 | `PRODUCT.md` | Para quién es, qué resuelve, plataforma, principios | Montaje, con preguntas al propietario |
 | `DESIGN.md` | Mundo visual decidido (si hay UI) | Montaje, con la skill `impeccable` |
 | Check único | Un comando que corre lint, typecheck y tests de todo el repo, en verde hoy | H0 |
 | `evidence-check` en el check | El check llama a `node .coordinacion/scripts/evidence-check.mjs` | H0 (el cableado) |
+| `skip-check` en el check | El check llama a `node .coordinacion/scripts/skip-check.mjs` (saltos y `.only`) | H0 (el cableado) |
 | Detector de impeccable | `npx impeccable detect <dirs de UI web>` dentro del check (solo UI web) | H0 |
+| Repetición de pruebas | Plantillas `repeat.*` de `cuadrilla.json` para cada runner que use el proyecto | H0 (las que falten) |
 | Lint de deprecados | `@typescript-eslint/no-deprecated`, staticcheck SA1019, o el equivalente del stack | H0 |
 | Control de dependencias | Comprobación de dependencias sin uso o mal colocadas (p. ej. `knip`, `depcheck`, `go mod tidy -diff`) | H0 |
 | e2e | Playwright (web), Maestro o Detox (móvil), o lo que use el proyecto, con un comando | H0; `commands.e2e: null` hasta entonces |
@@ -182,18 +184,47 @@ La plantilla trae valores de ejemplo válidos que `init` sustituye siempre por l
   `null` deja el cierre «pendiente de H0», nunca verde.
 - `e2eTriggers`: prefijos de las rutas cuyo cambio debe pasar el e2e antes de registrar una tarea (pantallas,
   rutas de la API, migraciones). `[]` mientras `commands.e2e` sea `null`.
+- `closing`: los valores por defecto (`minGreenRuns` 30, `repeatTimes` 50, `maxRepeatIds` 10) salvo lo que dependa
+  del proyecto:
+  - `stressSuites`: las suites que ejecuta **una vez** `commands.stress` (cada ejecución en verde cuenta tantos
+    verdes como suites; 1 por defecto).
+  - `notRunExitCodes`: la lista sustituye a la de por defecto: incluye siempre 129, 130 y 143 y añade los códigos con
+    los que el proyecto avisa de «no se ejecutó» (p. ej. un cerrojo de e2e tomado por otra sesión). Una ejecución que sale con uno de ellos no se registra ni como verde ni
+    como rojo.
+  - `seedPattern`: `null` por defecto; si el stress imprime su semilla, una expresión regular con un grupo que la
+    capture, para que quede en el registro.
+  - `forbiddenEnv`: las variables de los comandos de prueba del proyecto que recortan lo que se prueba (filtros,
+    plazos, saltos de suites…). Solo cuentan si tienen un valor no vacío; `close-milestone`, `run.mjs` y `repeat.mjs`
+    salen con 2 sin ejecutar nada si alguna está presente en el entorno o en un fichero de `envFiles`, también si
+    llega como `make close-milestone X=…`.
+  - `recordEnv`: las variables de plazos y versiones que se anotan, con su valor, en la evidencia del cierre.
+  - `envFiles`: los ficheros de entorno que use el proyecto. Por defecto solo `.env`; Vite, Playwright o dotenv leen
+    también `.env.local`, `.env.test`…, y si el proyecto los usa hay que listarlos o una variable prohibida pasaría
+    sin verse.
+  - `versions`: nombre → comando de las herramientas del stack cuyas versiones se anotan en la evidencia (por defecto
+    `node` y `git`; se añaden `go`, `bun`, el navegador de Playwright…).
+- `repeat`: la plantilla de cada runner que use el proyecto (`go`, `js`, `node`, `playwright`) con los marcadores
+  `{pkg}`, `{test}`, `{file}`, `{project}` y `{times}`; `null` en el resto. Si falta la de un runner que sí se usa,
+  queda `null` y la pieza va al H0. node:test se lanza desde la raíz, para que `{file}` valga como ruta.
+- `tests.expectedSkips`: la salida de `node .coordinacion/scripts/skip-check.mjs --print` (ruta → número de saltos;
+  `{}` si no hay ninguno). Sin ella, `skip-check` rechaza cada salto.
+- `heartbeat`: `everyMinutes` 10, `staleMinutes` 20 y `repeatMinutes` 30, salvo que el propietario pida otros.
 
 ## 9. El plan del H0
 
 Si falta alguna pieza marcada «H0» en §3, el montaje deja un plan escrito con `superpowers:writing-plans` en
 `docs/superpowers/plans/<fecha de date>-h0-cuadrilla.md` (o la carpeta de planes que ya use el proyecto). Una tarea
 por pieza que falte, con su área:
-1. Check único que encadena lint, typecheck, tests, `node .coordinacion/scripts/evidence-check.mjs` y, si hay UI
-   web, `npx impeccable detect <dirs>`; al terminar, `commands.check` apunta a él.
+1. Check único que encadena lint, typecheck, tests, `node .coordinacion/scripts/evidence-check.mjs`,
+   `node .coordinacion/scripts/skip-check.mjs` y, si hay UI web, `npx impeccable detect <dirs>`; al terminar,
+   `commands.check` apunta a él. Con las plantillas `repeat` que falten y `retries: 0` en Playwright y en Vitest (un
+   reintento esconde un intermitente: `skip-check` lo rechaza).
 2. Lint de deprecados del stack.
 3. Control de dependencias.
-4. e2e con su comando, y `commands.e2e` y `e2eTriggers` actualizados.
-5. Stress con su comando, y `commands.stress` actualizado.
+4. e2e con su comando, y `commands.e2e` y `e2eTriggers` actualizados. `commands.e2e` prueba el build de producción,
+   no el servidor de desarrollo.
+5. Stress con su comando, y `commands.stress` actualizado. Si el stress deja los fallos en ficheros, que los vuelque
+   a su salida: `run.mjs` identifica las pruebas que fallan por lo que lee ahí.
 El H0 se ejecuta con el flujo normal de cuadrilla (`/cuadrilla:siguiente`). En `estado.md`, H0 queda «No empezado» y
 «Por dónde continuar» apunta a él.
 
@@ -201,19 +232,33 @@ El H0 se ejecuta con el flujo normal de cuadrilla (`/cuadrilla:siguiente`). En `
 
 Cuando ya existe `.coordinacion/cuadrilla.json`:
 1. Compara `cuadrillaVersion` con la versión de `plugin.json` y las guardas con las del plugin:
-   `diff -r -x '*.test.mjs' -x preflight.mjs ${CLAUDE_PLUGIN_ROOT}/scripts .coordinacion/scripts`.
+   `diff -r -x '*.test.mjs' -x preflight.mjs ${CLAUDE_PLUGIN_ROOT}/scripts .coordinacion/scripts` (así sale también
+   cualquier guarda nueva que aún no esté copiada).
 2. Pasa `node .coordinacion/scripts/evidence-check.mjs`: falla si `cuadrilla.json` no es válido o si hay un `DONE`
    o `CERRADO` sin evidencia; cualquiera de las dos cosas entra en el informe.
 3. Repite el diagnóstico completo (§1-§6) sobre lo que hay ahora: plantillas nuevas que falten, incongruencias
    nuevas, piezas del H0 que ya existen y siguen a `null` en `cuadrilla.json`, y claves de `cuadrilla.json` que la
-   versión nueva añade y faltan (p. ej. `baseBranch` y `keepBranches`, que se fijan como en §8).
+   versión nueva añade y faltan (p. ej. `baseBranch` y `keepBranches`, y `closing`, `repeat`, `tests` y `heartbeat`,
+   que se fijan como en §8; un `cuadrilla.json` sin ellas sigue siendo válido, con los valores por defecto).
 4. Informe con el mismo formato, más una sección «Versiones» (plugin, proyecto, scripts que cambian). Se para y
    espera el visto bueno igual que en el montaje.
 5. **Aplicar**, tras el visto bueno, en el worktree y la rama `chore/cuadrilla-update` (desde la rama por defecto,
-   como el montaje): se vuelven a copiar las guardas que cambian (solo `task-done`, `close-milestone`, `evidence-check`,
-   `clean-check` y `lib/` sin tests), se sube `cuadrillaVersion`, se añaden solo las secciones de plantilla que
-   falten sin reescribir lo que hay, y se escribe un plan de H0 solo para las piezas que sigan faltando. Commit `chore: update cuadrilla to <versión>`, sin
-   atribución a IA; merge `--no-ff` solo con el visto bueno del propietario.
+   como el montaje): se vuelven a copiar las guardas que cambian (todos los `.mjs` de `${CLAUDE_PLUGIN_ROOT}/scripts/` salvo
+   `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests), se sube `cuadrillaVersion`, se fijan las claves nuevas de
+   `cuadrilla.json` (§8), se añaden solo las secciones de plantilla que
+   falten sin reescribir lo que hay, y se escribe un plan de H0 solo para las piezas que sigan faltando. Commit
+   `chore: update cuadrilla to <versión>`, sin atribución a IA; merge `--no-ff` solo con el visto bueno del
+   propietario. Lo que describe las guardas es de cuadrilla, no del proyecto, y se **reemplaza** por lo de la
+   plantilla: el bloque «Guardas de cuadrilla» de `AGENTS.md` y, en `.coordinacion/README.md`, las filas de
+   `estado.md`, `evidencias/` y `cuadrilla.json`, la regla 7 y la tabla de guardas. Lo propio del proyecto en esos
+   ficheros no se toca; sin esto, un proyecto con scripts nuevos se quedaría con la documentación vieja. La actualización puede tocar ficheros de la raíz (`AGENTS.md`), que cuentan como código: se hace con
+   un hito abierto. Si no lo hay y el último cierre ya es estricto (el proyecto ya usa `open-milestone`), el jefe
+   abre el siguiente con `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` antes de mergearla.
+6. **Tras el merge de la actualización**, si hay un hito en curso, el jefe lo abre con `open-milestone` (un proyecto
+   que viene de 0.2.x aún no tiene esa línea; hasta que exista, las reglas estrictas no rigen). Los cierres
+   anteriores a la primera línea `ABIERTO` o `REABIERTO` son de antes de 0.3.0: no se les aplican la regla de código
+   posterior ni la de rojos, y no quedan en rojo. Reabrir uno que tenga código posterior (`reopen-milestone`) es una
+   decisión del proyecto, no de la actualización.
 
 ## 10 bis. Adopción: `.coordinacion/` sin `cuadrilla.json`
 

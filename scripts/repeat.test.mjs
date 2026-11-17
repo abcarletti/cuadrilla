@@ -1,0 +1,325 @@
+// Pruebas de repeat.mjs: las funciones puras y el script sobre repositorios git temporales. Los scripts se copian a
+// `.coordinacion/scripts/` como en un proyecto real y la memoria vive en el `.git` del repositorio temporal, nunca en
+// la real.
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { noTestsRan, parseId, repeatCommand } from './repeat.mjs'
+
+const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
+const gitEnv = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@example.com',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+}
+delete gitEnv.E2E_ARGS
+
+const config = {
+  version: 1,
+  cuadrillaVersion: '0.1.0',
+  areas: ['APP'],
+  commands: { check: 'true', e2e: null, stress: null },
+  e2eTriggers: [],
+  repeat: { node: 'true {file}' },
+  closing: { repeatTimes: 3 },
+}
+
+// Copia a `.coordinacion/scripts/` todos los .mjs de scripts/ y scripts/lib/ salvo las pruebas.
+function copyScripts(dir) {
+  for (const sub of ['', 'lib']) {
+    const target = path.join(dir, '.coordinacion', 'scripts', sub)
+    fs.mkdirSync(target, { recursive: true })
+    for (const f of fs.readdirSync(path.join(scriptsDir, sub))) {
+      if (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) fs.copyFileSync(path.join(scriptsDir, sub, f), path.join(target, f))
+    }
+  }
+}
+
+function repo(t, extra = {}) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-repeat-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: gitEnv })
+  git('init', '-q', '-b', 'main')
+  const coord = path.join(dir, '.coordinacion')
+  fs.mkdirSync(coord)
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra }))
+  fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+  fs.writeFileSync(path.join(dir, 't.test.mjs'), '// una prueba\n')
+  copyScripts(dir)
+  git('add', '-A')
+  git('commit', '-q', '-m', 'chore: first')
+  return { dir, git }
+}
+
+const runScript = (dir, name, args, env = {}) =>
+  spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts', `${name}.mjs`), ...args], { encoding: 'utf8', cwd: dir, env: { ...gitEnv, ...env } })
+const repeatIn = (dir, args, env) => runScript(dir, 'repeat', args, env)
+const runsFilePath = dir => path.join(dir, '.git', 'cuadrilla', 'runs.jsonl')
+const records = dir => (fs.existsSync(runsFilePath(dir)) ? fs.readFileSync(runsFilePath(dir), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [])
+
+// Escribe a mano un rojo de otro código en la memoria (posterior a la apertura del hito).
+function writeRed(dir, git, id, failures, extra = {}) {
+  fs.mkdirSync(path.dirname(runsFilePath(dir)), { recursive: true })
+  const sha = git('rev-parse', 'HEAD').trim()
+  const record = { v: 1, id, at: new Date().toISOString(), kind: 'check', command: 'true', sha, code: 'otro-codigo', branch: 'main', dirty: false, ok: false, flaky: false, exitCode: 1, seconds: 1, failures, unidentified: [], ...extra }
+  fs.appendFileSync(runsFilePath(dir), JSON.stringify(record) + '\n')
+}
+
+test('repeatCommand lets the runner repeat when the template has {times}', () => {
+  assert.deepEqual(repeatCommand('go:example.com/m/a:TestBad', "go test -count={times} -run '^{test}$' {pkg}", 50), {
+    command: "go test -count=50 -run '^TestBad$' example.com/m/a",
+    loops: 1,
+  })
+})
+
+test('repeatCommand loops when the template has no {times}', () => {
+  assert.deepEqual(repeatCommand('js:@x/web:src/a.test.tsx', 'pnpm --filter {pkg} exec vitest run {file}', 50), {
+    command: 'pnpm --filter @x/web exec vitest run src/a.test.tsx',
+    loops: 50,
+  })
+})
+
+test('repeatCommand refuses unsafe values, empty values used by the template and unknown placeholders', () => {
+  assert.throws(() => repeatCommand('node:scripts/a b.test.mjs', 'node --test {file}', 3), /no seguro/)
+  assert.throws(() => repeatCommand('js::src/a.test.ts', 'pnpm --filter {pkg} exec vitest run {file}', 3), /vacío/)
+  assert.throws(() => repeatCommand('playwright:::e2e/a.spec.ts', '--project={project} {file}', 3), /vacío/)
+  assert.throws(() => repeatCommand('node:a.test.mjs', 'node --test {fichero}', 3), /marcador/)
+  assert.throws(() => repeatCommand('node:--version', 'node --test {file}', 3), /no seguro/)
+  assert.throws(() => repeatCommand('go:example.com/m/a:-run', "go test -run '^{test}$' {pkg}", 3), /no seguro/)
+})
+
+test('parseId splits each runner and refuses anything else', () => {
+  assert.deepEqual(parseId('go:example.com/m/a:TestBad'), { runner: 'go', fields: { pkg: 'example.com/m/a', test: 'TestBad' } })
+  assert.deepEqual(parseId('js:@x/web:src/a.test.tsx'), { runner: 'js', fields: { pkg: '@x/web', file: 'src/a.test.tsx' } })
+  assert.deepEqual(parseId('node:scripts/a.test.mjs'), { runner: 'node', fields: { file: 'scripts/a.test.mjs' } })
+  assert.deepEqual(parseId('playwright:@x/web:mobile:e2e/a.spec.ts'), { runner: 'playwright', fields: { pkg: '@x/web', project: 'mobile', file: 'e2e/a.spec.ts' } })
+  assert.throws(() => parseId('custom:flag'))
+  assert.throws(() => parseId('node:a:b'))
+  assert.throws(() => parseId('go:only-package'))
+})
+
+test('noTestsRan detects Go, Playwright, Vitest and node:test runs without tests', () => {
+  for (const out of ['ok  \texample.com/m/a\t0.1s [no tests to run]', 'Error: No tests found', 'No test files found, exiting with code 1', '# tests 0', 'ℹ tests 0']) {
+    assert.equal(noTestsRan(out), true, out)
+  }
+  assert.equal(noTestsRan('ℹ tests 10'), false)
+})
+
+test('--id with a template passes N times and records a green repeat', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'node:t.test.mjs'])
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const [record, ...rest] = records(dir)
+  assert.equal(rest.length, 0)
+  assert.equal(record.kind, 'repeat')
+  assert.equal(record.target, 'node:t.test.mjs')
+  assert.equal(record.command, 'true t.test.mjs')
+  assert.equal(record.times, 3)
+  assert.equal(record.passes, 3)
+  assert.equal(record.ok, true)
+  assert.deepEqual(record.failures, [])
+})
+
+test('refuses --command when the runner has a template that builds the id', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'node:t.test.mjs', '--command', 'true'])
+  assert.equal(result.status, 2, result.stdout + result.stderr)
+  assert.match(result.stderr, /hay plantilla repeat\.node/)
+  assert.deepEqual(records(dir), [])
+})
+
+test('accepts --command for a runner without template and records the command', t => {
+  const { dir } = repo(t)
+  const flag = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-repeat-flag-'))), 'flag')
+  t.after(() => fs.rmSync(path.dirname(flag), { recursive: true, force: true }))
+  const command = `test ! -f ${flag} && touch ${flag}`
+  const result = repeatIn(dir, ['--id', 'custom:flag', '--command', command, '--times', '5'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const [record] = records(dir)
+  assert.equal(record.passes, 1)
+  assert.equal(record.times, 5)
+  assert.equal(record.ok, false)
+  assert.deepEqual(record.failures, ['custom:flag'])
+  assert.equal(record.command, command)
+  assert.ok(fs.existsSync(path.join(dir, '.git', 'cuadrilla', 'logs', `${record.id}.log`)))
+})
+
+test('a run that executes no tests is a failure', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'custom:none', '--command', "echo 'ok  \texample.com/m/a\t0.1s [no tests to run]'", '--times', '2'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const [record] = records(dir)
+  assert.equal(record.passes, 0)
+  assert.equal(record.ok, false)
+})
+
+test('a run where every test was skipped is a failure', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'custom:skip', '--command', "printf '  1 skipped\\n'", '--times', '2'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const [record] = records(dir)
+  assert.equal(record.passes, 0)
+  assert.equal(record.ok, false)
+})
+
+test('a run with a flaky test that passed on retry is a failure', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'custom:flaky', '--command', "printf '  2 passed\\n  1 flaky\\n'", '--times', '2'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const [record] = records(dir)
+  assert.equal(record.passes, 0)
+  assert.equal(record.ok, false)
+  assert.deepEqual(record.failures, ['custom:flaky'])
+})
+
+test('does not record a run that was interrupted or did not run, and exits with its code', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'custom:int', '--command', 'exit 130', '--times', '2'])
+  assert.equal(result.status, 130, result.stdout + result.stderr)
+  assert.deepEqual(records(dir), [])
+})
+
+// La señal va al proceso de repeat.mjs (el padre del shell): el hijo muriendo solo por una señal es un rojo, no una interrupción.
+test('does not record a run interrupted by a signal even when notRunExitCodes is empty', t => {
+  const { dir } = repo(t, { closing: { repeatTimes: 3, notRunExitCodes: [] } })
+  const result = repeatIn(dir, ['--id', 'custom:sigint', '--command', 'kill -INT $PPID; sleep 5', '--times', '2'])
+  assert.equal(result.status, 130, result.stdout + result.stderr)
+  assert.deepEqual(records(dir), [])
+})
+
+test('refuses a node id whose file does not exist from the root, unless given --command', t => {
+  const { dir } = repo(t)
+  const missing = repeatIn(dir, ['--id', 'node:sub/x.test.mjs'])
+  assert.equal(missing.status, 2, missing.stdout + missing.stderr)
+  assert.match(missing.stderr, /no existe/)
+  assert.match(missing.stderr, /runs\.mjs explain/)
+  const given = repeatIn(dir, ['--id', 'node:sub/x.test.mjs', '--command', 'true'])
+  assert.equal(given.status, 0, given.stdout + given.stderr)
+  assert.equal(records(dir)[0].command, 'true')
+})
+
+test('refuses forbidden variables, a dirty tree, and an id without template or --command, with exit code 2', t => {
+  const { dir } = repo(t, { closing: { repeatTimes: 3, forbiddenEnv: ['SKIP_X'] } })
+  const noTemplate = repeatIn(dir, ['--id', 'go:example.com/m/a:TestBad'])
+  assert.equal(noTemplate.status, 2, noTemplate.stderr)
+  assert.match(noTemplate.stderr, /sin plantilla repeat\.go/)
+  assert.equal(repeatIn(dir, ['--id', 'custom:x']).status, 2)
+  const forbidden = repeatIn(dir, ['--id', 'node:t.test.mjs'], { SKIP_X: '1' })
+  assert.equal(forbidden.status, 2, forbidden.stderr)
+  assert.match(forbidden.stderr, /SKIP_X/)
+  fs.writeFileSync(path.join(dir, 'loose.js'), 'x')
+  const dirty = repeatIn(dir, ['--id', 'node:t.test.mjs'])
+  assert.equal(dirty.status, 2, dirty.stderr)
+  assert.match(dirty.stderr, /sin commitear/)
+  assert.deepEqual(records(dir), [])
+})
+
+test('refuses malformed arguments with exit code 2', t => {
+  const { dir } = repo(t)
+  const cases = [
+    [],
+    ['--id'],
+    ['--id', 'node:t.test.mjs', '--times', '0'],
+    ['--id', 'node:t.test.mjs', '--times', 'x'],
+    ['--list'],
+    ['--milestone', 'H1'],
+    ['--id', 'node:t.test.mjs', '--pending'],
+    ['--pending'],
+    ['--pending', '--milestone', 'H1', '--id', 'node:t.test.mjs'],
+    ['--pending', '--milestone', 'H1', '--times', '3'],
+    ['--pending', '--milestone', 'h1'],
+    ['--bogus'],
+  ]
+  for (const args of cases) {
+    const result = repeatIn(dir, args)
+    assert.equal(result.status, 2, `${JSON.stringify(args)}: ${result.stdout}${result.stderr}`)
+    assert.match(result.stderr, /uso:|--times|no es un hito/, JSON.stringify(args))
+  }
+  assert.deepEqual(records(dir), [])
+})
+
+test('a repeat that changes the code while it runs does not count: exits with 1 and records it as dirty', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'custom:gen', '--command', 'echo x > gen.js', '--times', '3'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stdout, /no cuenta/)
+  const [record] = records(dir)
+  assert.equal(record.ok, true)
+  assert.equal(record.dirty, true)
+})
+
+test('--pending --milestone repeats the missing ids since the opening and --list only lists them', t => {
+  const { dir, git } = repo(t)
+  const opened = runScript(dir, 'open-milestone', ['--milestone', 'H1'])
+  assert.equal(opened.status, 0, opened.stdout + opened.stderr)
+  writeRed(dir, git, 'red-con-prueba', ['node:t.test.mjs'])
+  writeRed(dir, git, 'red-vacio', [])
+  const before = records(dir).length
+
+  const listed = repeatIn(dir, ['--pending', '--milestone', 'H1', '--list'])
+  assert.equal(listed.status, 0, listed.stdout + listed.stderr)
+  assert.match(listed.stdout, /node:t\.test\.mjs/)
+  assert.doesNotMatch(listed.stdout, /red-vacio/)
+  assert.equal(records(dir).length, before)
+
+  const repeated = repeatIn(dir, ['--pending', '--milestone', 'H1'])
+  assert.equal(repeated.status, 0, repeated.stdout + repeated.stderr)
+  const added = records(dir).slice(before)
+  assert.equal(added.length, 1)
+  assert.equal(added[0].kind, 'repeat')
+  assert.equal(added[0].target, 'node:t.test.mjs')
+  assert.equal(added[0].ok, true)
+  const again = repeatIn(dir, ['--pending', '--milestone', 'H1', '--list'])
+  assert.equal(again.status, 0)
+  assert.doesNotMatch(again.stdout, /node:t\.test\.mjs/)
+})
+
+test('--pending exits with 1 and prints the command to use when an id has no template', t => {
+  const { dir, git } = repo(t)
+  assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  writeRed(dir, git, 'red-go', ['go:example.com/m/a:TestBad'])
+  const result = repeatIn(dir, ['--pending', '--milestone', 'H1'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stdout, /repeat\.mjs --id go:example\.com\/m\/a:TestBad --command "<orden>"/)
+})
+
+test('--pending does not take a repeat that changed the code for settled and exits with 1', t => {
+  const { dir, git } = repo(t, { repeat: { node: 'echo x > gen.js && true {file}' } })
+  assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  writeRed(dir, git, 'red-con-prueba', ['node:t.test.mjs'])
+  const result = repeatIn(dir, ['--pending', '--milestone', 'H1'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const repeats = records(dir).filter(r => r.kind === 'repeat')
+  assert.equal(repeats.length, 1)
+  assert.equal(repeats[0].dirty, true)
+})
+
+test('--pending counts block breakages and unidentified flaky reds as pending', t => {
+  const { dir, git } = repo(t)
+  assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  writeRed(dir, git, 'red-en-bloque', Array.from({ length: 11 }, (_, i) => `node:b${i}.test.mjs`))
+  writeRed(dir, git, 'red-intermitente', [], { flaky: true })
+  const before = records(dir).length
+  const listed = repeatIn(dir, ['--pending', '--milestone', 'H1', '--list'])
+  assert.equal(listed.status, 0, listed.stdout + listed.stderr)
+  assert.match(listed.stdout, /red-en-bloque .*rotura en bloque/)
+  assert.match(listed.stdout, /red-intermitente .*intermitente sin pruebas identificadas/)
+  const repeated = repeatIn(dir, ['--pending', '--milestone', 'H1'])
+  assert.equal(repeated.status, 1, repeated.stdout + repeated.stderr)
+  assert.equal(records(dir).length, before)
+})
+
+test('--pending refuses a milestone that is not open with exit code 2', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--pending', '--milestone', 'H1'])
+  assert.equal(result.status, 2, result.stdout + result.stderr)
+  assert.match(result.stderr, /H1 no está abierto/)
+})

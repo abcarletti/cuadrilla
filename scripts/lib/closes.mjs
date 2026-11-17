@@ -1,0 +1,230 @@
+// Cierres vigentes de los hitos y código que entra después de un cierre (decisiones 8, 9, 10 y 12 del plan de guardas).
+// Todo lo que lee de git y del disco entra por parámetro, para probarlo sin repositorio.
+
+import { instant } from './evidence.mjs'
+import { greenCount, unexplainedReds, unresolvedReds } from './runs.mjs'
+
+const OPENING = ['ABIERTO', 'REABIERTO']
+
+// ¿Tiene `entry` (un CERRADO) otro hito abierto al escribirse? Es decir: ¿la última línea de algún otro hito anterior
+// es ABIERTO o REABIERTO?
+function otherMilestoneOpenBefore(entries, i) {
+  const open = new Set()
+  for (const e of entries.slice(0, i)) {
+    if (e.label === entries[i].label || !['ABIERTO', 'REABIERTO', 'CERRADO'].includes(e.kind)) continue
+    if (OPENING.includes(e.kind)) open.add(e.label)
+    else open.delete(e.label)
+  }
+  return open.size > 0
+}
+
+// Los CERRADO que siguen vigentes (sin un REABIERTO posterior del mismo hito). `strict` si el fichero ya tiene una
+// línea ABIERTO o REABIERTO y el cierre va después: los cierres anteriores son de antes de 0.3.0 y no se les aplican
+// las reglas estrictas. `nextOpen` es la primera línea ABIERTO o REABIERTO de OTRO hito posterior al cierre, o null:
+// donde empieza el trabajo de otro hito. `overlapped` si al escribirse el cierre había otro hito abierto: entonces su
+// trabajo ya corría y el tramo vigilado acaba en el commit del propio cierre.
+export function vigentCloses(entries) {
+  const firstOpening = entries.findIndex(e => OPENING.includes(e.kind))
+  const closes = []
+  entries.forEach((entry, i) => {
+    if (entry.kind !== 'CERRADO') return
+    if (entries.slice(i + 1).some(e => e.kind === 'REABIERTO' && e.label === entry.label)) return
+    closes.push({
+      entry,
+      nextOpen: entries.slice(i + 1).find(e => OPENING.includes(e.kind) && e.label !== entry.label) ?? null,
+      overlapped: otherMilestoneOpenBefore(entries, i),
+      strict: firstOpening !== -1 && i > firstOpening,
+    })
+  })
+  return closes
+}
+
+// ¿La evidencia de un cierre sirve para vigilar su código? Existe y su `sha` es un commit completo que empieza por el
+// de la línea; así nunca llega a git otra cosa que un sha (ni una opción).
+export function closeShaOk(evidence, entry) {
+  return Boolean(evidence) && typeof evidence.sha === 'string' && /^[0-9a-f]{40}$/.test(evidence.sha) && evidence.sha.startsWith(entry.sha)
+}
+
+const MAX_PATHS = 10
+
+// Un problema por cada cierre vigente y estricto con código entre su `sha` y el final de su tramo: el commit del
+// propio cierre si había otro hito abierto, si no el de la siguiente apertura de otro hito, o HEAD. Si falta la
+// evidencia del cierre o su sha no vale, también es un problema (la guarda falla en cerrado) y no se llama a git.
+//   readEvidence(entry)          evidencia de la línea, o null.
+//   lineCommit(line)             commit que introdujo la línea, o null si aún no está commiteada.
+//   codePathsBetween(from, to)   rutas de código que cambian entre los dos commits.
+export function codeAfterCloseProblems({ entries, readEvidence, lineCommit, codePathsBetween }) {
+  const problems = []
+  for (const { entry, nextOpen, overlapped, strict } of vigentCloses(entries)) {
+    if (!strict) continue
+    const evidence = readEvidence(entry)
+    if (!closeShaOk(evidence, entry)) {
+      problems.push(`${entry.line}\n  no se puede comprobar el código posterior al cierre: falta su evidencia o su sha no es válido`)
+      continue
+    }
+    const end = overlapped ? entry : nextOpen
+    const paths = codePathsBetween(evidence.sha, end ? (lineCommit(end.line) ?? 'HEAD') : 'HEAD')
+    if (paths.length === 0) continue
+    const shown = paths.slice(0, MAX_PATHS).join(', ')
+    const rest = paths.length > MAX_PATHS ? ` y ${paths.length - MAX_PATHS} más` : ''
+    problems.push(
+      `${entry.line}\n  hay código posterior al cierre: ${shown}${rest}\n  las correcciones van en el hito siguiente, abierto antes de crear sus ramas, o se reabre el cerrado:\n  node .coordinacion/scripts/reopen-milestone.mjs --milestone ${entry.label}`,
+    )
+  }
+  return problems
+}
+
+// Las líneas de hito (ABIERTO, REABIERTO, CERRADO) solo las escriben los scripts, en la rama base y en el árbol
+// principal: sus commits son lineales y siguen el orden del fichero. Un problema por cada una cuyo commit no
+// descienda del de la anterior que ya tiene commit (mover una línea de sitio cambiaría `overlapped`, `nextOpen` y
+// `strict` sin que `git log -S` lo note). Las líneas sin commit (justo antes del commit del script) se saltan.
+//   lineCommit(line)   commit que introdujo la línea, o null.
+//   isAncestor(a, b)   ¿es el commit `a` ancestro de `b`?
+export function milestoneOrderProblems({ entries, lineCommit, isAncestor }) {
+  const problems = []
+  let prev = null
+  for (const entry of entries) {
+    if (!OPENING.includes(entry.kind) && entry.kind !== 'CERRADO') continue
+    const commit = lineCommit(entry.line)
+    if (commit === null) continue
+    if (prev !== null && !isAncestor(prev.commit, commit)) {
+      problems.push(`${entry.line}\n  línea de hito fuera de orden: su commit no es posterior al de «${prev.line}»`)
+    }
+    prev = { line: entry.line, commit }
+  }
+  return problems
+}
+
+// Decisión 12: un rojo con pruebas identificadas sobre el código de un cierre vigente y estricto, sin explicar, obliga a
+// reabrir el hito (o a explicar el rojo). Un problema por cierre. Si la evidencia del cierre falta o su sha no vale, no
+// se pregunta por su código: ya lo dice `codeAfterCloseProblems`.
+//   readEvidence(entry)   evidencia de la línea, o null.
+//   codeOf(sha)           `codeHash` del commit.
+//   records               la memoria de ejecuciones.
+export function redRunProblems({ entries, readEvidence, codeOf, records }) {
+  const problems = []
+  for (const { entry, strict } of vigentCloses(entries)) {
+    if (!strict) continue
+    const evidence = readEvidence(entry)
+    if (!closeShaOk(evidence, entry)) continue
+    const reds = unexplainedReds(records, codeOf(evidence.sha)).filter(r => r.failures.length > 0)
+    if (reds.length === 0) continue
+    const shown = reds.slice(0, MAX_PATHS).map(r => `${r.id} (${r.kind}, ${r.failures.slice(0, 3).join(', ')}${r.failures.length > 3 ? '…' : ''})`).join('; ')
+    const rest = reds.length > MAX_PATHS ? ` y ${reds.length - MAX_PATHS} más` : ''
+    problems.push(
+      `${entry.line}\n  hay ejecuciones en rojo sin explicar sobre el código del cierre: ${shown}${rest}\n  se reabre el hito (node .coordinacion/scripts/reopen-milestone.mjs --milestone ${entry.label}) o, si fue del entorno, se explica (node .coordinacion/scripts/runs.mjs explain --run <id> --reason <texto>)`,
+    )
+  }
+  return problems
+}
+
+// Decisión 13: cada CERRADO estricto (posterior a la primera línea ABIERTO o REABIERTO, vigente o no) lo escribió
+// close-milestone: evidencia v2, una apertura del mismo hito desde el cierre anterior, `code` y rama correctos y el
+// mínimo de verdes del cuadrilla.json de su commit. «Antes del cierre» es antes de `evidence.closedAt`, el instante (con
+// milisegundos) en que el cierre releyó la memoria por última vez: `recordedAt` va en minutos y un registro escrito después
+// del cierre, en el mismo minuto, no es cosa suya. Con registros de antes del cierre, las ejecuciones que cita existen
+// (en verde, limpias y con el comando configurado) y lo que afirma se recalcula con ellos: verdes, rojos sin explicar y
+// pruebas sin repetir. Sin registros de antes del cierre, solo una nota. Una hora o un `closedAt` no válidos son un problema.
+//   readEvidence(entry)   evidencia de la línea, o null (de eso ya se queja `evidence-check`).
+//   lineCommit(line)      commit que introdujo la línea, o null.
+//   configAt(commit)      cuadrilla.json validado de ese commit, o null; `config` es el de hoy.
+//   codeOf(sha)           `codeHash` del commit; records, la memoria; isAncestor(a, b), como en `unresolvedReds`.
+//   commitExists(sha)     ¿sigue el commit en el repositorio? (por defecto sí): una rotura en bloque cuyo commit, o el del
+//                         verde que pudo saldarla, ya no existe (rama borrada y podada) no se puede comprobar: es una nota.
+// Devuelve `{ problems, notes }`.
+export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists = () => true }) {
+  const problems = []
+  const notes = []
+  const firstOpening = entries.findIndex(e => OPENING.includes(e.kind))
+  entries.forEach((entry, i) => {
+    if (entry.kind !== 'CERRADO' || firstOpening === -1 || i < firstOpening) return
+    const evidence = readEvidence(entry)
+    if (!evidence) return
+    const problem = text => problems.push(`${entry.line}\n  ${text}`)
+    if (evidence.v !== 2) return problem('cierre posterior a la primera apertura sin evidencia v2 (¿escrito a mano?)')
+
+    // La apertura de este cierre: la última ABIERTO o REABIERTO del mismo hito desde su CERRADO anterior.
+    const previous = entries.slice(0, i).findLastIndex(e => e.kind === 'CERRADO' && e.label === entry.label)
+    const opening = entries.slice(previous + 1, i).findLast(e => OPENING.includes(e.kind) && e.label === entry.label)
+    if (!opening) return problem('cierre sin apertura: falta una línea ABIERTO o REABIERTO del hito antes de este CERRADO')
+
+    if (!closeShaOk(evidence, entry)) {
+      problem('el sha de la evidencia no es un commit completo que empiece por el de la línea')
+    } else {
+      let code = null
+      try {
+        code = codeOf(evidence.sha)
+      } catch (error) {
+        problem(`no se puede calcular el código de ${evidence.sha.slice(0, 7)}: ${String(error.message).split('\n')[0]}`)
+      }
+      if (code !== null && evidence.code !== code) problem(`code de la evidencia (${evidence.code}) no es el del commit ${evidence.sha.slice(0, 7)} (${code})`)
+    }
+
+    const commit = lineCommit(entry.line)
+    const cfg = (commit === null ? null : configAt(commit)) ?? config
+    if (evidence.branch !== cfg.baseBranch) problem(`el cierre se hizo en la rama «${evidence.branch}», no en la rama base «${cfg.baseBranch}»`)
+    const runs = evidence.runs ?? {}
+    const withStress = evidence.stress !== undefined && evidence.stress !== null && evidence.stress.pending === undefined
+    if (withStress && !(runs.minGreen >= cfg.closing.minGreenRuns)) {
+      problem(`runs.minGreen (${runs.minGreen}) es menor que closing.minGreenRuns (${cfg.closing.minGreenRuns}) del cuadrilla.json del commit del cierre`)
+    }
+
+    // La memoria anterior al cierre: lo que ya estaba escrito cuando el cierre la releyó (`closedAt`).
+    const recorded = instant(evidence.recordedAt, evidence.offset).getTime()
+    if (Number.isNaN(recorded)) problem(`la hora del cierre (recordedAt ${evidence.recordedAt}, offset ${evidence.offset}) no es válida`)
+    const closedAt = typeof evidence.closedAt === 'string' ? Date.parse(evidence.closedAt) : Number.NaN
+    if (Number.isNaN(closedAt)) return problem('falta closedAt en la evidencia v2 o no es una fecha válida: no se sabe hasta dónde leyó el cierre la memoria')
+    if (!Number.isNaN(recorded) && closedAt >= recorded + 60_000) return problem(`closedAt (${evidence.closedAt}) es posterior a la hora de la línea (${evidence.recordedAt})`)
+    // Un closedAt anterior a la apertura dejaría la memoria vacía y apagaría la comprobación: un cierre legítimo lo toma
+    // después de abrir, y la apertura va truncada al minuto.
+    const openingEvidence = readEvidence(opening)
+    const since = openingEvidence && typeof openingEvidence.recordedAt === 'string' && typeof openingEvidence.offset === 'string' ? instant(openingEvidence.recordedAt, openingEvidence.offset) : null
+    if (since === null || Number.isNaN(since.getTime())) return problem(`falta la evidencia de ${opening.line} o no tiene hora válida: no se puede acotar lo que leyó el cierre ni qué rojos quedaban sin saldar`)
+    if (closedAt < since.getTime()) return problem(`closedAt (${evidence.closedAt}) es anterior a la apertura del hito (${opening.line})`)
+    // `<=`: el último registro del propio cierre puede compartir el milisegundo con `closedAt`.
+    const before = records.filter(r => Date.parse(r.at) <= closedAt)
+    if (before.length === 0) {
+      notes.push(`memoria sin registros de antes de ${entry.line}: no se comprueban sus ejecuciones`)
+      return
+    }
+    const cites = [{ kind: 'check', id: evidence.check?.runId }]
+    if (evidence.e2e && evidence.e2e.pending === undefined) cites.push({ kind: 'e2e', id: evidence.e2e.runId })
+    if (withStress) for (const id of Array.isArray(evidence.stress.runIds) ? evidence.stress.runIds : [undefined]) cites.push({ kind: 'stress', id })
+    for (const repeat of Array.isArray(runs.repeats) ? runs.repeats : []) cites.push({ kind: 'repeat', id: repeat?.runId, repeat })
+    for (const { kind, id, repeat } of cites) {
+      const found = before.find(r => r.id === id)
+      const same =
+        found !== undefined &&
+        found.kind === kind &&
+        found.ok === true &&
+        found.dirty === false &&
+        found.code === evidence.code &&
+        (kind === 'repeat' ? found.target === repeat.id && found.times === repeat.times && found.passes === repeat.passes && found.command === repeat.command : found.command === cfg.commands[kind])
+      if (!same) problem(`el cierre cita la ejecución ${id}, que no está en la memoria así (${kind} en verde, limpio y con ${kind === 'repeat' ? 'la prueba y las pasadas que dice' : 'el comando configurado'} sobre el código del cierre)`)
+    }
+
+    // Lo que el cierre afirmó, recalculado con esa memoria.
+    const mismatches = []
+    const greens = greenCount(before, { code: evidence.code, stressSuites: cfg.closing.stressSuites, commands: cfg.commands })
+    const claimed = Math.max(withStress && Number.isFinite(runs.minGreen) ? runs.minGreen : 0, Number.isFinite(runs.green) ? runs.green : 0)
+    if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
+    const unexplained = unexplainedReds(before, evidence.code)
+    if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)
+    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor })
+    for (const { run, missing, block, flaky } of unresolved) {
+      if (block) {
+        // Un commit podado ya no se puede comparar: es una nota, no un cierre en rojo para siempre.
+        const settlers = before.filter(r => r.kind === 'check' && r.ok === true && !r.dirty && r.command === cfg.commands.check && r.code !== run.code && Date.parse(r.at) > Date.parse(run.at))
+        if (!commitExists(run.sha) || settlers.some(r => !commitExists(r.sha))) {
+          notes.push(`la rotura en bloque ${run.id} de ${entry.line} no se puede comprobar: ya no existe su commit o el de un check que pudo saldarla`)
+          continue
+        }
+        mismatches.push(`${run.id} (${run.kind}): rotura en bloque sin saldar`)
+      } else {
+        mismatches.push(`${run.id} (${run.kind}): ${flaky ? 'intermitente sin pruebas identificadas sin explicar' : `pruebas sin repetir: ${missing.join(', ')}`}`)
+      }
+    }
+    if (mismatches.length > 0) problem(`lo que afirma la evidencia de ${entry.line} no cuadra con la memoria: ${mismatches.join('; ')}`)
+  })
+  return { problems, notes }
+}

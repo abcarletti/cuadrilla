@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, insertStatusLine, instant, isStatusCandidate, parseE2E, statusLineRegex, stamp } from './evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, parseE2E, parsePorcelain, porcelainPaths, statusEntries, statusLineRegex, stamp } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -162,4 +162,198 @@ test('a CERRADO with pending runs needs the annotation, and without pending runs
   assert.match(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', ok, config)[0], /anotación/)
   const green = { ...ok, e2e: { exitCode: 0 }, stress: { exitCode: 0 } }
   assert.match(checkEvidence('H2C CERRADO (pendiente de H0: e2e) 2026-11-11 12:00 aaaaaaa', green, config)[0], /anotación/)
+})
+
+test('isCodePath treats .coordinacion and docs as non-code', () => {
+  assert.equal(isCodePath('docs/a.md'), false)
+  assert.equal(isCodePath('.coordinacion/estado.md'), false)
+  for (const p of ['README.md', 'src/a.js', 'docsx/a.md']) assert.equal(isCodePath(p), true, p)
+})
+
+test('parsePorcelain skips the old path of renames and copies', () => {
+  const out = ' M a.txt\0R  new.txt\0old.txt\0?? b.txt\0C  copy.txt\0src.txt\0'
+  assert.deepEqual(parsePorcelain(out), ['a.txt', 'new.txt', 'b.txt', 'copy.txt'])
+  assert.deepEqual(parsePorcelain(''), [])
+})
+
+test('porcelainPaths keeps both paths of a rename', () => {
+  assert.deepEqual(porcelainPaths('R  new.txt\0old.txt\0'), ['new.txt', 'old.txt'])
+  assert.deepEqual(porcelainPaths(' M a.txt\0'), ['a.txt'])
+})
+
+test('statusLineRegex accepts ABIERTO and REABIERTO for milestones only with CERRADO annotations', () => {
+  const re = statusLineRegex(config.areas)
+  for (const kind of ['ABIERTO', 'REABIERTO']) {
+    const m = re.exec(`H2 ${kind} 2026-11-17 10:00 abcdef1`)
+    assert.ok(m, kind)
+    assert.equal(m.groups.kind, kind)
+    assert.equal(m.groups.label, 'H2')
+    assert.ok(!re.test(`H2 ${kind} (pendiente de H0: e2e) 2026-11-17 10:00 abcdef1`), kind)
+  }
+  assert.ok(isStatusCandidate('H2 ABIERTO 2026-11-17 10:00 abcdef1', config.areas))
+  assert.ok(isStatusCandidate('H2 REABIERTO mal', config.areas))
+})
+
+test('checkEvidence rejects a DONE with a milestone label and an ABIERTO with a task label', () => {
+  const at = '2026-11-17 10:00'
+  const sha = 'a'.repeat(40)
+  const task = { kind: 'task', task: 'H2', sha, recordedAt: at, offset: '+0100', screens: false, e2e: null }
+  assert.match(checkEvidence(`H2 DONE ${at} aaaaaaa`, task, config)[0], /tipo de línea incompatible con la etiqueta/)
+  const open = { kind: 'open', milestone: 'APP TASK B9', sha, recordedAt: at, offset: '+0100' }
+  assert.match(checkEvidence(`APP TASK B9 ABIERTO ${at} aaaaaaa`, open, config)[0], /tipo de línea incompatible con la etiqueta/)
+  assert.match(checkEvidence(`APP TASK B9 REABIERTO ${at} aaaaaaa`, open, config)[0], /tipo de línea incompatible con la etiqueta/)
+  assert.match(checkEvidence(`APP TASK B9 CERRADO ${at} aaaaaaa`, open, config)[0], /tipo de línea incompatible con la etiqueta/)
+})
+
+test('checkEvidence checks open and reopen evidence', () => {
+  const at = '2026-11-17 10:00'
+  const sha = 'a'.repeat(40)
+  const open = { kind: 'open', milestone: 'H2', sha, recordedAt: at, offset: '+0100' }
+  assert.deepEqual(checkEvidence(`H2 ABIERTO ${at} aaaaaaa`, open, config), [])
+  assert.equal(checkEvidence(`H2 ABIERTO ${at} aaaaaaa`, { ...open, milestone: 'H3' }, config).length, 1)
+  assert.equal(checkEvidence(`H2 ABIERTO ${at} aaaaaaa`, { ...open, kind: 'milestone' }, config).length, 1)
+  assert.equal(checkEvidence(`H2 ABIERTO ${at} aaaaaaa`, { ...open, sha: 'b'.repeat(40) }, config).length, 1)
+  const reopen = { kind: 'reopen', milestone: 'H2', sha, closedSha: 'c'.repeat(40), recordedAt: at, offset: '+0100', codePaths: ['src/a.js'], redRuns: [] }
+  const line = `H2 REABIERTO ${at} aaaaaaa`
+  assert.deepEqual(checkEvidence(line, reopen, config), [])
+  assert.deepEqual(checkEvidence(line, { ...reopen, codePaths: [], redRuns: [{ id: 'x' }] }, config), [])
+  assert.equal(checkEvidence(line, { ...reopen, milestone: 'H3' }, config).length, 1)
+  assert.match(checkEvidence(line, { ...reopen, codePaths: [], redRuns: [] }, config)[0], /sin motivo/)
+  assert.equal(checkEvidence(line, { ...reopen, closedSha: 'abc' }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...reopen, closedSha: undefined }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...reopen, codePaths: undefined }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...reopen, redRuns: 'no' }, config).length, 1)
+})
+
+test('evidencePath names the new kinds', () => {
+  assert.equal(evidencePath('H2', 'ABIERTO', 'abcdef1'), '.coordinacion/evidencias/H2-ABIERTO-abcdef1.json')
+  assert.equal(evidencePath('H2', 'REABIERTO', 'abcdef1'), '.coordinacion/evidencias/H2-REABIERTO-abcdef1.json')
+})
+
+test('commitSubject covers the four kinds', () => {
+  assert.equal(commitSubject('APP TASK B9', 'DONE'), 'docs: record app task b9 done')
+  assert.equal(commitSubject('H2C', 'CERRADO'), 'docs: record h2c close evidence')
+  assert.equal(commitSubject('H2C', 'ABIERTO'), 'docs: record h2c open')
+  assert.equal(commitSubject('H2C', 'REABIERTO'), 'docs: record h2c reopen')
+  assert.equal(COMMIT_SUBJECT.open('H2C'), 'docs: record h2c open')
+  assert.equal(COMMIT_SUBJECT.reopen('H2C'), 'docs: record h2c reopen')
+})
+
+test('statusEntries keeps only well-formed lines, in order', () => {
+  const lines = ['prosa', 'H1 ABIERTO 2026-11-17 10:00 aaaaaaa', 'H1 CERRADO mal', 'APP TASK B1 DONE 2026-11-17 10:05 bbbbbbb', '']
+  assert.deepEqual(statusEntries(lines, config.areas), [
+    { index: 1, line: lines[1], label: 'H1', kind: 'ABIERTO', at: '2026-11-17 10:00', sha: 'aaaaaaa' },
+    { index: 3, line: lines[3], label: 'APP TASK B1', kind: 'DONE', at: '2026-11-17 10:05', sha: 'bbbbbbb' },
+  ])
+})
+
+test('milestoneState and openingEntry follow the last line of the milestone', () => {
+  const lines = [
+    'H1 ABIERTO 2026-11-17 10:00 aaaaaaa',
+    'H2 ABIERTO 2026-11-17 10:01 aaaaaaa',
+    'APP TASK B1 DONE 2026-11-17 10:02 bbbbbbb',
+    'H1 CERRADO 2026-11-17 10:03 ccccccc',
+  ]
+  const entries = statusEntries(lines, config.areas)
+  assert.equal(milestoneState(entries, 'H1'), 'CERRADO')
+  assert.equal(milestoneState(entries, 'H2'), 'ABIERTO')
+  assert.equal(milestoneState(entries, 'H3'), null)
+  assert.equal(openingEntry(entries, 'H1'), null)
+  assert.equal(openingEntry(entries, 'H2').line, lines[1])
+  assert.equal(openingEntry(entries, 'H3'), null)
+  const reopened = statusEntries([...lines, 'H1 REABIERTO 2026-11-17 10:04 ddddddd'], config.areas)
+  assert.equal(milestoneState(reopened, 'H1'), 'REABIERTO')
+  assert.equal(openingEntry(reopened, 'H1').kind, 'REABIERTO')
+  assert.equal(milestoneState(statusEntries([...lines, 'H1 REABIERTO 2026-11-17 10:04 ddddddd', 'H1 CERRADO 2026-11-17 10:05 eeeeeee'], config.areas), 'H1'), 'CERRADO')
+})
+
+test('statusEntries drops lines whose kind does not fit their label', () => {
+  const lines = [
+    'APP TASK B9 CERRADO 2026-11-17 10:00 aaaaaaa',
+    'APP TASK B9 ABIERTO 2026-11-17 10:00 aaaaaaa',
+    'APP TASK B9 REABIERTO 2026-11-17 10:00 aaaaaaa',
+    'H2 DONE 2026-11-17 10:00 aaaaaaa',
+    'H2 ABIERTO 2026-11-17 10:00 aaaaaaa',
+  ]
+  assert.deepEqual(statusEntries(lines, config.areas).map(e => e.line), [lines[4]])
+})
+
+test('checkEvidence says the kind of the evidence when only the kind is wrong', () => {
+  const open = { kind: 'milestone', milestone: 'H2', sha: 'a'.repeat(40), recordedAt: '2026-11-17 10:00', offset: '+0100' }
+  const [problem] = checkEvidence('H2 ABIERTO 2026-11-17 10:00 aaaaaaa', open, config)
+  assert.match(problem, /«milestone» de «H2»/)
+  assert.match(problem, /«open» de «H2»/)
+  assert.doesNotMatch(problem, /«H2», no de «H2»/)
+})
+
+test('ESTADO is the status file', () => {
+  assert.equal(ESTADO, '.coordinacion/estado.md')
+})
+
+test('openMilestones lists the milestones whose last line opens them, in order of appearance', () => {
+  const lines = [
+    'H1 ABIERTO 2026-11-17 10:00 aaaaaaa',
+    'H2 ABIERTO 2026-11-17 10:01 aaaaaaa',
+    'H3 ABIERTO 2026-11-17 10:02 aaaaaaa',
+    'H1 CERRADO 2026-11-17 10:03 ccccccc',
+    'H3 CERRADO 2026-11-17 10:04 ddddddd',
+    'H3 REABIERTO 2026-11-17 10:05 eeeeeee',
+    'APP TASK B1 DONE 2026-11-17 10:06 bbbbbbb',
+  ]
+  assert.deepEqual(openMilestones(statusEntries(lines, config.areas)), ['H2', 'H3'])
+  assert.deepEqual(openMilestones([]), [])
+})
+
+test('checkEvidence applies the v2 rules only to v2 evidence', () => {
+  const cfg = { ...configured, baseBranch: 'main' }
+  const line = 'H2C CERRADO 2026-11-11 12:00 aaaaaaa'
+  const v1 = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0, seconds: 1 }, e2e: { exitCode: 0, seconds: 1 }, stress: { exitCode: 0, seconds: 1 } }
+  const v2 = { ...v1, v: 2, code: 'c', branch: 'main', runs: { green: 5, minGreen: 5, explained: [], repeats: [] } }
+  // v1 sin `runs` ni rama: las reglas de hoy.
+  assert.deepEqual(checkEvidence(line, v1, cfg), [])
+  assert.deepEqual(checkEvidence(line, v2, cfg), [])
+  // v2 con menos verdes que el mínimo.
+  const fewer = checkEvidence(line, { ...v2, runs: { ...v2.runs, green: 4 } }, cfg)
+  assert.equal(fewer.length, 1)
+  assert.match(fewer[0], /runs\.green \(4\).*runs\.minGreen \(5\)/)
+  // v2 con una repetición incompleta, o sin pasadas.
+  const repeat = { id: 'node:t.test.mjs', runId: 'r1', command: 'x', times: 3, passes: 3 }
+  assert.deepEqual(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [repeat] } }, cfg), [])
+  const partial = checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [{ ...repeat, passes: 2 }] } }, cfg)
+  assert.equal(partial.length, 1)
+  assert.match(partial[0], /node:t\.test\.mjs/)
+  assert.equal(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [{ ...repeat, times: 0, passes: 0 }] } }, cfg).length, 1)
+  // La rama del cierre la comprueba strictCloseProblems con el cuadrilla.json del commit del cierre, no checkEvidence con
+  // el de hoy: renombrar la rama base no deja los cierres antiguos en rojo.
+  assert.deepEqual(checkEvidence(line, v2, { ...cfg, baseBranch: 'trunk' }), [])
+  // v2 sin `runs` o con `runs` mal formado.
+  assert.equal(checkEvidence(line, { ...v2, runs: undefined }, cfg).length, 1)
+  assert.equal(checkEvidence(line, { ...v2, runs: { green: 'x', minGreen: 5, explained: [], repeats: [] } }, cfg).length, 1)
+  assert.equal(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: 'x' } }, cfg).length, 1)
+})
+
+test('checkEvidence does not ask a v2 close with stress pending for the minimum of green runs', () => {
+  const cfg = { ...config, baseBranch: 'main' }
+  const line = 'H2C CERRADO (pendiente de H0: e2e, stress) 2026-11-11 12:00 aaaaaaa'
+  const v2 = { v: 2, kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), code: 'c', branch: 'main', recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0, seconds: 1 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' }, runs: { green: 1, minGreen: 30, explained: [], repeats: [] } }
+  assert.deepEqual(checkEvidence(line, v2, cfg), [])
+  // Las repeticiones se comprueban también con el stress pendiente.
+  assert.equal(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [{ id: 'x', times: 3, passes: 1 }] } }, cfg).length, 1)
+})
+
+test('checkEvidence rejects an offset or a time that is not a valid instant, in every kind of line', () => {
+  const cfg = { ...configured, baseBranch: 'main' }
+  const task = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: false, e2e: null }
+  const taskLine = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const open = { kind: 'open', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100' }
+  const openLine = 'H2C ABIERTO 2026-11-11 12:00 aaaaaaa'
+  assert.deepEqual(checkEvidence(taskLine, task, cfg), [])
+  assert.deepEqual(checkEvidence(openLine, open, cfg), [])
+  for (const offset of ['zzzz', '0100', '+01:00', '', undefined, 100, '+9999x']) {
+    assert.match(checkEvidence(taskLine, { ...task, offset }, cfg).join('\n'), /offset/, String(offset))
+    assert.match(checkEvidence(openLine, { ...open, offset }, cfg).join('\n'), /offset/, String(offset))
+  }
+  // Un `recordedAt` que no es una fecha (con la línea de acuerdo, para que solo falle la fecha).
+  const bad = 'APP TASK B9 DONE 2026-13-45 99:99 aaaaaaa'
+  assert.equal(checkEvidence(bad, { ...task, recordedAt: '2026-13-45 99:99' }, cfg).length > 0, true)
 })

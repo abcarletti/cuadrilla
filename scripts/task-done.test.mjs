@@ -212,3 +212,106 @@ test('a failing e2e exits 1 and writes nothing', t => {
   assert.equal(git('rev-parse', 'HEAD'), head)
   assert.equal(git('status', '--porcelain').trim(), '')
 })
+
+const memoryRecords = dir => {
+  const file = path.join(dir, '.git', 'cuadrilla', 'runs.jsonl')
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []
+}
+const evidenceFiles = dir => (fs.existsSync(path.join(dir, '.coordinacion/evidencias')) ? fs.readdirSync(path.join(dir, '.coordinacion/evidencias'), { recursive: true }) : [])
+
+test('a triggered e2e is recorded in the run memory', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo ok', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const merge = git('rev-parse', 'HEAD').trim()
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 0, result.stderr)
+  const [record, ...rest] = memoryRecords(dir)
+  assert.equal(rest.length, 0)
+  assert.equal(record.kind, 'e2e')
+  assert.equal(record.ok, true)
+  assert.equal(record.sha, merge)
+  assert.equal(record.command, 'echo ok')
+})
+
+test('an interrupted e2e stops task-done without writing anything', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'kill -TERM $$', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 143, result.stderr)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(git('status', '--porcelain').trim(), '')
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8'), /DONE/)
+  assert.deepEqual(evidenceFiles(dir), [])
+  assert.deepEqual(memoryRecords(dir), [])
+})
+
+test('a flaky e2e counts as a red e2e and exits 1 without writing a line', t => {
+  const e2e = "printf '  ✘   1 [m] › e2e/x.spec.ts:3:1 › t\\n  ✓   2 [m] › e2e/x.spec.ts:3:1 › t (retry #1)\\n  1 flaky\\n  1 passed\\n'"
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e, stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 1, result.stderr)
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8'), /DONE/)
+  assert.deepEqual(evidenceFiles(dir), [])
+  const [record] = memoryRecords(dir)
+  assert.equal(record.flaky, true)
+  assert.equal(record.ok, false)
+})
+
+test('task-done refuses forbidden variables', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo ok', stress: null }, closing: { forbiddenEnv: ['E2E_ARGS'] } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const result = spawnSync(process.execPath, [script, '--task', 'APP TASK B9'], { encoding: 'utf8', cwd: dir, env: { ...process.env, E2E_ARGS: 'x' } })
+  assert.equal(result.status, 2, result.stderr)
+  assert.match(result.stderr, /E2E_ARGS/)
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8'), /DONE/)
+  assert.deepEqual(evidenceFiles(dir), [])
+  assert.deepEqual(memoryRecords(dir), [])
+})
+
+test('task-done runs its e2e without the make variables', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'test -z "$MAKEFLAGS$MAKELEVEL"', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const result = spawnSync(process.execPath, [script, '--task', 'APP TASK B9'], { encoding: 'utf8', cwd: dir, env: { ...process.env, MAKEFLAGS: 'X=1', MAKELEVEL: '1' } })
+  assert.equal(result.status, 0, result.stderr)
+})
+
+// Un merge que mueve un fichero fuera de un trigger, o que añade uno con tildes dentro de él, sigue siendo de pantallas:
+// task-done y evidence-check calculan las rutas del merge con la misma función (`-z --no-renames`).
+const scriptsDir = path.dirname(script)
+const withMarker = dir => {
+  fs.writeFileSync(path.join(dir, '.coordinacion/estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+}
+const sideThen = (git, dir, change, subject = 'merge: h1 app task b9 add the side') => {
+  git('checkout', '-q', '-b', 'side')
+  change()
+  git('add', '-A')
+  git(...c, 'commit', '-q', '-m', 'feat: side')
+  git('checkout', '-q', 'main')
+  git(...c, 'merge', '-q', '--no-ff', '-m', subject, 'side')
+}
+
+for (const [name, setup, change] of [
+  ['moves a file out of a trigger', dir => { fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true }); fs.writeFileSync(path.join(dir, 'apps/web/a.tsx'), 'contenido de la pantalla\n'.repeat(20)) }, dir => { fs.mkdirSync(path.join(dir, 'apps/other'), { recursive: true }); fs.renameSync(path.join(dir, 'apps/web/a.tsx'), path.join(dir, 'apps/other/a.tsx')) }],
+  ['adds a file with accents inside a trigger', () => {}, dir => { fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true }); fs.writeFileSync(path.join(dir, 'apps/web/configuración.tsx'), 'x') }],
+]) {
+  test(`a merge that ${name} is a screens task and passes evidence-check`, t => {
+    const { dir, git } = repo(t)
+    git('config', 'core.quotePath', 'true')
+    withMarker(dir)
+    setup(dir)
+    git('add', '-A')
+    git(...c, 'commit', '-q', '-m', 'chore: setup')
+    const opened = spawnSync(process.execPath, [path.join(scriptsDir, 'open-milestone.mjs'), '--milestone', 'H1'], { encoding: 'utf8', cwd: dir })
+    assert.equal(opened.status, 0, opened.stderr)
+    sideThen(git, dir, () => change(dir))
+    const result = runIn(dir, '--task', 'APP TASK B9')
+    assert.equal(result.status, 0, result.stderr)
+    const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
+    const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/tareas/${sha}.json`), 'utf8'))
+    assert.equal(evidence.screens, true)
+    const check = spawnSync(process.execPath, [path.join(scriptsDir, 'evidence-check.mjs')], { encoding: 'utf8', cwd: dir })
+    assert.equal(check.status, 0, check.stdout + check.stderr)
+  })
+}
