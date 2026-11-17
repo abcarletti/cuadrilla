@@ -70,22 +70,26 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
 `.coordinacion/evidencias/tareas/`, y antes corre `commands.e2e` si el merge toca `e2eTriggers`. Nunca a mano.
 
 ## 5. Cerrar un hito
-1. Último coordinador en terminar: `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` en el árbol
-   principal. Además, los coordinadores: verificación desde clon limpio, docs y spec al día, planes del hito
-   borrados, worktrees y ramas borrados,
-   y resumen de 10 líneas al jefe (`<HITO>-<AREA> DONE`).
-2. Hito con UI: revisión estricta de diseño de **toda** la app antes de enseñarla (`cuadrilla:revisor-diseno`,
-   `diseno.md`). Siempre: pasada de docs (`cuadrilla:revisor-docs`) sobre `.coordinacion/`, spec y docs frente al
-   código. Los hallazgos se corrigen con tareas `fix/` hasta que ninguna de las dos tenga altos ni medios, antes
-   del auditor.
-3. **Comprobación propia del jefe** sobre el HEAD final, sin fiarse del DONE: repite `commands.check`, `e2e` y
-   `stress` si están configurados, `git worktree list` sin sobrantes, ningún commit con atribución, procesos
-   huérfanos de worktrees borrados. Pega hash, recuentos exactos y hora de `date` en `estado.md`.
-4. El jefe actualiza `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md`, `pendientes.md` y cierra
+1. Cada coordinador, con todas las tareas de su área mergeadas: verificación desde un clon limpio de la rama base
+   (`commands.check`), docs y spec del área al día, planes del hito borrados, worktrees y ramas suyos borrados
+   (`clean-check`), y termina con `<HITO>-<AREA> DONE` y su resumen de 10 líneas. Un coordinador no sabe si es el
+   último ni cierra el hito: no lanza `close-milestone`.
+2. Con todas las áreas en DONE, el jefe encarga, si el hito tiene UI, la revisión estricta de diseño de **toda** la
+   app antes de enseñarla (`cuadrilla:revisor-diseno`, `diseno.md`) y, siempre, la pasada de docs
+   (`cuadrilla:revisor-docs`) sobre `.coordinacion/`, spec y docs frente al código. Los hallazgos se corrigen con
+   tareas `fix/` de un coordinador (mergeadas y registradas con `task-done` como cualquier tarea) hasta que ninguna
+   de las dos tenga altos ni medios.
+3. Con esas correcciones mergeadas y el árbol principal limpio, **el jefe** lanza
+   `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` en el árbol principal. Es la única vez: el
+   script rechaza (sale con 2) un hito que ya tiene su línea `CERRADO` en `estado.md`.
+4. **Comprobación propia del jefe** sobre el HEAD final, sin fiarse del DONE ni del CERRADO: repite
+   `commands.check`, `e2e` y `stress` si están configurados, `git worktree list` sin sobrantes, ningún commit con
+   atribución, procesos huérfanos de worktrees borrados. Pega hash, recuentos y hora de `date` en `estado.md`.
+5. El jefe actualiza `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md`, `pendientes.md` y cierra
    las sesiones que creó.
-5. Auditor → informe en `.coordinacion/auditorias/<fecha>-<hito>.md` → resumen al propietario con lo que recomienda
+6. Auditor → informe en `.coordinacion/auditorias/<fecha>-<hito>.md` → resumen al propietario con lo que recomienda
    corregir antes de seguir (`superpowers:verification-before-completion` antes de afirmar nada).
-6. **Parar** y esperar la orden del propietario para el siguiente hito. El jefe hace `/clear` (o se releva).
+7. **Parar** y esperar la orden del propietario para el siguiente hito. El jefe hace `/clear` (o se releva).
 
 ## 6. Protocolo de mensajes
 - Coordinador → jefe, y solo para terminar su turno: `JEFE: <pregunta, opciones y recomendación>` (producto o

@@ -104,6 +104,18 @@ test('with e2e and stress null it records pending H0 and the status line says so
   assert.equal(check.status, 0, check.stderr)
 })
 
+test('refuses with exit code 2 a milestone that already has a CERRADO line, writing nothing', t => {
+  const { dir, git } = repo(t)
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  const head = git('rev-parse', 'HEAD')
+  const again = runIn(dir, '--milestone', 'H1')
+  assert.equal(again.status, 2, again.stderr)
+  assert.match(again.stderr, /H1 ya está cerrado/)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  const other = runIn(dir, '--milestone', 'H1B')
+  assert.equal(other.status, 0, other.stderr)
+})
+
 test('lists only the pending command when the other one is configured', t => {
   const { dir, git } = repo(t, { e2e: 'echo "  3 passed (1s)"' })
   const result = runIn(dir, '--milestone', 'H1')

@@ -101,9 +101,12 @@ mecánicas. El modelo de cada implementador y revisor lo fija el plan, tarea a t
    hasta cero hallazgos altos y medios → integrar la rama base y repetir el check → merge `--no-ff` con asunto
    `merge: <hito> <área> task <id> <título>` (minúsculas salvo el título) → borrar worktree y rama →
    `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` en el árbol principal.
-3. **Cerrar**: `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` (lo lanza el último coordinador)
-   → comprobación propia del jefe sobre el HEAD final → `.coordinacion/` al día → auditor → resumen al propietario
-   → **parar** hasta su orden.
+3. **Cerrar**: cada coordinador termina su área (verificación desde clon limpio, docs al día, sin worktrees ni
+   ramas suyos) con `<HITO>-<AREA> DONE` → con todas las áreas en DONE, el jefe encarga la revisión de diseño de
+   toda la app (si hay UI) y la pasada de docs, y sus tareas `fix/` se mergean → **el jefe** lanza
+   `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` (una sola vez: rechaza un hito ya cerrado) →
+   comprobación propia del jefe sobre el HEAD final → `.coordinacion/` al día → auditor → resumen al propietario →
+   **parar** hasta su orden.
 
 Protocolo de mensajes y relevo: `references/flujo-hito.md`. Revisión: `references/revision.md`.
 

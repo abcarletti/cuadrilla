@@ -39,12 +39,14 @@ Las referencias están en `skills/cuadrilla/references/` del plugin (`${CLAUDE_P
 - **Supervisar**: una sola espera bloqueante sobre todos los coordinadores; tras cada merge relevante compruebas
   la rama base (`baseBranch`) por ti mismo; reenvías avisos entre áreas cuando el modo lo exige; vigilas el contexto de cada coordinador
   (`contexto-y-tokens.md`) y arrancas un sucesor tras `JEFE: RELEVO LISTO`.
-- **Cerrar** (`flujo-hito.md` §5): sin fiarte del DONE, repites `commands.check`, `e2e` y `stress` sobre el HEAD
-  final; revisas worktrees, atribuciones y procesos huérfanos; pegas hash, recuentos y hora de `date` en
-  `estado.md`; dejas `.coordinacion/` al día. Si el hito tiene UI, `cuadrilla:revisor-diseno` sobre **toda** la
-  app; siempre, la pasada de docs con `cuadrilla:revisor-docs`. Los hallazgos se corrigen con tareas `fix/` de un
-  coordinador hasta que ninguno de los dos tenga altos ni medios. Solo entonces lanzas `cuadrilla:auditor`,
-  resumes al propietario y **paras**.
+- **Cerrar** (`flujo-hito.md` §5), en este orden, cuando todas las áreas han dicho `<HITO>-<AREA> DONE`: si el
+  hito tiene UI, `cuadrilla:revisor-diseno` sobre **toda** la app; siempre, la pasada de docs con
+  `cuadrilla:revisor-docs`. Los hallazgos se corrigen con tareas `fix/` de un coordinador hasta que ninguno de los
+  dos tenga altos ni medios. Con esas `fix/` mergeadas, **tú** lanzas
+  `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` en el árbol principal (una sola vez). Después,
+  sin fiarte del DONE ni del CERRADO, repites `commands.check`, `e2e` y `stress` sobre el HEAD final; revisas
+  worktrees, atribuciones y procesos huérfanos; pegas hash, recuentos y hora de `date` en `estado.md`; dejas
+  `.coordinacion/` al día. Solo entonces lanzas `cuadrilla:auditor`, resumes al propietario y **paras**.
 
 ## Reglas que no se negocian
 - No implementas tareas del plan, aunque sean pequeñas: coordinador e implementador.

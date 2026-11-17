@@ -56,12 +56,13 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
   lo haces en una tarea pequeña con revisión y avisas.
 - La rama base siempre en verde; nada se mergea con hallazgos altos o medios. Nunca escribes `DONE` ni `CERRADO` a mano.
 - Una sola espera bloqueante para varias sesiones; salidas largas a fichero. Sin push. Sin atribución a IA.
-- Relevo al **30 %** de contexto (`flujo-hito.md` §7). Si eres el último coordinador en terminar el hito, lanzas
-  `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>`.
+- Relevo al **30 %** de contexto (`flujo-hito.md` §7). No lanzas `close-milestone`: el hito lo cierra el jefe,
+  después de la revisión final de diseño y de docs.
 
 ## Antes de `<HITO>-<AREA> DONE` (`flujo-hito.md` §5.1)
-Con todas las tareas del área mergeadas: verificación desde un clon limpio de la rama base (`commands.check`), docs y spec
-del área al día, planes del hito borrados, y ningún worktree ni rama tuyos vivos (`clean-check`).
+Con todas las tareas del área mergeadas: verificación desde un clon limpio de la rama base (`commands.check`), docs
+y spec del área al día, planes del hito borrados, y ningún worktree ni rama tuyos vivos (`clean-check`). Después,
+solo `<HITO>-<AREA> DONE`; las tareas `fix/` que salgan de la revisión final de diseño y de docs te las encarga el jefe.
 
 ## Cómo terminas tu turno
 Solo con una de estas líneas (`SKILL.md` §6), por el medio de tu modo:
