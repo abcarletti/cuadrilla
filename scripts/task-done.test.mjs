@@ -269,3 +269,10 @@ test('task-done refuses forbidden variables', t => {
   assert.deepEqual(evidenceFiles(dir), [])
   assert.deepEqual(memoryRecords(dir), [])
 })
+
+test('task-done runs its e2e without the make variables', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'test -z "$MAKEFLAGS$MAKELEVEL"', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const result = spawnSync(process.execPath, [script, '--task', 'APP TASK B9'], { encoding: 'utf8', cwd: dir, env: { ...process.env, MAKEFLAGS: 'X=1', MAKELEVEL: '1' } })
+  assert.equal(result.status, 0, result.stderr)
+})

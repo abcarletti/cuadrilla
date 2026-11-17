@@ -1,6 +1,6 @@
 // Pruebas de run.mjs sobre repositorios git temporales: los scripts se copian a `.coordinacion/scripts/` como en un
 // proyecto real y la memoria vive en el `.git` del repositorio temporal, nunca en la real.
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -127,7 +127,7 @@ test('does not record a run that was interrupted, killed or not run', t => {
   const second = runIn(notRun.dir, ['check'])
   assert.equal(second.status, 75, second.stderr)
   assert.deepEqual(records(notRun.dir), [])
-  assert.match(second.stdout, /interrumpida o sin ejecutar \(código 75\)/)
+  assert.match(second.stdout, /código de closing\.notRunExitCodes \(75\): no se registra/)
 })
 
 test('refuses forbidden variables and records nothing', t => {
@@ -173,4 +173,58 @@ test('records runs of a secondary worktree in the shared memory', t => {
   const [record] = records(dir)
   assert.equal(record.branch, 'feat/x')
   assert.ok(!fs.existsSync(path.join(other, '.git', 'cuadrilla')))
+})
+
+test('records a runner that crashes with a signal as a red run', t => {
+  const { dir } = repo(t, { e2e: "sh -c 'kill -SEGV $$'" })
+  const result = runIn(dir, ['e2e'])
+  assert.equal(result.status, 139, result.stderr)
+  const [record] = records(dir)
+  assert.equal(record.ok, false)
+  assert.equal(record.exitCode, 139)
+  const compound = repo(t, { e2e: "true; sh -c 'kill -SEGV $$'" })
+  assert.equal(runIn(compound.dir, ['e2e']).status, 139)
+  assert.equal(records(compound.dir)[0].exitCode, 139)
+})
+
+test('does not record a Ctrl-C to a runner that traps SIGINT and exits with another code', async t => {
+  const { dir } = repo(t, { check: "trap 'exit 1' INT; sleep 1 & wait" })
+  const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), 'check'], { cwd: dir, env: gitEnv, stdio: 'ignore' })
+  const closed = new Promise(resolve => child.on('close', code => resolve(code)))
+  await new Promise(resolve => setTimeout(resolve, 400))
+  child.kill('SIGINT')
+  const code = await closed
+  assert.notEqual(code, 0)
+  assert.deepEqual(records(dir), [])
+})
+
+test('marks a run as dirty when the command changes the code while it runs', t => {
+  const write = repo(t, { check: 'mkdir -p src && echo x > src/new.js' })
+  assert.equal(runIn(write.dir, ['check']).status, 0)
+  assert.equal(records(write.dir)[0].dirty, true)
+  const commit = repo(t, { check: 'mkdir -p src && echo x > src/n.js && git add src && git commit -q -m "feat: n"' })
+  const before = commit.git('rev-parse', 'HEAD').trim()
+  assert.equal(runIn(commit.dir, ['check']).status, 0)
+  const [record] = records(commit.dir)
+  assert.equal(record.dirty, true)
+  assert.equal(record.sha, before)
+})
+
+test('keeps a run clean when only documentation is committed while it runs', t => {
+  const { dir } = repo(t, { check: 'mkdir -p docs && echo x > docs/a.md && git add docs && git commit -q -m "docs: a"' })
+  assert.equal(runIn(dir, ['check']).status, 0)
+  assert.equal(records(dir)[0].dirty, false)
+})
+
+test('does not store a seed when the matching group did not take part', t => {
+  const { dir } = repo(t, { check: "printf 'b\n'" }, { closing: { seedPattern: '(a)|b' } })
+  assert.equal(runIn(dir, ['check']).status, 0)
+  assert.equal('seed' in records(dir)[0], false)
+})
+
+test('keeps only the retried files in a flaky run, not an expected failure elsewhere', t => {
+  const e2e = "printf '  ✘   1 [m] › e2e/x.spec.ts:3:1 › t\n  ✓   2 [m] › e2e/x.spec.ts:3:1 › t (retry #1)\n  ✘   3 [m] › e2e/y.spec.ts:2:1 › t (3ms)\n  1 flaky\n  1 passed\n'"
+  const { dir } = repo(t, { e2e })
+  assert.equal(runIn(dir, ['e2e']).status, 1)
+  assert.deepEqual(records(dir)[0].failures, ['playwright::m:e2e/x.spec.ts'])
 })

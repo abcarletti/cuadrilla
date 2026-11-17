@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { CODE_EXEMPT } from './evidence.mjs'
 import {
   appendRun,
   cleanEnv,
@@ -62,6 +63,11 @@ function repo(t) {
   }
   return { dir, git, write, commit }
 }
+
+const rec = (partial = {}) => ({
+  v: 1, id: 'r' + Math.random().toString(36).slice(2, 8), at: '2026-11-10T10:00:00.000Z', kind: 'check', command: 'c', sha: 'S', code: 'C',
+  branch: 'main', dirty: false, ok: true, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [], ...partial,
+})
 
 const ids = (out, root = '/r') => parseFailures(out, root)
 test('parseFailures reads Go failures with their package, ignoring subtests', () => {
@@ -180,9 +186,9 @@ test('appendRun and readRuns round-trip and skip a corrupted line', t => {
   const { dir } = repo(t)
   const file = runsFile(dir)
   assert.deepEqual(readRuns(file), { records: [], invalid: 0 })
-  const first = appendRun(file, { kind: 'check', ok: true })
+  const first = appendRun(file, rec())
   fs.appendFileSync(file, '{"v":1,\n')
-  appendRun(file, { kind: 'e2e', ok: false, id: 'fixed', at: '2026-01-01T00:00:00.000Z' })
+  appendRun(file, rec({ kind: 'e2e', ok: false, id: 'fixed', at: '2026-01-01T00:00:00.000Z' }))
   const { records, invalid } = readRuns(file)
   assert.equal(records.length, 2)
   assert.equal(invalid, 1)
@@ -227,10 +233,6 @@ test('runShell marks an interrupted run and never reports it with exit code 0 ev
   assert.equal(result.exitCode, 130)
 })
 
-const rec = (partial = {}) => ({
-  v: 1, id: 'r' + Math.random().toString(36).slice(2, 8), at: '2026-11-10T10:00:00.000Z', kind: 'check', command: 'c', sha: 'S', code: 'C',
-  branch: 'main', dirty: false, ok: true, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [], ...partial,
-})
 
 test('greenCount weighs stress, filters by command and ignores dirty runs, other code and reds', () => {
   const commands = { check: 'c', stress: 's' }
@@ -322,4 +324,84 @@ test('pendingIds returns the unique missing ids, sorted', () => {
   const r1 = rec({ id: 'R1', ok: false, code: 'X', at: T1, failures: ['b', 'a'] })
   const r2 = rec({ id: 'R2', ok: false, code: 'X', at: T2, failures: ['b', 'c'] })
   assert.deepEqual(pendingIds([r1, r2], opts), ['a', 'b', 'c'])
+})
+
+test('appendRun does not glue a new record to a line cut without its newline', t => {
+  const { dir } = repo(t)
+  const file = runsFile(dir)
+  appendRun(file, rec({ id: 'verde' }))
+  fs.appendFileSync(file, '{"v":1,"id":"cortado"')
+  appendRun(file, rec({ kind: 'e2e', ok: false, id: 'rojo' }))
+  const { records, invalid } = readRuns(file)
+  assert.deepEqual(records.map(r => r.id), ['verde', 'rojo'])
+  assert.equal(invalid, 1)
+})
+
+test('appendRun keeps a hand-edited last record that lost its final newline', t => {
+  const { dir } = repo(t)
+  const file = runsFile(dir)
+  appendRun(file, rec({ id: 'a' }))
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').trimEnd())
+  appendRun(file, rec({ id: 'b' }))
+  const { records, invalid } = readRuns(file)
+  assert.deepEqual(records.map(r => r.id), ['a', 'b'])
+  assert.equal(invalid, 0)
+})
+
+test('readRuns counts as invalid every line that is not a well-formed record', t => {
+  const { dir } = repo(t)
+  const file = runsFile(dir)
+  const good = rec({ id: 'good' })
+  const lines = [
+    JSON.stringify(good),
+    '[]',
+    '1',
+    'null',
+    '{"v":1,"id":"x","at":"2026-11-17T00:00:00Z","kind":"check"}',
+    JSON.stringify({ ...good, id: 'v2', v: 2 }),
+    JSON.stringify({ ...good, id: 'badat', at: 'ayer' }),
+    JSON.stringify({ ...good, id: 'badok', ok: 'yes' }),
+    JSON.stringify({ ...good, id: 'badfail', failures: [1] }),
+    JSON.stringify({ ...good, id: 'nofail', failures: undefined }),
+    JSON.stringify({ v: 1, id: 'note-bad', at: good.at, kind: 'note', run: 'good' }),
+    JSON.stringify({ v: 1, id: 'note-ok', at: good.at, kind: 'note', run: 'good', reason: 'Docker estaba parado' }),
+    JSON.stringify({ v: 1, id: 'other', at: good.at, kind: 'future-kind' }),
+  ]
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, lines.join('\n') + '\n')
+  const { records, invalid } = readRuns(file)
+  assert.deepEqual(records.map(r => r.id), ['good', 'note-ok', 'other'])
+  assert.equal(invalid, lines.length - 3)
+})
+
+test('codeHash ignores every entry of CODE_EXEMPT, whatever the list holds', t => {
+  const { dir, commit } = repo(t)
+  const base = codeHash('HEAD', dir)
+  for (const prefix of CODE_EXEMPT) {
+    const sha = commit(`${prefix}extra-${prefix.replace(/\W/g, '')}.md`, 'x\n', `docs: touch ${prefix}`)
+    assert.equal(codeHash(sha, dir), base, prefix)
+  }
+})
+
+test('unresolvedReds ignores a red run on a dirty tree', () => {
+  const red = rec({ id: 'R', ok: false, code: 'X', at: T1, failures: ['a'], dirty: true })
+  assert.deepEqual(unresolvedReds([red], opts), [])
+})
+
+test('unresolvedReds does not settle a block failure with a green check on the same code', () => {
+  const many = Array.from({ length: 11 }, (_, i) => `t${i}`)
+  const red = rec({ id: 'R', ok: false, code: 'X', sha: 'S1', at: T1, failures: many })
+  const settle = green => unresolvedReds([red, green], { ...opts, isAncestor: () => true }).length
+  assert.equal(settle(rec({ kind: 'check', command: 'c', sha: 'S1', code: 'X', at: T2 })), 1)
+  assert.equal(settle(rec({ kind: 'check', command: 'c', sha: 'S2', code: 'X', at: T2 })), 1)
+  assert.equal(settle(rec({ kind: 'check', command: 'c', sha: 'S2', code: 'Y', at: T2 })), 0)
+})
+
+test('appendRun fills v, id and at when the record has none', t => {
+  const { dir } = repo(t)
+  const saved = appendRun(runsFile(dir), { kind: 'note', run: 'x', reason: 'Docker estaba parado' })
+  assert.equal(saved.v, 1)
+  assert.match(saved.id, /^[0-9a-z]+-[0-9a-f]{6}$/)
+  assert.equal(Number.isNaN(Date.parse(saved.at)), false)
+  assert.equal(readRuns(runsFile(dir)).records.length, 1)
 })

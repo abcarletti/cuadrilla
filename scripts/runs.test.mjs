@@ -110,3 +110,14 @@ test('runs.mjs refuses a missing or unknown subcommand with exit code 2', t => {
   assert.equal(sh(dir, 'runs.mjs', ['nope']).status, 2)
   assert.equal(sh(dir, 'runs.mjs', ['explain', '--run']).status, 2)
 })
+
+test('status survives incomplete and foreign-version records and warns about them', t => {
+  const { dir } = repo(t)
+  sh(dir, 'run.mjs', ['check'])
+  const file = path.join(dir, '.git/cuadrilla/runs.jsonl')
+  fs.appendFileSync(file, '{"v":1,"id":"x","at":"2026-11-17T00:00:00Z","kind":"check"}\n{"v":2,"id":"y","at":"2026-11-17T00:00:00Z","kind":"check"}\n')
+  const result = sh(dir, 'runs.mjs', ['status'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /verdes sobre este código: 1/)
+  assert.match(result.stderr, /2 líneas/)
+})

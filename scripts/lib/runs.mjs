@@ -8,7 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { isCodePath, parseE2E, porcelainPaths } from './evidence.mjs'
+import { CODE_EXEMPT, isCodePath, parseE2E, porcelainPaths } from './evidence.mjs'
 
 export const RESULT_KINDS = ['check', 'e2e', 'stress', 'repeat']
 // Variables con las que `make` pasa a sus hijos las variables de la línea de órdenes (`make x X=…`).
@@ -74,7 +74,8 @@ export function runsFile(cwd) {
 // solo de documentación no lo cambia; los ficheros de la raíz (README.md, AGENTS.md…) sí cuentan.
 export function codeHash(sha, cwd) {
   const entries = git(cwd, ['ls-tree', '-z', sha]).split('\0').filter(Boolean)
-  const kept = entries.filter(entry => !['.coordinacion', 'docs'].includes(entry.slice(entry.indexOf('\t') + 1)))
+  const exempt = CODE_EXEMPT.map(prefix => prefix.replace(/\/$/, ''))
+  const kept = entries.filter(entry => !exempt.includes(entry.slice(entry.indexOf('\t') + 1)))
   return crypto.createHash('sha256').update(kept.join('\0')).digest('hex')
 }
 
@@ -93,28 +94,63 @@ export function newRunId() {
   return `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`
 }
 
-// Añade un registro con una sola escritura (una línea cortada por un corte a mitad no corrompe las demás).
+// ¿El fichero existe, no está vacío y su último byte no es un salto de línea? (una línea cortada a mitad, o una
+// edición a mano que quitó el salto final)
+function endsWithoutNewline(file) {
+  if (!fs.existsSync(file)) return false
+  const fd = fs.openSync(file, 'r')
+  try {
+    const { size } = fs.fstatSync(fd)
+    if (size === 0) return false
+    const last = Buffer.alloc(1)
+    fs.readSync(fd, last, 0, 1, size - 1)
+    return last[0] !== 0x0a
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+// Añade un registro con una sola escritura. Si el fichero acaba en una línea sin salto, la escritura empieza por
+// uno: el fragmento queda como una línea inválida aparte y el registro nuevo no se pierde. Con dos escritores a la
+// vez lo peor es una línea vacía, que `readRuns` salta.
 export function appendRun(file, record) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const saved = { v: 1, id: record.id ?? newRunId(), at: record.at ?? new Date().toISOString(), ...record }
-  fs.appendFileSync(file, JSON.stringify(saved) + '\n')
+  fs.appendFileSync(file, (endsWithoutNewline(file) ? '\n' : '') + JSON.stringify(saved) + '\n')
   return saved
 }
 
-// Lee la memoria; una línea que no es JSON de objeto se ignora y se cuenta en `invalid`.
+const isString = value => typeof value === 'string'
+const isStringList = value => Array.isArray(value) && value.every(isString)
+
+// ¿Es `record` un registro bien formado de esta versión del formato? Lo que no lo es se cuenta como inválido, para
+// que ningún consumidor (status, evidence-check, el cierre) se caiga con una línea editada a mano o de otra versión.
+function isWellFormed(record) {
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return false
+  if (record.v !== 1 || !isString(record.id) || !isString(record.at) || Number.isNaN(Date.parse(record.at)) || !isString(record.kind)) return false
+  if (RESULT_KINDS.includes(record.kind)) {
+    return isString(record.sha) && isString(record.code) && typeof record.ok === 'boolean' && typeof record.dirty === 'boolean' && isStringList(record.failures) && isStringList(record.unidentified)
+  }
+  if (record.kind === 'note') return isString(record.run) && isString(record.reason)
+  return true
+}
+
+// Lee la memoria; una línea que no es un registro bien formado se ignora y se cuenta en `invalid`.
 export function readRuns(file) {
   if (!fs.existsSync(file)) return { records: [], invalid: 0 }
   const records = []
   let invalid = 0
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
     if (line.trim() === '') continue
+    let record
     try {
-      const record = JSON.parse(line)
-      if (record === null || typeof record !== 'object' || Array.isArray(record)) throw new Error('no es un objeto')
-      records.push(record)
+      record = JSON.parse(line)
     } catch {
       invalid++
+      continue
     }
+    if (isWellFormed(record)) records.push(record)
+    else invalid++
   }
   return { records, invalid }
 }
@@ -236,13 +272,16 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
 }
 
 // Ejecuta `command`, y salvo que se interrumpa o no llegue a ejecutarse (`closing.notRunExitCodes`) lo registra.
+// Una muerte por señal (SIGSEGV, SIGKILL…) no es una interrupción: `exitCode` ya vale 128 + señal y, si ese código
+// no está en `notRunExitCodes`, es un rojo como cualquier otro. Si el árbol o el código cambian mientras corre, la
+// ejecución queda como `dirty`: ya no se puede atribuir al `sha` y `code` de antes.
 // Un verde con un recuento `N flaky` de Playwright es un rojo `flaky`: sus `failures` son los ficheros que además
 // pasaron al reintentar. Un `✘` sin ese recuento (un `test.fail()`) no deja huella. `record` es null si no se registró.
 export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
   const state = workingState(cwd)
   const result = await runShell(command, { cwd, env })
   const { exitCode, seconds, output } = result
-  if (result.interrupted || result.signal !== null || closing.notRunExitCodes.includes(exitCode)) {
+  if (result.interrupted || closing.notRunExitCodes.includes(exitCode)) {
     return { exitCode, seconds, output, record: null }
   }
   const flaky = exitCode === 0 && parseE2E(output).flaky > 0
@@ -255,10 +294,12 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
   } else if (!ok) {
     ;({ failures, unidentified } = parseFailures(output, root))
   }
-  const record = { id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty: state.dirty, ok, flaky, exitCode, seconds, failures, unidentified }
+  const after = workingState(cwd)
+  const dirty = state.dirty || after.dirty || after.code !== state.code
+  const record = { id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, failures, unidentified }
   if (closing.seedPattern !== null) {
     const seed = new RegExp(closing.seedPattern, 'm').exec(output)
-    if (seed) record.seed = String(seed[1])
+    if (seed && seed[1] !== undefined) record.seed = seed[1]
   }
   if (!ok) {
     const logs = path.join(runsDir(cwd), 'logs')
@@ -295,7 +336,8 @@ export function unexplainedReds(records, code) {
 // Rojos de código anterior, posteriores a `since`, que siguen sin saldar (decisión 5):
 //   - sin pruebas identificadas: no cuentan (se corrigieron cambiando el código), salvo `flaky` (solo se explica);
 //   - con más de `maxRepeatIds`: rotura en bloque, se salda con un `check` en verde posterior sobre un commit
-//     descendiente;
+//     descendiente y con otro `code`: un verde sobre el mismo código demuestra que no era determinista, y eso hay
+//     que explicarlo;
 //   - el resto: cada prueba necesita una repetición en verde de `repeatTimes` veces sobre `code`, posterior al rojo.
 export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor }) {
   const result = []
@@ -309,7 +351,7 @@ export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds
     }
     const later = r => r.ok === true && !r.dirty && new Date(r.at) > new Date(run.at)
     if (failures.length > maxRepeatIds) {
-      const settled = records.some(r => r.kind === 'check' && later(r) && r.command === commands.check && isAncestor(run.sha, r.sha))
+      const settled = records.some(r => r.kind === 'check' && later(r) && r.command === commands.check && r.code !== run.code && isAncestor(run.sha, r.sha))
       if (!settled) result.push({ run, missing: [], block: true, flaky: false })
       continue
     }

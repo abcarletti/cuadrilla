@@ -4,9 +4,10 @@
 // Uso: node .coordinacion/scripts/run.mjs check|e2e|stress
 //
 // Rechaza (código 2, sin ejecutar nada) un tipo desconocido, un comando a null y las variables de
-// `closing.forbiddenEnv` presentes en el entorno o en `closing.envFiles`. Una ejecución interrumpida (SIGINT,
-// SIGTERM, SIGHUP, hijo muerto por señal) o con un código de `closing.notRunExitCodes` no se registra y sale con ese
-// código. Un verde con prueba intermitente (Playwright `N flaky`) se registra en rojo y sale con 1.
+// `closing.forbiddenEnv` presentes en el entorno o en `closing.envFiles`. Una ejecución que recibe SIGINT, SIGTERM
+// o SIGHUP, o que sale con un código de `closing.notRunExitCodes` (129, 130 y 143 por defecto), no se registra y sale
+// con ese código. Un runner que muere por otra señal (SIGSEGV, SIGKILL…) sí queda registrado en rojo con 128 + señal.
+// Un verde con prueba intermitente (Playwright `N flaky`) se registra en rojo y sale con 1.
 // Códigos de salida: el del comando; 1 si fue intermitente; 2 uso, configuración o variables prohibidas.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -42,7 +43,7 @@ async function main() {
   console.log(`\n== run: ${kind}: ${command}`)
   const { exitCode, record } = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
   if (record === null) {
-    console.log(`run: ${kind} interrumpida o sin ejecutar (código ${exitCode}): no se registra`)
+    console.log(`run: ${kind} interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra`)
     process.exit(exitCode)
   }
   const label = record.ok ? 'en verde' : record.flaky ? 'en ROJO (intermitente: falló y pasó al reintentar)' : 'en ROJO'

@@ -10,7 +10,8 @@
 //      palabras completas (`merge: <hito> <área> task <id> <título>`), para no registrar el merge de otra tarea.
 //   4. Rutas de HEAD^1..HEAD.
 //   5. Si tocan e2eTriggers: commands.e2e (con `sh -c`), que queda en la memoria de ejecuciones (un e2e interrumpido
-//      o sin ejecutar para aquí con su código, sin escribir nada; uno intermitente cuenta como rojo).
+//      o con un código de `closing.notRunExitCodes` para aquí con su código, sin escribir nada; uno intermitente
+//      cuenta como rojo).
 //   6. Evidencia.   7. Línea de estado.md y commit.
 // Antes de nada rechaza las variables de `closing.forbiddenEnv` (en el entorno o en `closing.envFiles`).
 // Códigos de salida: 0 bien, 1 falló una comprobación, 2 uso, configuración, variables prohibidas, árbol equivocado o sucio,
@@ -87,7 +88,7 @@ async function main() {
   } else if (screens) {
     console.log(`\n== task-done: la tarea toca rutas de e2eTriggers: ${config.commands.e2e}`)
     const result = await runAndRecord({ kind: 'e2e', command: config.commands.e2e, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
-    if (result.record === null) fail(result.exitCode, `task-done: «${config.commands.e2e}» interrumpido o sin ejecutar (código ${result.exitCode}); no se escribe nada`)
+    if (result.record === null) fail(result.exitCode, `task-done: «${config.commands.e2e}» interrumpido o con un código de closing.notRunExitCodes (${result.exitCode}); no se escribe nada`)
     if (result.record.flaky) fail(1, `«${config.commands.e2e}» pasó solo al reintentar (intermitente, id ${result.record.id}); no se escribe nada`)
     if (result.exitCode !== 0) fail(1, `«${config.commands.e2e}» falló; no se escribe nada`)
     const summary = parseE2E(result.output)
