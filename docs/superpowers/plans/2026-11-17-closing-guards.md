@@ -21,8 +21,9 @@ avisos `hc` 0.1.21, `herdr` o el Agent tool según el modo.
 **Spec:** `docs/superpowers/specs/2026-11-16-cuadrilla-design.md` (§10 guardas, §11 modos). Origen del alcance:
 la auditoría de H2C de Tavertti (repo de Tavertti, `.coordinacion/auditorias/2026-11-12-h2c.md`, hallazgo A1 y
 §5, guardas 1–4) y el borrador de H2D (repo de Tavertti, rama `docs/h2d-plan`,
-`docs/superpowers/plans/2026-11-17-h2d-cierre-con-memoria.md`), con lo medido allí. Revisado por un revisor
-independiente (3 altos, 13 medios, 16 bajos), corregidos en el sitio; lo que se hizo distinto de su propuesta, al final.
+`docs/superpowers/plans/2026-11-17-h2d-cierre-con-memoria.md`), con lo medido allí. Revisado dos veces por un
+revisor independiente (3 altos, 13 medios y 16 bajos; después 3 medios y 10 bajos), todo corregido en el sitio; lo
+que se hizo distinto de su propuesta, al final.
 
 ## Global Constraints
 
@@ -56,8 +57,10 @@ independiente (3 altos, 13 medios, 16 bajos), corregidos en el sitio; lo que se 
 2. **Una ejecución interrumpida o que no llegó a ejecutarse** (Ctrl-C con un runner que atrapa SIGINT, `hc kill`,
    el cerrojo del e2e tomado): no cuenta ni como verde ni como rojo, y quien la lanzó para sin escribir nada.
    Prueba en C1 (`does not record a run that was interrupted, killed or not run`).
-3. **Un intermitente que pasa al reintentar** (Playwright con `retries`, Vitest con `--retry`): sale con 0 y aun así
-   queda como rojo. Prueba en C1 (`records a green run with failed attempts as a flaky red`).
+3. **Un intermitente que pasa al reintentar** (Playwright con `retries`): sale con 0 y aun así queda como rojo; una
+   prueba con `test.fail()` no se confunde con él. Vitest no deja rastro de sus reintentos, así que `skip-check`
+   rechaza una configuración de runner con reintentos. Pruebas en C1 (`records a green run with failed attempts as a
+   flaky red`, `does not take an expected failure (test.fail) for a flaky run`) y C5 (`rejects retries in runner configs`).
 4. **Una repetición que no ejecuta ninguna prueba** (prueba renombrada: Go `[no tests to run]`, Playwright
    `No tests found`, node:test `tests 0`) es un fallo, no 50 verdes. Prueba en C3 (`a run that executes no tests is a failure`).
 5. **Variables que recortan las pruebas** pasadas como `make close-milestone X=…` (llegan por el entorno y por
@@ -80,8 +83,10 @@ independiente (3 altos, 13 medios, 16 bajos), corregidos en el sitio; lo que se 
    que el cierre (decisión 11). Un verde solo cuenta si su `command` es el configurado hoy para su tipo. No se
    registra una ejecución interrumpida (el proceso recibió SIGINT, SIGTERM o SIGHUP, o el hijo acabó por señal) ni
    la que sale con un código de `closing.notRunExitCodes` (por defecto 129, 130 y 143): quien la lanzó para con ese
-   código sin escribir nada. Una ejecución que sale con 0 pero tuvo intentos fallidos (líneas `✘` o un recuento
-   `flaky` de Playwright) se registra en rojo con `flaky: true`.
+   código sin escribir nada. Una ejecución que sale con 0 y trae un recuento `N flaky` de Playwright se registra en
+   rojo con `flaky: true`, y sus `failures` son los ficheros con una línea `✘` que tienen también una
+   `✓ … (retry #n)`; un `✘` sin recuento `flaky` (una prueba con `test.fail()` que falla como se espera) no es un
+   intermitente. Vitest no imprime sus reintentos: contra ellos solo vale `retry: 0` (decisión 14).
 4. **Verdes.** Cuenta cada `check` en verde (1) y cada `stress` en verde (`closing.stressSuites`, las suites que
    ejecuta una vez `commands.stress`), sobre el mismo `code`, sin `dirty` y con el comando configurado. El cierre
    exige `closing.minGreenRuns` (30). Si `commands.stress` es `null`, el mínimo no se exige y el cierre queda
@@ -91,7 +96,8 @@ independiente (3 altos, 13 medios, 16 bajos), corregidos en el sitio; lo que se 
      fue del entorno y se explica (`runs.mjs explain`), o es un intermitente (gravedad media como mínimo) y se
      corrige con código nuevo.
    - Sobre **código anterior**, desde la apertura del hito: un rojo sin pruebas identificadas (lint, tipos,
-     compilación…) no se cuenta: era un fallo determinista y se corrigió cambiando el código. Uno con más de
+     compilación…) no se cuenta: era un fallo determinista y se corrigió cambiando el código. La excepción es un rojo
+     `flaky` sin pruebas identificadas (un intermitente cuyo runner no dijo cuál): solo se salda explicándolo. Uno con más de
      `closing.maxRepeatIds` (10) pruebas es una rotura en bloque y se salda con un `check` en verde posterior, con
      el comando configurado, sobre un commit descendiente (`git merge-base --is-ancestor <sha del rojo> <sha del
      verde>`). El resto se salda si cada prueba que falló tiene una repetición en verde de `closing.repeatTimes`
@@ -140,15 +146,19 @@ independiente (3 altos, 13 medios, 16 bajos), corregidos en el sitio; lo que se 
     vez y, desde la primera línea `ABIERTO`/`REABIERTO`, no aparecen líneas de estado nuevas encima de él; `screens`
     se recalcula con el `cuadrilla.json` del commit de la línea; un `CERRADO` estricto exige evidencia v2, apertura
     previa, `code` y rama correctos, mínimo de verdes del `cuadrilla.json` de su commit y, si la memoria tiene
-    registros anteriores al cierre, los ids que cita.
+    registros anteriores al cierre, los ids que cita y, recalculado con esa memoria, que los verdes llegaban y no
+    quedaban rojos sin explicar ni pruebas sin repetir.
 14. **Saltos y `.only`.** Escaneo estático de los ficheros de prueba: cualquier `.only` falla; los saltos por fichero
-    se comparan con `tests.expectedSkips`. La prohibición en la configuración de cada runner (Playwright
-    `forbidOnly`, Vitest `allowOnly: false`) y `retries: 0` son del proyecto (plan del H0).
+    se comparan con `tests.expectedSkips`; una configuración de Vitest o Playwright con reintentos activados falla
+    (Vitest no imprime sus reintentos: un intermitente que pasa al segundo intento sale idéntico a un verde,
+    comprobado con Vitest 5.1). La prohibición de `.only` en la configuración de cada runner (Playwright
+    `forbidOnly`, Vitest `allowOnly: false`) es del proyecto (plan del H0).
 15. **Latido.** `heartbeat.mjs` lista cada `heartbeat.everyMinutes` (10) las ramas fuera de `baseBranch` y
     `keepBranches` sin merge (o mergeadas con un worktree vivo) cuya última actividad (commit o reflog) tiene más de
     `heartbeat.staleMinutes` (20), con la ruta de su worktree, y avisa por `hc send`, `herdr agent prompt` o saliendo
-    con 1 (modo subagentes); no repite la misma rama y commit antes de `heartbeat.repeatMinutes` (30). Toda espera
-    lleva plazo de `heartbeat.staleMinutes` minutos.
+    con 1 (modo subagentes); no repite la misma rama y commit al mismo consumidor (`hc:<terminal>`,
+    `herdr:<agente>` o el `--as <nombre>` obligatorio con `--exit-on-stale`) antes de `heartbeat.repeatMinutes` (30),
+    y `--branch` limita las ramas vigiladas. Toda espera lleva plazo de `heartbeat.staleMinutes` minutos.
 
 ## Mapa de ficheros
 
@@ -223,7 +233,10 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (fija el patrón que heredan
   - `export function explanationOf(records, runId): string|null`
   - `export function greenCount(records, { code, stressSuites, commands }): number`
   - `export function unexplainedReds(records, code): object[]`
-  - `export function unresolvedReds(records, { code, since: Date, repeatTimes, maxRepeatIds, commands, isAncestor }): { run: object, missing: string[], block: boolean }[]`
+  - `export function unresolvedReds(records, { code, since: Date, repeatTimes, maxRepeatIds, commands, isAncestor }): { run: object, missing: string[], block: boolean, flaky: boolean }[]`
+    (`flaky: true` para un rojo `flaky` sin pruebas identificadas, que solo se salda explicándolo)
+  - `export function playwrightRetried(output: string): string[]` (ids de los ficheros con una línea `✓ … (retry #n)`;
+    misma expresión que el `✘` de `parseFailures`, con `✓` y `\(retry #\d+\)` al final)
   - `export function pendingIds(records, opts): string[]`
   - `export function isAncestor(a: string, b: string, cwd): boolean` (`git merge-base --is-ancestor a b`; un sha
     que ya no existe → `false`)
@@ -291,8 +304,9 @@ Y, sobre un repo temporal (`git init`, commits con `gitEnv`):
   código C, T2) → `missing ['b']`; repetición de `b` con `times: 49` → sigue `['b']`; de `b` con 50 sobre el código
   X → sigue `['b']`; de `b` con 50 sobre C pero anterior a T1 → sigue `['b']`; de `b` con 50 sobre C en T3 → R
   resuelto (no sale). Un rojo anterior a `since`, uno explicado y uno sobre el propio código C no salen.
-- `unresolvedReds ignores reds without identified tests on earlier code`: un rojo de código X con `failures []` y
-  `unidentified ['go:example.com/m/c']` no sale.
+- `unresolvedReds ignores reds without identified tests on earlier code, except flaky ones`: un rojo de código X con
+  `failures []` y `unidentified ['go:example.com/m/c']` no sale; uno igual con `flaky: true` sale con `flaky: true`
+  hasta que se explica.
 - `unresolvedReds settles a block failure with a later green check on a descendant commit`: rojo con 11 `failures`
   sobre el sha S1 → sale con `block: true` y `missing []`; con un check verde posterior con el comando configurado
   sobre S2 e `isAncestor(S1, S2) === true` → no sale; con `isAncestor` falso → sigue saliendo.
@@ -319,15 +333,16 @@ Expected: FAIL (`Cannot find module './runs.mjs'`).
   `exitCode = code ?? 128 + (os.constants.signals[signal] ?? 0)`.
 - `runAndRecord`: `workingState(cwd)` antes de lanzar; `runShell` con `env`; si `interrupted`, `signal !== null` o
   `closing.notRunExitCodes.includes(exitCode)`, **no registra** y devuelve `record: null`. Si no:
-  `{ failures, unidentified } = parseFailures(output, root)`; `flaky = exitCode === 0 && (failures.length > 0 || parseE2E(output).flaky > 0)`;
-  `ok = exitCode === 0 && !flaky`; en verde sin intentos fallidos, `failures` y `unidentified` vacíos; `seed` si
-  `closing.seedPattern` casa (primer grupo, como cadena); si es rojo, la salida va a
+  `{ failures, unidentified } = parseFailures(output, root)`; `flaky = exitCode === 0 && parseE2E(output).flaky > 0`;
+  con `flaky`, `failures` se queda con los ids que también están en `playwrightRetried(output)`; `ok = exitCode === 0 && !flaky`;
+  en verde, `failures` y `unidentified` vacíos (un `✘` de `test.fail()` no deja huella); `seed` si
+  `new RegExp(closing.seedPattern, 'm')` casa (primer grupo, como cadena); si es rojo, la salida va a
   `path.join(runsDir(cwd), 'logs', id + '.log')`; `appendRun(runsFile(cwd), …)`.
 - `lib/config.mjs`, valores por defecto (un objeto parcial se completa clave a clave):
   `closing: { minGreenRuns: 30, stressSuites: 1, repeatTimes: 50, maxRepeatIds: 10, notRunExitCodes: [129, 130, 143], seedPattern: null, forbiddenEnv: [], recordEnv: [], envFiles: ['.env'], versions: { node: 'node --version', git: 'git --version' } }`
   y `repeat: { go: null, js: null, node: null, playwright: null }`. Validación: enteros ≥ 1 en `minGreenRuns`,
   `stressSuites`, `repeatTimes` y `maxRepeatIds`; `notRunExitCodes`, enteros de 1 a 255; `seedPattern`, `null` o
-  una expresión que compila con al menos un grupo; `forbiddenEnv` y `recordEnv`, listas de
+  una expresión que compila con la bandera `m` y tiene al menos un grupo; `forbiddenEnv` y `recordEnv`, listas de
   `^[A-Za-z_][A-Za-z0-9_]*$`; `envFiles`, rutas relativas sin `..` ni `/` inicial; `versions`, objeto de
   `^[a-z0-9-]+$` → cadena no vacía; `repeat`, solo las claves `go`, `js`, `node` y `playwright`, cada una `null` o
   cadena no vacía.
@@ -344,12 +359,16 @@ Expected: FAIL (`Cannot find module './runs.mjs'`).
 - `records a green run with failed attempts as a flaky red`:
   `commands.e2e = "printf '  ✘   1 [m] › e2e/x.spec.ts:3:1 › t\\n  ✓   2 [m] › e2e/x.spec.ts:3:1 › t (retry #1)\\n  1 flaky\\n'; exit 0"`
   → `status 1`; registro `ok false`, `flaky true`, `failures ['playwright::m:e2e/x.spec.ts']`.
+- `does not take an expected failure (test.fail) for a flaky run`:
+  `commands.e2e = "printf '  ✘  1 [m] › e2e/x.spec.ts:2:1 › t (3ms)\\n  1 passed\\n'; exit 0"` → `status 0`;
+  registro `ok true`, `flaky false`, `failures []`.
 - `does not record a run that was interrupted, killed or not run`: `commands.check = 'kill -TERM $$'` → `status 143`
   y sin registros; con `closing.notRunExitCodes: [75]` y `commands.check = 'exit 75'` → `status 75` y sin registros.
 - `refuses forbidden variables and records nothing`: `closing.forbiddenEnv: ['E2E_ARGS']`; con `E2E_ARGS=x` en el
   entorno → `status 2`; con `.env` (ignorado en `.gitignore`) que contiene `E2E_ARGS=x` → 2; con `E2E_ARGS=` → 0.
 - `records the seed when seedPattern matches`: `closing.seedPattern: '^semilla: (\\d+)$'` y
-  `commands.check = 'echo semilla: 42'` → registro `seed '42'`.
+  `commands.check = "printf 'otra línea\\nsemilla: 42\\nronda 1/1\\n'"` → registro `seed '42'` (la semilla es una
+  línea entre otras: el patrón se aplica con la bandera `m`).
 - `refuses an unknown kind and a null command with exit code 2`: `run.mjs build` → 2; `run.mjs stress` con
   `stress: null` → 2 y stderr `/pendiente de H0/`; nada registrado.
 - `records runs of a secondary worktree in the shared memory`: `git worktree add -b feat/x <ruta> main`;
@@ -374,7 +393,9 @@ resto); `loadConfig rejects invalid closing and repeat values` (`minGreenRuns: 0
 
 `scripts/task-done.test.mjs`: `a triggered e2e is recorded in the run memory` (con `commands.e2e = 'echo ok'` y un
 trigger tocado, tras `task-done` hay un registro `kind 'e2e'` con el `sha` del merge); `an interrupted e2e stops
-task-done without writing anything` (`commands.e2e = 'kill -TERM $$'` → `status 143`, ni línea ni evidencia).
+task-done without writing anything` (`commands.e2e = 'kill -TERM $$'` → `status 143`, ni línea ni evidencia);
+`task-done refuses forbidden variables` (`closing.forbiddenEnv: ['E2E_ARGS']` y `E2E_ARGS=x` en el entorno → 2, ni
+línea ni evidencia ni registro).
 
 - [ ] **Step 5: Implementar `run.mjs`, `runs.mjs` y el registro en `task-done`**
 
@@ -391,9 +412,9 @@ task-done without writing anything` (`commands.e2e = 'kill -TERM $$'` → `statu
   `unidentified`, log) y las 10 últimas ejecuciones; si `invalid > 0`, un aviso en stderr. Sale con 0.
 - `runs.mjs explain --run <id> --reason <texto>`: el `id` existe, es de `RESULT_KINDS`, `ok === false`, no tiene
   nota, y `reason.trim().length >= 10`; si no, 2. Añade la nota con `workingState`. Imprime `` `explicado: ${id}` ``.
-- `task-done.mjs`: el e2e disparado pasa por `runAndRecord({ kind: 'e2e', … })` con `env: cleanEnv()` en lugar de su
-  `runShell` propio (que se borra); con `record: null`, sale con ese código sin escribir nada; un `flaky` cuenta
-  como e2e en rojo (sale con 1).
+- `task-done.mjs`: antes de nada, `forbiddenEnvProblems` (entorno y `readEnvFiles`) → 2; el e2e disparado pasa por
+  `runAndRecord({ kind: 'e2e', … })` con `env: cleanEnv()` en lugar de su `runShell` propio (que se borra); con
+  `record: null`, sale con ese código sin escribir nada; un `flaky` cuenta como e2e en rojo (sale con 1).
 
 - [ ] **Step 6: Verificar**
 
@@ -546,7 +567,7 @@ Implementador: sonnet `high`. Revisor: sonnet `high`.
 **Interfaces:**
 - Consumes: C1 (`appendRun`, `runShell`, `workingState`, `readRuns`, `runsFile`, `runsDir`, `pendingIds`,
   `unresolvedReds`, `isAncestor`, `forbiddenEnvProblems`, `readEnvFiles`, `cleanEnv`), C2 (`readEntries`,
-  `openingEntry`, `readEvidenceOf`), `instant` (`lib/evidence.mjs`). `repeat` corre en cualquier worktree (no exige
+  `openingEntry`, `readEvidenceOf`), `instant` y `parseE2E` (`lib/evidence.mjs`). `repeat` corre en cualquier worktree (no exige
   el árbol principal).
 - Produces:
   - `export const SAFE_VALUE = /^[A-Za-z0-9@._\/-]+$/`
@@ -594,8 +615,11 @@ fichero `t.test.mjs` existe en la raíz):
   `os.tmpdir()` del test) → 1; `passes 1`, `ok false`, `failures ['custom:flag']`, `command` con la orden.
 - `a run that executes no tests is a failure`: `--id custom:none --command "echo 'ok  \texample.com/m/a\t0.1s [no tests to run]'" --times 2`
   → 1, `passes 0`.
+- `a run where every test was skipped is a failure`:
+  `--id custom:skip --command "printf '  1 skipped\\n'" --times 2` → 1, `passes 0`.
 - `refuses a node id whose file does not exist from the root, unless given --command`: `--id node:sub/x.test.mjs`
-  → 2 y stderr `/no existe/`; con `--command true` → 0.
+  → 2, stderr `/no existe/` y la pista `/runs\.mjs explain/` (si la prueba se borró); con `--command true` → 0 (la
+  plantilla no puede construir la orden de ese id).
 - `refuses a dirty tree, forbidden variables, and an id without template or --command, with exit code 2`.
 - `--pending --milestone repeats the missing ids since the opening and --list only lists them`: abrir H1 (C2),
   escribir un rojo (código distinto del actual, posterior a la apertura) con `failures ['node:t.test.mjs']` y otro
@@ -616,12 +640,16 @@ Uso: `repeat.mjs --id <id> [--times <n>] [--command "<orden>"]` y `repeat.mjs --
   commitear`).
 - Sin `--command`: plantilla `config.repeat[runner]`; `null` → 2 (`sin plantilla repeat.<runner> en
   cuadrilla.json: usa --command`); `repeatCommand` lanza → 2 con su mensaje y la pista de `--command`; para `node`,
-  el fichero debe existir desde la raíz (si no, 2: `` `${file} no existe desde la raíz: usa --command` ``).
-- Con `--command`: el id debe cumplir `^[A-Za-z0-9@._/:-]+$`; si el runner del id tiene plantilla y `repeatCommand`
-  no lanza, → 2 (`hay plantilla repeat.<runner>: no se acepta --command`); si no, la orden se usa tal cual
-  (`{times}` se sustituye si aparece y entonces `loops = 1`).
+  el fichero debe existir desde la raíz (si no, 2:
+  `` `${file} no existe desde la raíz: si la prueba se borró, explica el rojo con runs.mjs explain; si se lanza desde otro directorio, usa --command` ``).
+- «La plantilla no puede construir la orden de un id» es: el runner no tiene plantilla, `repeatCommand` lanza, o
+  (para `node`) el fichero no existe desde la raíz.
+- Con `--command`: el id debe cumplir `^[A-Za-z0-9@._/:-]+$`; si la plantilla puede construir la orden de ese id,
+  → 2 (`hay plantilla repeat.<runner>: no se acepta --command`); si no, la orden se usa tal cual (`{times}` se
+  sustituye si aparece y entonces `loops = 1`).
 - `repeatOnce`: `runShell(command, { cwd: top, env: cleanEnv() })` `loops` veces; una vuelta falla si
-  `exitCode !== 0` o `noTestsRan(output)`; para en la primera que falla. Una vuelta interrumpida (o con código de
+  `exitCode !== 0`, `noTestsRan(output)` o `parseE2E(output)` trae `skipped > 0` y `passed === 0` (la prueba se
+  marcó `skip` o `fixme`); para en la primera que falla. Una vuelta interrumpida (o con código de
   `closing.notRunExitCodes`) no registra nada y devuelve `record: null`: el script sale con ese código.
   `passes` = vueltas en verde (con `loops === 1`, `times` o 0). Registra
   `{ kind: 'repeat', command, target: id, times, passes, ok, exitCode, seconds, failures: ok ? [] : [id], unidentified: [], ...workingState }`
@@ -629,7 +657,9 @@ Uso: `repeat.mjs --id <id> [--times <n>] [--command "<orden>"]` y `repeat.mjs --
 - `--pending`: `openingInstant` (instante de la evidencia de `openingEntry`, con `instant(recordedAt, offset)`);
   `null` → 2 (`<H#> no está abierto`). `unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds,
   commands: config.commands, isAncestor })`: imprime los ids pendientes y las roturas en bloque
-  (`` `${id} (${kind}, ${at}): rotura en bloque; se salda con un check en verde posterior (run.mjs check)` ``); con
+  (`` `${id} (${kind}, ${at}): rotura en bloque; se salda con un check en verde posterior (run.mjs check)` ``) y los
+  intermitentes sin pruebas identificadas (`` `${id} (${kind}, ${at}): intermitente sin pruebas identificadas; explícalo con runs.mjs explain` ``,
+  que cuentan como pendientes); con
   `--list` termina con 0; si no, repite cada id con su plantilla (sin plantilla o sin orden posible: lo imprime con
   `repeat.mjs --id <id> --command "<orden>"` y cuenta como pendiente) y sale con 0 solo si no queda nada pendiente.
 
@@ -669,7 +699,8 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (una regla mal puesta apaga 
     `linesAfterMarker` lanza también si el marcador aparece más de una vez (`el marcador aparece N veces`).
     `allLines` son todas las líneas de `estado.md`; `evidenceAt(commit, file)` y `estadoAt(commit)` devuelven el
     texto de ese fichero en ese commit (o `null`); `configAt(commit)` devuelve el `cuadrilla.json` de ese commit
-    validado con `validateConfig`, o `null` si no existe.
+    validado con `validateConfig`, o `null` si no existe, no es JSON o no pasa la validación de hoy (una línea
+    antigua nunca deja `evidence-check` en rojo para siempre).
 
 - [ ] **Step 1: Tests que fallan** (`scripts/evidence-check.test.mjs`, con dependencias falsas; el `run()` de hoy
   recibe las nuevas con valores coherentes por defecto: `evidenceFiles` y `addedEvidenceFiles` = las de las líneas,
@@ -688,7 +719,7 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (una regla mal puesta apaga 
   la prosa que no es una línea bien formada (`FRONTEND CERRADO …: texto`) → sin error.
 - `recomputes screens with the config of the line's commit`: `DONE` con `screens: false` cuyo merge toca un
   trigger de `configAt(commit)` → `/screens/`; con un trigger añadido solo al `cuadrilla.json` actual → sin error;
-  con `configAt` nulo (línea anterior a cuadrilla) → no se recalcula.
+  con `configAt` nulo (línea anterior a cuadrilla, o con un `cuadrilla.json` que hoy no valida) → no se recalcula.
 - `rejects code after a strict vigent close and accepts a reopen or the next opening` (cuatro casos con
   `changedPaths` falso: código hasta `HEAD` → error con `/reopen-milestone/`; solo `docs/` → nada; un `REABIERTO`
   posterior → nada; código antes del siguiente `ABIERTO` → error; un cierre anterior a la primera apertura → nada).
@@ -729,7 +760,8 @@ En `main`: `allLines` = todo `estado.md`; `evidenceFiles` = `git ls-files -co --
 .coordinacion/evidencias` acabados en `.json` y que existan en disco; `addedEvidenceFiles` =
 `git log --diff-filter=A --name-only --format= -- .coordinacion/evidencias` (únicos, `.json`);
 `evidenceAt(c, f)` y `estadoAt(c)` con `git show <c>:<f>` (`null` si falla); `configAt(c)` con
-`git show <c>:.coordinacion/cuadrilla.json` y `validateConfig` (`null` si no existe); `readRaw` = lectura del
+`git show <c>:.coordinacion/cuadrilla.json`, `JSON.parse` y `validateConfig` dentro de un `try` (`null` si no
+existe o si falla cualquiera de los dos); `readRaw` = lectura del
 disco; `codeOf = sha => codeHash(sha)`; `records = readRuns(runsFile()).records`.
 
 - [ ] **Step 4: Verificar**
@@ -767,6 +799,9 @@ Patrones (`g`): JS saltos `/\.\s*(?:skip|skipIf|runIf|todo|fixme)\s*\(/`, `/(?<!
 `/[{,]\s*(?:skip|todo)\s*:/`; JS `.only` `/\.\s*only\s*\(/`, `/(?<![.\w$])f(?:it|describe)\s*\(/`,
 `/[{,]\s*only\s*:\s*true\b/`; Go saltos `/\.Skip(?:f|Now)?\s*\(/`.
 
+Reintentos: en los ficheros cuyo nombre cumple `/^(?:vitest|vite|playwright)\.config\.[cm]?[jt]s$/` (en cualquier
+carpeta), `/\bretr(?:y|ies)\s*:\s*(?!0\b)\S/` es un error. `export function retryProblems(file: string, text: string): string[]`.
+
 - [ ] **Step 1: Tests que fallan**
 
 ```js
@@ -797,7 +832,11 @@ Y en repos temporales: `fails on an unexpected skip and passes once it is listed
 1 con `/a\.test\.js/`; con `tests.expectedSkips: { "a.test.js": 1 }` → 0 y stdout `/saltos: 1 en 1 fichero/`);
 `fails on any only even if listed` (`describe.only(` → 1 y `/\.only/`); `--print prints the current map as JSON`
 (stdout `JSON.parse` → `{ "a.test.js": 1 }`, sale con 0); `counts untracked test files and skips deleted ones`
-(un `b.test.js` sin `git add` cuenta; un fichero commiteado y borrado del disco sin preparar no da error).
+(un `b.test.js` sin `git add` cuenta; un fichero commiteado y borrado del disco sin preparar no da error);
+`rejects retries in runner configs` (`retryProblems('apps/web/vite.config.ts', 'test: { retry: 2 }')` y
+`retryProblems('playwright.config.ts', 'retries: process.env.CI ? 2 : 0')` dan un problema;
+`retries: 0` y un `retry: 0` no; en un repo temporal, un `vitest.config.ts` con `retry: 1` → 1 y
+`/reintentos activados/`).
 `scripts/lib/config.test.mjs`: `loadConfig defaults tests.expectedSkips and rejects a non-positive count`.
 
 - [ ] **Step 2: Ver que fallan**
@@ -813,7 +852,8 @@ fichero y salida 1. Sin `--print`: `compareSkips` → una línea por diferencia
 (`` `${f}: ${encontrados} saltos, se esperaban ${esperados}` ``) y salida 1, con la pista
 «si el salto es intencionado, actualiza tests.expectedSkips de .coordinacion/cuadrilla.json en el mismo commit»;
 si todo cuadra, `` `saltos: ${total} en ${ficheros} fichero(s), como se esperaba` `` y 0. Con `--print`, el mapa
-actual ordenado por ruta como JSON con dos espacios, y 0 salvo `.only`.
+actual ordenado por ruta como JSON con dos espacios, y 0 salvo `.only`. En los dos modos, cada configuración de
+runner con reintentos da `` `${f}: reintentos activados: esconden intermitentes (pon 0)` `` y salida 1.
 
 - [ ] **Step 4: Verificar**
 
@@ -855,8 +895,9 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (es la guarda que firma el c
   - `checkEvidence` (v2): si `evidence.v === 2` y el stress no está pendiente, `runs.green >= runs.minGreen`; cada
     repetición con `passes === times` y `times >= 1`; `branch` es `config.baseBranch`. La evidencia sin `v` sigue con
     las reglas de hoy.
-  - `lib/closes.mjs`: `export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records }): { problems: string[], notes: string[] }`
-    (el instante de cada cierre sale de su evidencia con `instant(recordedAt, offset)`)
+  - `lib/closes.mjs`: `export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor }): { problems: string[], notes: string[] }`
+    (el instante de cada cierre sale de su evidencia: `instant(recordedAt, offset)`; como `recordedAt` va en
+    minutos, «antes del cierre» es `at < instante + 60 s`)
     (decisión 13, para cada `CERRADO` estricto: `evidence.v === 2` (si no: `cierre posterior a la primera apertura
     sin evidencia v2 (¿escrito a mano?)`); una línea `ABIERTO` o `REABIERTO` del mismo hito entre su `CERRADO`
     anterior (o el principio) y esta (si no: `cierre sin apertura`); `evidence.code === codeOf(evidence.sha)`;
@@ -864,8 +905,12 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (es la guarda que firma el c
     `cfg = configAt(lineCommit(línea)) ?? config`; y, si `records` tiene algún registro con `at` anterior al instante
     del cierre, cada `runId` citado (`check.runId`, `e2e.runId`, `stress.runIds`, `runs.repeats[].runId`) existe con
     su `kind`, `ok: true` y `code === evidence.code` (si no: `el cierre cita la ejecución <id>, que no está en la
-    memoria así`). Si la memoria no tiene registros de antes del cierre, `notes` dice
-    `` `memoria sin registros de antes de ${línea}: no se comprueban sus ejecuciones` ``.)
+    memoria así`). Con esa misma memoria recortada a lo anterior al cierre, se recalcula lo que el cierre afirmó:
+    con stress, `greenCount(…, { code: evidence.code, stressSuites: cfg.closing.stressSuites, commands: cfg.commands }) >= runs.minGreen`;
+    `unexplainedReds(…, evidence.code)` vacío (los explicados tienen su nota anterior al cierre); y `unresolvedReds(…, { code,
+    since: <instante de la apertura de ese hito>, repeatTimes, maxRepeatIds, commands, isAncestor })` vacío (si no:
+    `lo que afirma la evidencia de <línea> no cuadra con la memoria: <qué>`). Si la memoria no tiene registros de
+    antes del cierre, `notes` dice `` `memoria sin registros de antes de ${línea}: no se comprueban sus ejecuciones` ``.)
   - `evidence-check.mjs` añade `strictCloseProblems` a sus reglas e imprime las `notes` en stdout.
 
 - [ ] **Step 1: Tests que fallan** (en `scripts/close-milestone.test.mjs`; un helper `open(dir, 'H1')` que lanza
@@ -879,7 +924,8 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (es la guarda que firma el c
   que contiene `E2E_ARGS=x` → 2; con `E2E_ARGS=` en `.env` → 0; con `MAKEFLAGS=' -- X=1'` en el entorno y
   `commands.check = 'test -z "$MAKEFLAGS"'` → 0.
 - `refuses a forbidden variable passed on the make command line`: un `Makefile` temporal con `export` y
-  `close: ; node .coordinacion/scripts/close-milestone.mjs --milestone H1`; `make close E2E_ARGS=x` → 2.
+  `close: ; node .coordinacion/scripts/close-milestone.mjs --milestone H1`; `make close E2E_ARGS=x` → 2. Si
+  `spawnSync('make', ['--version'])` falla, la prueba se salta con `t.skip('make no está instalado')`.
 - `refuses with 1 an unexplained red on the closing code before running anything`: rojo escrito con `appendRun`
   sobre `codeHash(HEAD)` (también con `failures []`) → 1, stderr con su `id`, y la memoria no tiene registros nuevos.
 - `runs stress until the minimum of green runs`: `closing: { minGreenRuns: 5, stressSuites: 2 }`,
@@ -909,7 +955,9 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (es la guarda que firma el c
 - `rejects a hand-written close after the first opening`: tras una línea `ABIERTO`, un `CERRADO` con evidencia v1
   → `/sin evidencia v2/`; uno v2 sin `ABIERTO` del mismo hito antes → `/sin apertura/`; uno v2 con `code` que no es
   `codeOf(sha)` → error; uno v2 que cita un `runId` que no está en una memoria con registros anteriores → error;
-  con una memoria vacía → sin error y una nota.
+  uno v2 que cita verdes reales pero dice `runs.green` más de lo que la memoria anterior al cierre da, o que tiene
+  un rojo pendiente de repetir en esa memoria y `repeats: []` → `/no cuadra con la memoria/`; un registro de la
+  memoria escrito en el mismo minuto del cierre cuenta como anterior; con una memoria vacía → sin error y una nota.
 - `checks minGreen against the config of the close's commit`.
 `scripts/lib/evidence.test.mjs`: `checkEvidence applies the v2 rules only to v2 evidence` (v2 con
 `runs.green 4 < minGreen 5` → problema; con una repetición `passes 2 de 3` → problema; v1 sin `runs` → sin problema).
@@ -933,7 +981,7 @@ Expected: FAIL en las pruebas nuevas.
    `record: null` (interrumpido o sin ejecutar) → sale al momento con ese código.
 8. `unresolvedReds(records, { code, since: openingInstant(...), repeatTimes, maxRepeatIds, commands, isAncestor })`:
    una rotura en bloque que siga sin saldar → 1 (su `sha` no es antecesor de este cierre: explícala como rama
-   abandonada); cada id de `pendingIds` → `repeatCommand` con su plantilla y `repeatOnce` (un rojo → 1; un
+   abandonada); un intermitente sin pruebas identificadas (`flaky: true`) → 1 (explícalo); cada id de `pendingIds` → `repeatCommand` con su plantilla y `repeatOnce` (un rojo → 1; un
    `record: null` → sale con ese código); sin plantilla o con una plantilla que no construye la orden → 1 con la
    orden manual `repeat.mjs --id <id> --command "<orden>"`.
 9. Releer la memoria: `greenCount >= closing.minGreenRuns` (solo con stress), `unexplainedReds` vacío,
@@ -972,14 +1020,16 @@ Implementador: sonnet `high`. Revisor: sonnet `high`.
 - Consumes: `isKept` (`scripts/clean-check.mjs`), `runsDir` (C1), `loadConfig`.
 - Produces:
   - `lib/config.mjs`: `heartbeat: { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }` por defecto (enteros ≥ 1).
-  - `export function listBranches(cwd, config): { name, sha, lastActivity: number, merged: boolean, worktree: string|null }[]`
+  - `export function listBranches(cwd, config, only: string[] = []): { name, sha, lastActivity: number, merged: boolean, worktree: string|null }[]`
     (`git for-each-ref --format=%(refname:lstrip=2)%09%(objectname)%09%(committerdate:unix) refs/heads`, sin
-    `baseBranch` ni `keepBranches`; reflog `git reflog show --date=unix --format=%gd -n 1 refs/heads/<rama>` →
+    `baseBranch` ni `keepBranches` y, si `only` no está vacía, solo esas ramas; reflog `git reflog show --date=unix --format=%gd -n 1 refs/heads/<rama>` →
     `<rama>@{<unix>}`; `lastActivity` = el mayor en ms; `merged` con `git merge-base --is-ancestor <sha> <baseBranch>`;
     `worktree` = la ruta de su worktree según `git worktree list --porcelain`, o `null`)
   - `export function staleBranches(branches, { now, staleMs }): object[]` (sin merge, o mergeadas con worktree, y
     `now - lastActivity >= staleMs`)
-  - `export function dueBranches(stale, { notified: Record<string, number>, now, repeatMs }): object[]` (clave `<rama>@<sha>`)
+  - `export function dueBranches(stale, { notified: Record<string, number>, now, repeatMs, consumer: string }): object[]`
+    (clave `<consumidor>:<rama>@<sha>`; el consumidor es `hc:<terminal>`, `herdr:<agente>` o el `--as <nombre>` de
+    `--exit-on-stale`)
   - `export function heartbeatMessage(due, now): string` →
     `` `LATIDO: ${rama} sin actividad desde hace ${min} min (${merged ? 'mergeada con worktree vivo' : 'sin merge'}${worktree ? `, worktree ${worktree}` : ''})` ``
     con `min = Math.floor((now - lastActivity) / 60_000)`, unidas con `; `. Los envíos van con `execFileSync`
@@ -988,7 +1038,7 @@ Implementador: sonnet `high`. Revisor: sonnet `high`.
 - [ ] **Step 1: Tests que fallan**
 
 Puras: `staleBranches keeps unmerged and merged-with-worktree branches past the threshold`;
-`dueBranches skips a branch and commit notified less than repeatMinutes ago`; `heartbeatMessage lists every
+`dueBranches skips a branch and commit notified to the same consumer less than repeatMinutes ago, but not to another consumer`; `heartbeatMessage lists every
 branch with its minutes, state and worktree`.
 
 Repo temporal con un `hc` falso al principio del `PATH` (un `sh` que añade `"$@"` a un fichero) y la rama
@@ -1001,8 +1051,13 @@ comprobado con git 2.54):
   (estado en `.git/cuadrilla/heartbeat.json`).
 - `ignores keepBranches and merged branches without worktree, and reports merged ones with their worktree`.
 - `--exit-on-stale --once exits 1 with the message, and 0 when nothing is stale`.
+- `two consumers are notified independently`: `--exit-on-stale --as a --once` y `--exit-on-stale --as b --once`
+  sobre la misma rama parada salen con 1 los dos; un segundo `--as a --once` sale con 0 (el aviso de `--exit-on-stale`
+  se guarda igual que un envío).
+- `--branch limits the watch to the given branches`: con `feat/x` y `feat/y` paradas, `--branch feat/y --exit-on-stale --as c --once`
+  solo nombra `feat/y`.
 - `keeps going when hc fails`: `hc` falso que sale con 3 → stderr `/hc send falló/` y sale con 0 en `--once`.
-- `refuses no transport and unknown options with exit code 2`.
+- `refuses no transport, --exit-on-stale without --as, and unknown options with exit code 2`.
 `scripts/lib/config.test.mjs`: `loadConfig defaults heartbeat and rejects a zero interval`.
 
 - [ ] **Step 2: Ver que fallan**
@@ -1012,12 +1067,14 @@ Expected: FAIL (`Cannot find module './heartbeat.mjs'`).
 
 - [ ] **Step 3: Implementar `heartbeat.mjs`**
 
-Uso: `heartbeat.mjs (--hc <terminal> | --herdr <agente> | --exit-on-stale)... [--once]` (repetibles y
-combinables; al menos una). Cada pasada: `listBranches` → `staleBranches` → `dueBranches` con el estado de
-`path.join(runsDir(), 'heartbeat.json')` → si hay algo: por cada `--hc`, `hc send <t> <mensaje>`; por cada
-`--herdr`, `herdr agent prompt <agente> <mensaje>` (sintaxis de la skill `herdr`); con `--exit-on-stale`, imprime
-el mensaje y sale con 1. Un envío que falla se dice en stderr (`` `hc send falló (${código}): …` ``) y no para el
-bucle. Guarda en el estado la hora de cada aviso enviado. Sin `--once`, repite cada `heartbeat.everyMinutes`
+Uso: `heartbeat.mjs (--hc <terminal> | --herdr <agente> | --exit-on-stale --as <nombre>)... [--branch <rama>]... [--once]`
+(repetibles y combinables; al menos un destino; `--as` es obligatorio con `--exit-on-stale` y solo vale con él).
+Cada pasada: `listBranches` (con las ramas de `--branch`, si las hay) → `staleBranches` → por cada consumidor,
+`dueBranches` con su clave y el estado de `path.join(runsDir(), 'heartbeat.json')` → si a ese consumidor le toca
+algo: `--hc`, `hc send <t> <mensaje>`; `--herdr`, `herdr agent prompt <agente> <mensaje>` (sintaxis de la skill
+`herdr`); `--exit-on-stale`, imprime el mensaje y, al terminar la pasada, sale con 1. Un envío que falla se dice en
+stderr (`` `hc send falló (${código}): …` ``) y no para el bucle. Guarda en el estado la hora de cada aviso, también
+el de `--exit-on-stale`, con la clave de su consumidor. Sin `--once`, repite cada `heartbeat.everyMinutes`
 (`setTimeout` encadenado; `SIGTERM` y `SIGINT` salen con 0).
 
 - [ ] **Step 4: Verificar**
@@ -1086,16 +1143,21 @@ Lo que debe quedar escrito (la redacción es del implementador, con el estilo de
     (un `--hc` por coordinador; sin etiquetas de Herdr: no es una sesión de agente) y `hc kill <hito>-latido` al cerrar.
   - `modo-herdr.md`, «Esperar»: `herdr agent wait <nombre> --until working --timeout 1200000; herdr agent wait <nombre> --timeout 1200000`
     (milisegundos, sintaxis de la skill `herdr`). «Latido»: el jefe lanza en segundo plano (Bash con
-    `run_in_background`) `node .coordinacion/scripts/heartbeat.mjs --herdr <coordinador>`.
+    `run_in_background`) **un solo** proceso con un `--herdr` por coordinador:
+    `node .coordinacion/scripts/heartbeat.mjs --herdr <coordinador-1> --herdr <coordinador-2>`.
   - `modo-subagentes.md`, «Esperar y leer»: el plazo lo pone el latido. El coordinador lanza sus hijos en segundo
-    plano y, además, su propio `node .coordinacion/scripts/heartbeat.mjs --exit-on-stale` en segundo plano (Bash
-    con `run_in_background`); cuando sale con 1, su notificación lo despierta, atiende las ramas paradas y lo
-    relanza. El jefe lanza otro igual como red de seguridad; cuando sale con 1, se lo pasa al coordinador con
-    `SendMessage` (le llega al terminar su turno) y lo relanza.
+    plano y, además, su propio
+    `node .coordinacion/scripts/heartbeat.mjs --exit-on-stale --as <hito>-<área> --branch <rama>...` en segundo plano
+    (Bash con `run_in_background`), con las ramas que ha creado él; cuando sale con 1, su notificación lo despierta,
+    atiende las ramas paradas y lo relanza (también al crear una rama nueva, con la lista al día). El jefe lanza otro
+    con `--as jefe` y sin `--branch` como red de seguridad; cuando sale con 1, se lo pasa al coordinador de esas
+    ramas con `SendMessage` (le llega al terminar su turno) y lo relanza. Cada `--as` lleva su propia cuenta de
+    avisos: el aviso al jefe no silencia el del coordinador.
 - [ ] **Step 3: `contexto-y-tokens.md`, `revision.md`, `SKILL.md` y agentes**
   - `contexto-y-tokens.md`: regla 1 («una sola espera bloqueante, con plazo») y «Esperas» con el plazo y el latido.
   - `revision.md`, «Gravedades»: un intermitente (falla y pasa con el mismo código, también al reintentar dentro del
-    runner) es gravedad media como mínimo y nunca se arregla relanzando; «Auditor», estabilidad: lee
+    runner) es gravedad media como mínimo y nunca se arregla relanzando; los reintentos de Vitest no dejan rastro,
+    por eso `retry: 0` es obligatorio en la configuración y `skip-check` rechaza otro valor; «Auditor», estabilidad: lee
     `runs.mjs status` y la evidencia v2 del cierre.
   - `SKILL.md`: §1 (si `cuadrillaVersion` es menor que la versión del plugin, se dice en una línea y se propone
     `/cuadrilla:init --update`; hasta entonces se usan las órdenes que existan en `.coordinacion/scripts/`:
@@ -1154,7 +1216,10 @@ Implementador: sonnet `high`. Revisor: sonnet `medium` (`cuadrilla:revisor-docs`
     que `run.mjs` identifique las pruebas.
   - §10.3: las claves nuevas que falten se fijan como en §8. §10, paso nuevo tras el merge de la actualización: el
     jefe abre con `open-milestone` el hito en curso, si lo hay; los cierres anteriores no quedan en rojo
-    (decisión 9); reabrir uno con código posterior (`reopen-milestone`) es una decisión del proyecto.
+    (decisión 9); reabrir uno con código posterior (`reopen-milestone`) es una decisión del proyecto. Como la
+    actualización puede tocar ficheros de la raíz (`AGENTS.md`), que cuentan como código, se hace con un hito
+    abierto; si no lo hay y el último cierre ya es estricto, el jefe abre el siguiente con `open-milestone` antes de
+    mergearla.
 - [ ] **Step 3: `coordinacion.md` y plantillas**
   - `coordinacion.md`: fila de `estado.md` (bajo el marcador solo escriben `task-done`, `open-milestone`,
     `reopen-milestone` y `close-milestone`, y ninguna línea de prosa empieza por `<H#> ABIERTO|REABIERTO|CERRADO`
@@ -1223,6 +1288,10 @@ Lo que es de Tavertti y no entra en el plugin. Lo ejecuta el jefe en la rama `do
 1. **Actualizar** con `/cuadrilla:init --update` (rama `chore/cuadrilla-update`). Valores de `cuadrilla.json`:
    - `closing.stressSuites: 10` (con `commands.stress = "make stress STRESS_ROUNDS=5"`: 5 rondas × 2 copias), con
      lo que el cierre pide 3 pasadas de stress tras el check (unos 45 min; el stress de H2C tardó 179 s por ronda).
+     A eso se suman las repeticiones: cada fichero de e2e que haya fallado alguna vez desde la apertura se repite 50
+     veces entero (`photos.spec.ts`, 5 pruebas de unos 3 s por proyecto: unos 12 min más el arranque), y cada fichero
+     de Vitest o prueba de Go, 50 vueltas. El cierre de H2D reutiliza las de H2C si el código no cambia.
+     `node .coordinacion/scripts/repeat.mjs --pending --milestone H2D --list` dice antes de cerrar cuánto se debe.
    - `closing.notRunExitCodes: [75, 129, 130, 143]` (`run-with-deadline` sale con 75 si el cerrojo del e2e está
      tomado); `closing.seedPattern: "^semilla: (\\d+)$"` (primera línea de `stress.mjs`).
    - `closing.forbiddenEnv: ["E2E_ARGS", "TAVERTTI_STRESS_SETUP", "GOFLAGS", "STRESS_SEED"]` (sin `CLEAN_ALLOW`: el
@@ -1256,7 +1325,8 @@ Lo que es de Tavertti y no entra en el plugin. Lo ejecuta el jefe en la rama `do
 4. **`skip-check`** en `check-steps` del `Makefile` (`node .coordinacion/scripts/skip-check.mjs`), y `forbidOnly: true`
    en `apps/web/playwright.config.ts` y `allowOnly: false` en `apps/web/vite.config.ts`,
    `packages/ui/vitest.config.ts`, `packages/i18n/vitest.config.ts` y `packages/api-client/vitest.config.ts`
-   (opciones comprobadas en Playwright 1.65.0 y Vitest 5.1.0); Playwright ya va con `retries: 0`.
+   (opciones comprobadas en Playwright 1.65.0 y Vitest 5.1.0); Playwright ya va con `retries: 0` y ninguna
+   configuración de Vitest tiene `retry` (comprobado), así que la regla de reintentos de `skip-check` pasa.
 5. **Las comprobaciones con `run.mjs`.** `commands.check` sigue siendo `make check`; los agentes lanzan
    `node .coordinacion/scripts/run.mjs check` para que quede en la memoria. `scripts/stress.mjs` deja los fallos en
    ficheros de log: debe volcar a su salida el log de cada copia que falle, para que `run.mjs` identifique las
@@ -1298,4 +1368,7 @@ Lo que es de Tavertti y no entra en el plugin. Lo ejecuta el jefe en la rama `do
 - B13: `redRunProblems` solo en cierres estrictos (la recomendación del revisor).
 - B15: sin clave `closing.nonCodePaths`; C8 dice que los ficheros de la raíz cuentan como código (más estricto).
 - B10: si `herdr` no está instalado, el revisor de C8 lo contrasta con la skill `herdr` y lo dice; no bloquea el merge.
-- Descartados: ninguno.
+- Descartados en la primera revisión: ninguno.
+- Segunda revisión: N1, N2 y N3 aplicados tal como los corrige el revisor, y los diez bajos (B-a a B-j). En B-g se
+  recalculan las dos cosas (verdes y pruebas sin repetir) con la memoria anterior al cierre, contando como anterior
+  todo el minuto de `recordedAt`, que va sin segundos. Descartados: ninguno.
