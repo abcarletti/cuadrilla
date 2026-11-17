@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, parseE2E, parsePorcelain, porcelainPaths, statusLineRegex, stamp } from './evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, parseE2E, parsePorcelain, porcelainPaths, statusEntries, statusLineRegex, stamp } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -179,4 +179,127 @@ test('parsePorcelain skips the old path of renames and copies', () => {
 test('porcelainPaths keeps both paths of a rename', () => {
   assert.deepEqual(porcelainPaths('R  new.txt\0old.txt\0'), ['new.txt', 'old.txt'])
   assert.deepEqual(porcelainPaths(' M a.txt\0'), ['a.txt'])
+})
+
+test('statusLineRegex accepts ABIERTO and REABIERTO for milestones only with CERRADO annotations', () => {
+  const re = statusLineRegex(config.areas)
+  for (const kind of ['ABIERTO', 'REABIERTO']) {
+    const m = re.exec(`H2 ${kind} 2026-11-17 10:00 abcdef1`)
+    assert.ok(m, kind)
+    assert.equal(m.groups.kind, kind)
+    assert.equal(m.groups.label, 'H2')
+    assert.ok(!re.test(`H2 ${kind} (pendiente de H0: e2e) 2026-11-17 10:00 abcdef1`), kind)
+  }
+  assert.ok(isStatusCandidate('H2 ABIERTO 2026-11-17 10:00 abcdef1', config.areas))
+  assert.ok(isStatusCandidate('H2 REABIERTO mal', config.areas))
+})
+
+test('checkEvidence rejects a DONE with a milestone label and an ABIERTO with a task label', () => {
+  const at = '2026-11-17 10:00'
+  const sha = 'a'.repeat(40)
+  const task = { kind: 'task', task: 'H2', sha, recordedAt: at, offset: '+0100', screens: false, e2e: null }
+  assert.match(checkEvidence(`H2 DONE ${at} aaaaaaa`, task, config)[0], /tipo de línea incompatible con la etiqueta/)
+  const open = { kind: 'open', milestone: 'APP TASK B9', sha, recordedAt: at, offset: '+0100' }
+  assert.match(checkEvidence(`APP TASK B9 ABIERTO ${at} aaaaaaa`, open, config)[0], /tipo de línea incompatible con la etiqueta/)
+  assert.match(checkEvidence(`APP TASK B9 REABIERTO ${at} aaaaaaa`, open, config)[0], /tipo de línea incompatible con la etiqueta/)
+  assert.match(checkEvidence(`APP TASK B9 CERRADO ${at} aaaaaaa`, open, config)[0], /tipo de línea incompatible con la etiqueta/)
+})
+
+test('checkEvidence checks open and reopen evidence', () => {
+  const at = '2026-11-17 10:00'
+  const sha = 'a'.repeat(40)
+  const open = { kind: 'open', milestone: 'H2', sha, recordedAt: at, offset: '+0100' }
+  assert.deepEqual(checkEvidence(`H2 ABIERTO ${at} aaaaaaa`, open, config), [])
+  assert.equal(checkEvidence(`H2 ABIERTO ${at} aaaaaaa`, { ...open, milestone: 'H3' }, config).length, 1)
+  assert.equal(checkEvidence(`H2 ABIERTO ${at} aaaaaaa`, { ...open, kind: 'milestone' }, config).length, 1)
+  assert.equal(checkEvidence(`H2 ABIERTO ${at} aaaaaaa`, { ...open, sha: 'b'.repeat(40) }, config).length, 1)
+  const reopen = { kind: 'reopen', milestone: 'H2', sha, closedSha: 'c'.repeat(40), recordedAt: at, offset: '+0100', codePaths: ['src/a.js'], redRuns: [] }
+  const line = `H2 REABIERTO ${at} aaaaaaa`
+  assert.deepEqual(checkEvidence(line, reopen, config), [])
+  assert.deepEqual(checkEvidence(line, { ...reopen, codePaths: [], redRuns: [{ id: 'x' }] }, config), [])
+  assert.equal(checkEvidence(line, { ...reopen, milestone: 'H3' }, config).length, 1)
+  assert.match(checkEvidence(line, { ...reopen, codePaths: [], redRuns: [] }, config)[0], /sin motivo/)
+  assert.equal(checkEvidence(line, { ...reopen, closedSha: 'abc' }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...reopen, closedSha: undefined }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...reopen, codePaths: undefined }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...reopen, redRuns: 'no' }, config).length, 1)
+})
+
+test('evidencePath names the new kinds', () => {
+  assert.equal(evidencePath('H2', 'ABIERTO', 'abcdef1'), '.coordinacion/evidencias/H2-ABIERTO-abcdef1.json')
+  assert.equal(evidencePath('H2', 'REABIERTO', 'abcdef1'), '.coordinacion/evidencias/H2-REABIERTO-abcdef1.json')
+})
+
+test('commitSubject covers the four kinds', () => {
+  assert.equal(commitSubject('APP TASK B9', 'DONE'), 'docs: record app task b9 done')
+  assert.equal(commitSubject('H2C', 'CERRADO'), 'docs: record h2c close evidence')
+  assert.equal(commitSubject('H2C', 'ABIERTO'), 'docs: record h2c open')
+  assert.equal(commitSubject('H2C', 'REABIERTO'), 'docs: record h2c reopen')
+  assert.equal(COMMIT_SUBJECT.open('H2C'), 'docs: record h2c open')
+  assert.equal(COMMIT_SUBJECT.reopen('H2C'), 'docs: record h2c reopen')
+})
+
+test('statusEntries keeps only well-formed lines, in order', () => {
+  const lines = ['prosa', 'H1 ABIERTO 2026-11-17 10:00 aaaaaaa', 'H1 CERRADO mal', 'APP TASK B1 DONE 2026-11-17 10:05 bbbbbbb', '']
+  assert.deepEqual(statusEntries(lines, config.areas), [
+    { index: 1, line: lines[1], label: 'H1', kind: 'ABIERTO', at: '2026-11-17 10:00', sha: 'aaaaaaa' },
+    { index: 3, line: lines[3], label: 'APP TASK B1', kind: 'DONE', at: '2026-11-17 10:05', sha: 'bbbbbbb' },
+  ])
+})
+
+test('milestoneState and openingEntry follow the last line of the milestone', () => {
+  const lines = [
+    'H1 ABIERTO 2026-11-17 10:00 aaaaaaa',
+    'H2 ABIERTO 2026-11-17 10:01 aaaaaaa',
+    'APP TASK B1 DONE 2026-11-17 10:02 bbbbbbb',
+    'H1 CERRADO 2026-11-17 10:03 ccccccc',
+  ]
+  const entries = statusEntries(lines, config.areas)
+  assert.equal(milestoneState(entries, 'H1'), 'CERRADO')
+  assert.equal(milestoneState(entries, 'H2'), 'ABIERTO')
+  assert.equal(milestoneState(entries, 'H3'), null)
+  assert.equal(openingEntry(entries, 'H1'), null)
+  assert.equal(openingEntry(entries, 'H2').line, lines[1])
+  assert.equal(openingEntry(entries, 'H3'), null)
+  const reopened = statusEntries([...lines, 'H1 REABIERTO 2026-11-17 10:04 ddddddd'], config.areas)
+  assert.equal(milestoneState(reopened, 'H1'), 'REABIERTO')
+  assert.equal(openingEntry(reopened, 'H1').kind, 'REABIERTO')
+  assert.equal(milestoneState(statusEntries([...lines, 'H1 REABIERTO 2026-11-17 10:04 ddddddd', 'H1 CERRADO 2026-11-17 10:05 eeeeeee'], config.areas), 'H1'), 'CERRADO')
+})
+
+test('statusEntries drops lines whose kind does not fit their label', () => {
+  const lines = [
+    'APP TASK B9 CERRADO 2026-11-17 10:00 aaaaaaa',
+    'APP TASK B9 ABIERTO 2026-11-17 10:00 aaaaaaa',
+    'APP TASK B9 REABIERTO 2026-11-17 10:00 aaaaaaa',
+    'H2 DONE 2026-11-17 10:00 aaaaaaa',
+    'H2 ABIERTO 2026-11-17 10:00 aaaaaaa',
+  ]
+  assert.deepEqual(statusEntries(lines, config.areas).map(e => e.line), [lines[4]])
+})
+
+test('checkEvidence says the kind of the evidence when only the kind is wrong', () => {
+  const open = { kind: 'milestone', milestone: 'H2', sha: 'a'.repeat(40), recordedAt: '2026-11-17 10:00', offset: '+0100' }
+  const [problem] = checkEvidence('H2 ABIERTO 2026-11-17 10:00 aaaaaaa', open, config)
+  assert.match(problem, /«milestone» de «H2»/)
+  assert.match(problem, /«open» de «H2»/)
+  assert.doesNotMatch(problem, /«H2», no de «H2»/)
+})
+
+test('ESTADO is the status file', () => {
+  assert.equal(ESTADO, '.coordinacion/estado.md')
+})
+
+test('openMilestones lists the milestones whose last line opens them, in order of appearance', () => {
+  const lines = [
+    'H1 ABIERTO 2026-11-17 10:00 aaaaaaa',
+    'H2 ABIERTO 2026-11-17 10:01 aaaaaaa',
+    'H3 ABIERTO 2026-11-17 10:02 aaaaaaa',
+    'H1 CERRADO 2026-11-17 10:03 ccccccc',
+    'H3 CERRADO 2026-11-17 10:04 ddddddd',
+    'H3 REABIERTO 2026-11-17 10:05 eeeeeee',
+    'APP TASK B1 DONE 2026-11-17 10:06 bbbbbbb',
+  ]
+  assert.deepEqual(openMilestones(statusEntries(lines, config.areas)), ['H2', 'H3'])
+  assert.deepEqual(openMilestones([]), [])
 })
