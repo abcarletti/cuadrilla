@@ -212,6 +212,21 @@ La plantilla trae valores de ejemplo válidos que `init` sustituye siempre por l
   `{}` si no hay ninguno). Sin ella, `skip-check` rechaza cada salto.
 - `heartbeat`: `everyMinutes` 10, `staleMinutes` 20 y `repeatMinutes` 30, salvo que el propietario pida otros.
 
+**Detector de exports o ficheros sin uso.** Si el proyecto usa knip (o un detector parecido de exports o ficheros sin
+uso), al montar se le añaden la excepción de exports para `.coordinacion/scripts/lib/*.mjs` y
+`.coordinacion/scripts/*.mjs` entre sus entradas. Razón: los tests de las guardas no se copian y son quienes usan
+esos exports de `lib/`; además, las guardas se lanzan con `node` y el detector no las ve como entradas. Ejemplo para
+knip (`knip.jsonc`):
+
+```jsonc
+// Las guardas de cuadrilla se copian del plugin sin sus tests, que son quienes usan esos exports de lib/.
+"ignoreIssues": { ".coordinacion/scripts/lib/*.mjs": ["exports"] },
+// y en las entradas del workspace raíz:
+"entry": [".coordinacion/scripts/*.mjs"]
+```
+
+Con otro detector, lo equivalente.
+
 ## 9. El plan del H0
 
 Si falta alguna pieza marcada «H0» en §3, el montaje deja un plan escrito con `superpowers:writing-plans` en
@@ -248,7 +263,9 @@ Cuando ya existe `.coordinacion/cuadrilla.json`:
    como el montaje): se vuelven a copiar las guardas que cambian (todos los `.mjs` de
    `${CLAUDE_PLUGIN_ROOT}/scripts/` salvo `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests), se sube
    `cuadrillaVersion`, se fijan las claves nuevas de `cuadrilla.json` (§8), se añaden solo las secciones de plantilla
-   que falten sin reescribir lo que hay, y se escribe un plan de H0 solo para las piezas que sigan faltando. Commit
+   que falten sin reescribir lo que hay, se añade, si falta, lo del párrafo «Detector de exports o ficheros sin
+   uso» de §8 (copiar guardas nuevas puede romper el detector igual), y se escribe un plan de H0 solo para las
+   piezas que sigan faltando. Commit
    `chore: update cuadrilla to <versión>`, sin atribución a IA; merge `--no-ff` solo con el visto bueno del
    propietario. Lo que describe las guardas es de cuadrilla, no del proyecto, y se **reemplaza** por lo de la
    plantilla: el bloque «Guardas de cuadrilla» de `AGENTS.md` y, en `.coordinacion/README.md`, las filas de
