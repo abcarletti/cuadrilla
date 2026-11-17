@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, insertStatusLine, instant, isStatusCandidate, parseE2E, statusLineRegex, stamp } from './evidence.mjs'
+import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, parseE2E, parsePorcelain, porcelainPaths, statusLineRegex, stamp } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -162,4 +162,21 @@ test('a CERRADO with pending runs needs the annotation, and without pending runs
   assert.match(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', ok, config)[0], /anotación/)
   const green = { ...ok, e2e: { exitCode: 0 }, stress: { exitCode: 0 } }
   assert.match(checkEvidence('H2C CERRADO (pendiente de H0: e2e) 2026-11-11 12:00 aaaaaaa', green, config)[0], /anotación/)
+})
+
+test('isCodePath treats .coordinacion and docs as non-code', () => {
+  assert.equal(isCodePath('docs/a.md'), false)
+  assert.equal(isCodePath('.coordinacion/estado.md'), false)
+  for (const p of ['README.md', 'src/a.js', 'docsx/a.md']) assert.equal(isCodePath(p), true, p)
+})
+
+test('parsePorcelain skips the old path of renames and copies', () => {
+  const out = ' M a.txt\0R  new.txt\0old.txt\0?? b.txt\0C  copy.txt\0src.txt\0'
+  assert.deepEqual(parsePorcelain(out), ['a.txt', 'new.txt', 'b.txt', 'copy.txt'])
+  assert.deepEqual(parsePorcelain(''), [])
+})
+
+test('porcelainPaths keeps both paths of a rename', () => {
+  assert.deepEqual(porcelainPaths('R  new.txt\0old.txt\0'), ['new.txt', 'old.txt'])
+  assert.deepEqual(porcelainPaths(' M a.txt\0'), ['a.txt'])
 })

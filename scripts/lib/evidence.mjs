@@ -1,6 +1,33 @@
 // Utilidades compartidas por close-milestone, task-done y evidence-check: análisis de la salida de Playwright, hora real de la máquina, formato de las líneas de estado.md y asunto de los commits del script.
 import { execFileSync } from 'node:child_process'
 
+// Rutas de primer nivel que no son código: la frontera que comparten evidence-check y la memoria de ejecuciones.
+export const CODE_EXEMPT = ['.coordinacion/', 'docs/']
+
+// ¿Es `p` código (todo lo que no cuelga de CODE_EXEMPT)? Los ficheros de la raíz (README.md, AGENTS.md…) cuentan.
+export function isCodePath(p) {
+  return !CODE_EXEMPT.some(prefix => p.startsWith(prefix))
+}
+
+// Rutas de `git status --porcelain -z`: «XY ruta\0»; en renombrados y copias sigue un campo aparte con la ruta antigua.
+// Por defecto esa ruta antigua también se devuelve; con `{ old: false }` se salta (es `parsePorcelain`).
+export function porcelainPaths(output, { old = true } = {}) {
+  const fields = output.split('\0')
+  const paths = []
+  for (let i = 0; i < fields.length; i++) {
+    if (fields[i] === '') continue
+    paths.push(fields[i].slice(3))
+    if (/[RC]/.test(fields[i].slice(0, 2))) {
+      i++
+      if (old && fields[i]) paths.push(fields[i])
+    }
+  }
+  return paths
+}
+
+// Como porcelainPaths, pero sin la ruta antigua de renombrados y copias.
+export const parsePorcelain = output => porcelainPaths(output, { old: false })
+
 // Marcador de estado.md: las líneas DONE/CERRADO de debajo exigen evidencia versionada.
 export const MARKER = '<!-- evidencia obligatoria desde aquí -->'
 

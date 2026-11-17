@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, instant, isStatusCandidate, statusLineRegex } from './lib/evidence.mjs'
+import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, instant, isCodePath, isStatusCandidate, parsePorcelain, statusLineRegex } from './lib/evidence.mjs'
 
 const ESTADO = '.coordinacion/estado.md'
 
@@ -26,17 +26,7 @@ function sameSet(a, b) {
   return a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i])
 }
 
-// Rutas de `git status --porcelain -z`: «XY ruta\0»; en renombrados y copias sigue un campo aparte con la ruta antigua.
-export function parsePorcelain(output) {
-  const fields = output.split('\0')
-  const paths = []
-  for (let i = 0; i < fields.length; i++) {
-    if (fields[i] === '') continue
-    paths.push(fields[i].slice(3))
-    if (/[RC]/.test(fields[i].slice(0, 2))) i++
-  }
-  return paths
-}
+export { parsePorcelain } from './lib/evidence.mjs'
 
 // Problemas del commit que introdujo la línea.
 function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPaths) {
@@ -47,7 +37,7 @@ function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPa
   if (kind === 'DONE') {
     if (info.parents.length !== 1 || info.parents[0] !== evidence.sha) problems.push(`el único padre del commit debe ser ${evidence.sha}`)
   } else {
-    const outside = changedPaths(evidence.sha, info.commit).filter(p => !p.startsWith('.coordinacion/') && !p.startsWith('docs/'))
+    const outside = changedPaths(evidence.sha, info.commit).filter(isCodePath)
     if (outside.length > 0) problems.push(`entre la evidencia y su commit cambió código fuera de .coordinacion/ y docs/: ${outside.join(', ')}`)
   }
   if (instant(evidence.recordedAt, evidence.offset) > new Date(info.time)) problems.push('la línea es posterior a su commit')

@@ -1,0 +1,372 @@
+// Memoria de ejecuciones de cuadrilla: cada `check`, `e2e`, `stress` y repetición queda registrado en
+// `<git common dir>/cuadrilla/runs.jsonl` (fuera del árbol versionado, compartido por todos los worktrees), con el
+// código sobre el que corrió. Aquí están también el análisis de los fallos de cada runner, las reglas de variables
+// prohibidas y los recuentos de verdes y rojos que usan el cierre y `evidence-check`. Es fricción y trazabilidad,
+// no una firma: se puede editar a mano, y eso lo vigila la revisión.
+import { spawn, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { CODE_EXEMPT, isCodePath, parseE2E, porcelainPaths } from './evidence.mjs'
+
+export const RESULT_KINDS = ['check', 'e2e', 'stress', 'repeat']
+// Variables con las que `make` pasa a sus hijos las variables de la línea de órdenes (`make x X=…`).
+export const STRIPPED_ENV = ['MAKEFLAGS', 'MFLAGS', 'MAKEOVERRIDES', 'MAKELEVEL']
+
+const ANSI = /\u001b\[[0-9;]*m/g
+
+// Copia del entorno sin las variables de `make`: los comandos del cierre no heredan variables de la línea de órdenes.
+export function cleanEnv(env = process.env) {
+  const copy = { ...env }
+  for (const name of STRIPPED_ENV) delete copy[name]
+  return copy
+}
+
+// Variables que define un fichero de entorno (`A=x`, `export A="x"`) y si su valor está vacío.
+export function envFileKeys(text) {
+  const keys = []
+  for (const m of text.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/gm)) {
+    keys.push({ name: m[1], empty: m[2].replace(/["'\s]/g, '') === '' })
+  }
+  return keys
+}
+
+// Problemas de las variables prohibidas: una está «presente» si tiene un valor no vacío en el entorno o en un
+// fichero de entorno (decisión 11).
+export function forbiddenEnvProblems({ forbidden, env, envFiles }) {
+  const problems = []
+  for (const name of forbidden) {
+    if (env[name] !== undefined && env[name] !== '') problems.push(`la variable prohibida ${name} está en el entorno`)
+    for (const { file, text } of envFiles) {
+      if (envFileKeys(text).some(key => key.name === name && !key.empty)) problems.push(`la variable prohibida ${name} tiene valor en ${file}`)
+    }
+  }
+  return problems
+}
+
+// Los ficheros de `closing.envFiles` que existen en `top`.
+export function readEnvFiles(top, config) {
+  const found = []
+  for (const file of config.closing.envFiles) {
+    const full = path.join(top, file)
+    if (fs.existsSync(full) && fs.statSync(full).isFile()) found.push({ file, text: fs.readFileSync(full, 'utf8') })
+  }
+  return found
+}
+
+function git(cwd, args) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} falló: ${result.stderr.trim()}`)
+  return result.stdout
+}
+
+// Directorio de la memoria: compartido por todos los worktrees del repositorio.
+export function runsDir(cwd = process.cwd()) {
+  return path.join(path.resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir']).trim()), 'cuadrilla')
+}
+
+export function runsFile(cwd) {
+  return path.join(runsDir(cwd), 'runs.jsonl')
+}
+
+// «El código» de un commit: hash de su árbol sin las entradas de primer nivel `.coordinacion` y `docs`. Un commit
+// solo de documentación no lo cambia; los ficheros de la raíz (README.md, AGENTS.md…) sí cuentan.
+export function codeHash(sha, cwd) {
+  const entries = git(cwd, ['ls-tree', '-z', sha]).split('\0').filter(Boolean)
+  const exempt = CODE_EXEMPT.map(prefix => prefix.replace(/\/$/, ''))
+  const kept = entries.filter(entry => !exempt.includes(entry.slice(entry.indexOf('\t') + 1)))
+  return crypto.createHash('sha256').update(kept.join('\0')).digest('hex')
+}
+
+// Estado del árbol: commit, código, rama (null con HEAD desacoplado) y si hay cambios de código sin commitear
+// (también sin seguimiento y las dos rutas de un renombrado) o `.coordinacion/cuadrilla.json` distinto de HEAD.
+export function workingState(cwd) {
+  const sha = git(cwd, ['rev-parse', 'HEAD']).trim()
+  const symbolic = spawnSync('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd, encoding: 'utf8' })
+  const branch = symbolic.status === 0 ? symbolic.stdout.trim() : null
+  const changed = porcelainPaths(git(cwd, ['status', '--porcelain', '-z', '--untracked-files=all']))
+  const config = spawnSync('git', ['diff', '--quiet', 'HEAD', '--', ':/.coordinacion/cuadrilla.json'], { cwd })
+  return { sha, code: codeHash(sha, cwd), branch, dirty: changed.some(isCodePath) || config.status === 1 }
+}
+
+export function newRunId() {
+  return `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`
+}
+
+// ¿El fichero existe, no está vacío y su último byte no es un salto de línea? (una línea cortada a mitad, o una
+// edición a mano que quitó el salto final)
+function endsWithoutNewline(file) {
+  if (!fs.existsSync(file)) return false
+  const fd = fs.openSync(file, 'r')
+  try {
+    const { size } = fs.fstatSync(fd)
+    if (size === 0) return false
+    const last = Buffer.alloc(1)
+    fs.readSync(fd, last, 0, 1, size - 1)
+    return last[0] !== 0x0a
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+// Añade un registro con una sola escritura. Si el fichero acaba en una línea sin salto, la escritura empieza por
+// uno: el fragmento queda como una línea inválida aparte y el registro nuevo no se pierde. Con dos escritores a la
+// vez lo peor es una línea vacía, que `readRuns` salta.
+export function appendRun(file, record) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const saved = { v: 1, id: record.id ?? newRunId(), at: record.at ?? new Date().toISOString(), ...record }
+  fs.appendFileSync(file, (endsWithoutNewline(file) ? '\n' : '') + JSON.stringify(saved) + '\n')
+  return saved
+}
+
+const isString = value => typeof value === 'string'
+const isStringList = value => Array.isArray(value) && value.every(isString)
+
+// ¿Es `record` un registro bien formado de esta versión del formato? Lo que no lo es se cuenta como inválido, para
+// que ningún consumidor (status, evidence-check, el cierre) se caiga con una línea editada a mano o de otra versión.
+function isWellFormed(record) {
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return false
+  if (record.v !== 1 || !isString(record.id) || !isString(record.at) || Number.isNaN(Date.parse(record.at)) || !isString(record.kind)) return false
+  if (RESULT_KINDS.includes(record.kind)) {
+    return isString(record.sha) && isString(record.code) && typeof record.ok === 'boolean' && typeof record.dirty === 'boolean' && isStringList(record.failures) && isStringList(record.unidentified)
+  }
+  if (record.kind === 'note') return isString(record.run) && isString(record.reason)
+  return true
+}
+
+// Lee la memoria; una línea que no es un registro bien formado se ignora y se cuenta en `invalid`.
+export function readRuns(file) {
+  if (!fs.existsSync(file)) return { records: [], invalid: 0 }
+  const records = []
+  let invalid = 0
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (line.trim() === '') continue
+    let record
+    try {
+      record = JSON.parse(line)
+    } catch {
+      invalid++
+      continue
+    }
+    if (isWellFormed(record)) records.push(record)
+    else invalid++
+  }
+  return { records, invalid }
+}
+
+// Un identificador solo vale si ningún campo lleva `:`.
+const goodId = (...fields) => fields.every(f => !f.includes(':'))
+
+const PLAYWRIGHT_ID = String.raw`\s+\d+\s+(?:\[([^\]\s]+)\]\s+›\s+)?(\S+?):\d+:\d+\s+›`
+// `playwright:<paquete>:<proyecto>:<fichero>`, sin la línea (en el código del cierre la prueba puede haberse movido).
+function playwrightIds(output, mark, suffix = '') {
+  const found = new Set()
+  for (const raw of output.replace(ANSI, '').split('\n')) {
+    const { pkg, line } = splitPrefix(raw)
+    const m = new RegExp(`${mark}${PLAYWRIGHT_ID}${suffix}`).exec(line)
+    if (m && goodId(pkg, m[1] ?? '', m[2])) found.add(`playwright:${pkg}:${m[1] ?? ''}:${m[2]}`)
+  }
+  return [...found]
+}
+
+// Quita el prefijo `<paquete>:<tarea>: ` que antepone turbo (y similares) y devuelve el paquete.
+function splitPrefix(raw) {
+  const m = /^([^\s:]+):([\w-]+): ?/.exec(raw)
+  return m ? { pkg: m[1], line: raw.slice(m[0].length) } : { pkg: '', line: raw }
+}
+
+// Ficheros de Playwright con una línea `✓ … (retry #n)`: los que fallaron y pasaron al reintentar.
+export function playwrightRetried(output) {
+  return playwrightIds(output, '✓', String.raw`.*\(retry #\d+\)(?:\s*\([^)]*\))?\s*$`).sort()
+}
+
+// Pruebas que fallaron según la salida de Go, Vitest/Jest, node:test y Playwright (decisión 6). `failures` son
+// identificadores de prueba; `unidentified`, paquetes de Go que fallan sin prueba nombrada. Únicos y ordenados.
+export function parseFailures(output, root) {
+  const failures = new Set()
+  const unidentified = new Set()
+  let goTests = []
+  let running = false
+  for (const raw of output.replace(ANSI, '').split('\n')) {
+    const { pkg, line } = splitPrefix(raw)
+    if (running) {
+      const slow = /^\t\t(\w+) \(/.exec(line)
+      if (slow) {
+        goTests.push(slow[1])
+        continue
+      }
+      running = false
+    }
+    let m
+    if ((m = /^--- FAIL: (\S+) \(/.exec(line))) {
+      goTests.push(m[1])
+    } else if (/^\s*running tests:\s*$/.test(line)) {
+      running = true
+    } else if ((m = /^FAIL\t(\S+)/.exec(line))) {
+      if (goTests.length === 0) {
+        if (goodId(m[1])) unidentified.add(`go:${m[1]}`)
+      } else {
+        for (const test of goTests) if (goodId(m[1], test)) failures.add(`go:${m[1]}:${test}`)
+      }
+      goTests = []
+    } else if ((m = /^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s|$)/.exec(line))) {
+      if (goodId(pkg, m[1])) failures.add(`js:${pkg}:${m[1]}`)
+    } else if ((m = /^test at (\S+?):\d+:\d+$/.exec(line)) || (m = /^\s*location: '(.+?):\d+:\d+'$/.exec(line))) {
+      const file = path.isAbsolute(m[1]) ? path.relative(root, m[1]) : m[1]
+      if (goodId(file)) failures.add(`node:${file}`)
+    }
+  }
+  for (const id of playwrightIds(output, '✘')) failures.add(id)
+  return { failures: [...failures].sort(), unidentified: [...unidentified].sort() }
+}
+
+// Lanza `sh -c <command>`, copiando la salida (a la salida propia si `echo`). Mientras corre escucha SIGINT, SIGTERM
+// y SIGHUP: los reenvía al hijo y marca `interrupted`.
+export function runShell(command, { cwd, env = process.env, echo = true }) {
+  return new Promise(resolve => {
+    const started = Date.now()
+    let output = ''
+    let interrupted = false
+    let received = null
+    const child = spawn('sh', ['-c', command], { cwd, env, stdio: ['inherit', 'pipe', 'pipe'] })
+    const forwarders = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => {
+      const forward = () => {
+        interrupted = true
+        received ??= signal
+        child.kill(signal)
+      }
+      process.on(signal, forward)
+      return [signal, forward]
+    })
+    const release = () => {
+      for (const [signal, forward] of forwarders) process.off(signal, forward)
+    }
+    for (const [stream, sink] of [
+      [child.stdout, process.stdout],
+      [child.stderr, process.stderr],
+    ]) {
+      stream.on('data', chunk => {
+        output += chunk
+        if (echo) sink.write(chunk)
+      })
+    }
+    child.on('error', error => {
+      release()
+      resolve({ exitCode: 127, signal: null, interrupted, seconds: 0, output: String(error) })
+    })
+    child.on('close', (code, signal) => {
+      release()
+      // Un runner que atrapa la señal y sale con 0 no ha terminado bien: quien lo lanzó debe parar con 128 + señal.
+      let exitCode = code ?? 128 + (os.constants.signals[signal] ?? 0)
+      if (interrupted && exitCode === 0) exitCode = 128 + (os.constants.signals[received] ?? 0)
+      resolve({
+        exitCode,
+        signal,
+        interrupted,
+        seconds: Math.round((Date.now() - started) / 1000),
+        output,
+      })
+    })
+  })
+}
+
+// Ejecuta `command`, y salvo que se interrumpa o no llegue a ejecutarse (`closing.notRunExitCodes`) lo registra.
+// Una muerte por señal (SIGSEGV, SIGKILL…) no es una interrupción: `exitCode` ya vale 128 + señal y, si ese código
+// no está en `notRunExitCodes`, es un rojo como cualquier otro. Si el árbol o el código cambian mientras corre, la
+// ejecución queda como `dirty`: ya no se puede atribuir al `sha` y `code` de antes.
+// Un verde con un recuento `N flaky` de Playwright es un rojo `flaky`: sus `failures` son los ficheros que además
+// pasaron al reintentar. Un `✘` sin ese recuento (un `test.fail()`) no deja huella. `record` es null si no se registró.
+export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
+  const state = workingState(cwd)
+  const result = await runShell(command, { cwd, env })
+  const { exitCode, seconds, output } = result
+  if (result.interrupted || closing.notRunExitCodes.includes(exitCode)) {
+    return { exitCode, seconds, output, record: null }
+  }
+  const flaky = exitCode === 0 && parseE2E(output).flaky > 0
+  const ok = exitCode === 0 && !flaky
+  let failures = []
+  let unidentified = []
+  if (flaky) {
+    const retried = new Set(playwrightRetried(output))
+    failures = parseFailures(output, root).failures.filter(id => retried.has(id))
+  } else if (!ok) {
+    ;({ failures, unidentified } = parseFailures(output, root))
+  }
+  const after = workingState(cwd)
+  const dirty = state.dirty || after.dirty || after.code !== state.code
+  const record = { id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, failures, unidentified }
+  if (closing.seedPattern !== null) {
+    const seed = new RegExp(closing.seedPattern, 'm').exec(output)
+    if (seed && seed[1] !== undefined) record.seed = seed[1]
+  }
+  if (!ok) {
+    const logs = path.join(runsDir(cwd), 'logs')
+    fs.mkdirSync(logs, { recursive: true })
+    fs.writeFileSync(path.join(logs, `${record.id}.log`), output)
+  }
+  return { exitCode, seconds, output, record: appendRun(runsFile(cwd), record) }
+}
+
+const isRun = record => RESULT_KINDS.includes(record.kind)
+
+// Motivo de la nota que explica una ejecución, o null.
+export function explanationOf(records, runId) {
+  return records.find(r => r.kind === 'note' && r.run === runId)?.reason ?? null
+}
+
+// Verdes sobre `code`: cada `check` en verde vale 1 y cada `stress` en verde `stressSuites`, sin `dirty` y con el
+// comando configurado hoy para su tipo.
+export function greenCount(records, { code, stressSuites, commands }) {
+  let count = 0
+  for (const r of records) {
+    if (!r.ok || r.dirty || r.code !== code || r.command !== commands[r.kind]) continue
+    if (r.kind === 'check') count += 1
+    else if (r.kind === 'stress') count += stressSuites
+  }
+  return count
+}
+
+// Rojos sobre `code` que nadie ha explicado (las ejecuciones sobre árbol sucio no cuentan).
+export function unexplainedReds(records, code) {
+  return records.filter(r => isRun(r) && r.ok === false && !r.dirty && r.code === code && explanationOf(records, r.id) === null)
+}
+
+// Rojos de código anterior, posteriores a `since`, que siguen sin saldar (decisión 5):
+//   - sin pruebas identificadas: no cuentan (se corrigieron cambiando el código), salvo `flaky` (solo se explica);
+//   - con más de `maxRepeatIds`: rotura en bloque, se salda con un `check` en verde posterior sobre un commit
+//     descendiente y con otro `code`: un verde sobre el mismo código demuestra que no era determinista, y eso hay
+//     que explicarlo;
+//   - el resto: cada prueba necesita una repetición en verde de `repeatTimes` veces sobre `code`, posterior al rojo.
+export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor }) {
+  const result = []
+  for (const run of records) {
+    if (!isRun(run) || run.ok !== false || run.dirty || run.code === code) continue
+    if (new Date(run.at) < since || explanationOf(records, run.id) !== null) continue
+    const failures = run.failures ?? []
+    if (failures.length === 0) {
+      if (run.flaky) result.push({ run, missing: [], block: false, flaky: true })
+      continue
+    }
+    const later = r => r.ok === true && !r.dirty && new Date(r.at) > new Date(run.at)
+    if (failures.length > maxRepeatIds) {
+      const settled = records.some(r => r.kind === 'check' && later(r) && r.command === commands.check && r.code !== run.code && isAncestor(run.sha, r.sha))
+      if (!settled) result.push({ run, missing: [], block: true, flaky: false })
+      continue
+    }
+    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes))
+    if (missing.length > 0) result.push({ run, missing, block: false, flaky: false })
+  }
+  return result
+}
+
+// Pruebas que aún necesitan su repetición: únicas y ordenadas.
+export function pendingIds(records, opts) {
+  return [...new Set(unresolvedReds(records, opts).flatMap(r => r.missing))].sort()
+}
+
+// ¿`a` es ancestro de `b`? Un sha que ya no existe cuenta como que no.
+export function isAncestor(a, b, cwd) {
+  return spawnSync('git', ['merge-base', '--is-ancestor', a, b], { cwd }).status === 0
+}
