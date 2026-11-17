@@ -38,7 +38,8 @@ const closingDefaults = {
 }
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
 const testsDefaults = { expectedSkips: {} }
-const defaults = { baseBranch: 'main', keepBranches: [], closing: closingDefaults, repeat: repeatDefaults, tests: testsDefaults }
+const heartbeatDefaults = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
+const defaults = { baseBranch: 'main', keepBranches: [], closing: closingDefaults, repeat: repeatDefaults, tests: testsDefaults, heartbeat: heartbeatDefaults }
 
 test('loadConfig reads a valid file and defaults baseBranch to main and keepBranches to []', t => {
   assert.deepEqual(loadConfig(root(t, valid)), { ...valid, ...defaults })
@@ -91,7 +92,7 @@ test('loadConfig rejects invalid closing and repeat values', t => {
 
 test('loadConfig keeps baseBranch and keepBranches when present', t => {
   const config = { ...valid, baseBranch: 'develop', keepBranches: ['release', 'feat/*'] }
-  assert.deepEqual(loadConfig(root(t, config)), { ...config, closing: closingDefaults, repeat: repeatDefaults, tests: testsDefaults })
+  assert.deepEqual(loadConfig(root(t, config)), { ...config, closing: closingDefaults, repeat: repeatDefaults, tests: testsDefaults, heartbeat: heartbeatDefaults })
 })
 
 test('loadConfig without the file tells to run /cuadrilla:init', t => {
@@ -176,4 +177,27 @@ test('loadConfig gives every config its own copy of the closing defaults', t => 
   assert.deepEqual(second.closing.envFiles, ['.env'])
   assert.deepEqual(second.closing.notRunExitCodes, [129, 130, 143])
   assert.deepEqual(second.closing.versions, { node: 'node --version', git: 'git --version' })
+})
+
+test('loadConfig defaults heartbeat and rejects a zero interval', t => {
+  assert.deepEqual(loadConfig(root(t, valid)).heartbeat, heartbeatDefaults)
+  assert.deepEqual(loadConfig(root(t, { ...valid, heartbeat: {} })).heartbeat, heartbeatDefaults)
+  assert.deepEqual(loadConfig(root(t, { ...valid, heartbeat: { staleMinutes: 5 } })).heartbeat, { ...heartbeatDefaults, staleMinutes: 5 })
+  const bad = [
+    { everyMinutes: 0 },
+    { staleMinutes: 0 },
+    { repeatMinutes: 0 },
+    { everyMinutes: 1.5 },
+    { staleMinutes: '20' },
+    { repeatMinutes: -1 },
+    { staleMin: 5 },
+    JSON.parse('{"toString": 1}'),
+  ]
+  for (const heartbeat of bad) assert.throws(() => loadConfig(root(t, { ...valid, heartbeat })), /no válido.*heartbeat/, JSON.stringify(heartbeat))
+  for (const heartbeat of [[], null, 'x']) assert.throws(() => loadConfig(root(t, { ...valid, heartbeat })), /no válido.*heartbeat/)
+})
+
+test('loadConfig gives every config its own copy of the heartbeat defaults', t => {
+  loadConfig(root(t, valid)).heartbeat.staleMinutes = 99
+  assert.equal(loadConfig(root(t, valid)).heartbeat.staleMinutes, 20)
 })

@@ -1,0 +1,292 @@
+// Pruebas de heartbeat.mjs: funciones puras y el script sobre repositorios git temporales, con `hc` y `herdr` falsos
+// al principio del PATH. El script se copia dentro de `.coordinacion/scripts/` como en un proyecto real.
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { dueBranches, heartbeatMessage, listBranches, staleBranches } from './heartbeat.mjs'
+
+const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
+const gitEnv = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@example.com',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+}
+
+const MIN = 60_000
+const config = {
+  version: 1,
+  cuadrillaVersion: '0.1.0',
+  areas: ['APP'],
+  commands: { check: 'echo checked', e2e: null, stress: null },
+  e2eTriggers: [],
+}
+
+// Variables de entorno con la fecha de hace `minutes` minutos.
+const ago = minutes => {
+  const date = new Date(Date.now() - minutes * MIN).toISOString()
+  return { ...gitEnv, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date }
+}
+
+// Repo temporal con `main` (un commit de hace 40 min) y las ramas de `branches` (nombre → minutos desde su último
+// commit; con `merged: true` apuntan a `main` sin commit propio). `fakeHc` y `fakeHerdr` son el cuerpo de un `sh`.
+function repo(t, { extra = {}, branches = {}, fakeHc = 'exit 0', fakeHerdr = 'exit 0' } = {}) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-heartbeat-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const git = (env, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env })
+  git(gitEnv, 'init', '-q', '-b', 'main')
+  const coord = path.join(dir, '.coordinacion')
+  fs.mkdirSync(path.join(coord, 'scripts', 'lib'), { recursive: true })
+  for (const f of fs.readdirSync(scriptsDir)) if (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) fs.copyFileSync(path.join(scriptsDir, f), path.join(coord, 'scripts', f))
+  for (const f of fs.readdirSync(path.join(scriptsDir, 'lib'))) {
+    if (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) fs.copyFileSync(path.join(scriptsDir, 'lib', f), path.join(coord, 'scripts', 'lib', f))
+  }
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra }))
+  git(ago(40), 'add', '-A')
+  git(ago(40), 'commit', '-q', '-m', 'chore: first')
+  for (const [name, { minutes, merged = false }] of Object.entries(branches)) {
+    git(ago(minutes), 'checkout', '-q', '-b', name, 'main')
+    if (!merged) {
+      fs.writeFileSync(path.join(dir, `${name.replace('/', '-')}.txt`), name)
+      git(ago(minutes), 'add', '-A')
+      git(ago(minutes), 'commit', '-q', '-m', `feat: ${name}`)
+    }
+    git(gitEnv, 'checkout', '-q', 'main')
+  }
+  const bin = path.join(dir, '..', `${path.basename(dir)}-bin`)
+  fs.mkdirSync(bin)
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
+  const log = path.join(bin, 'calls.log')
+  for (const [name, body] of [['hc', fakeHc], ['herdr', fakeHerdr]]) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> "${log}"\n${body}\n`, { mode: 0o755 })
+  }
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [])
+  const run = (...args) =>
+    spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts/heartbeat.mjs'), ...args], {
+      encoding: 'utf8',
+      cwd: dir,
+      env: { ...gitEnv, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+      timeout: 30_000,
+    })
+  return { dir, git: (...args) => git(gitEnv, ...args), calls, run }
+}
+
+const branch = (name, overrides = {}) => ({ name, sha: 'a'.repeat(40), lastActivity: 0, merged: false, worktree: null, ...overrides })
+
+test('staleBranches keeps unmerged and merged-with-worktree branches past the threshold', () => {
+  const now = 100 * MIN
+  const staleMs = 20 * MIN
+  const branches = [
+    branch('old-unmerged', { lastActivity: now - 25 * MIN }),
+    branch('fresh-unmerged', { lastActivity: now - 5 * MIN }),
+    branch('exactly-stale', { lastActivity: now - 20 * MIN }),
+    branch('old-merged', { lastActivity: now - 25 * MIN, merged: true }),
+    branch('old-merged-live', { lastActivity: now - 25 * MIN, merged: true, worktree: '/w/x' }),
+    branch('fresh-merged-live', { lastActivity: now - 1 * MIN, merged: true, worktree: '/w/y' }),
+    branch('old-unmerged-live', { lastActivity: now - 25 * MIN, worktree: '/w/z' }),
+  ]
+  assert.deepEqual(
+    staleBranches(branches, { now, staleMs }).map(b => b.name),
+    ['old-unmerged', 'exactly-stale', 'old-merged-live', 'old-unmerged-live'],
+  )
+})
+
+test('dueBranches skips a branch and commit notified to the same consumer less than repeatMinutes ago, but not to another consumer', () => {
+  const now = 100 * MIN
+  const repeatMs = 30 * MIN
+  const a = branch('a', { sha: '1'.repeat(40) })
+  const b = branch('b', { sha: '2'.repeat(40) })
+  const notified = {
+    [`hc:coord:a@${'1'.repeat(40)}`]: now - 10 * MIN, // reciente: no toca
+    [`hc:coord:b@${'0'.repeat(40)}`]: now - 10 * MIN, // otro commit de b: toca
+  }
+  assert.deepEqual(dueBranches([a, b], { notified, now, repeatMs, consumer: 'hc:coord' }).map(x => x.name), ['b'])
+  assert.deepEqual(dueBranches([a, b], { notified, now, repeatMs, consumer: 'herdr:x' }).map(x => x.name), ['a', 'b'])
+  assert.deepEqual(dueBranches([a], { notified, now: now + 20 * MIN, repeatMs, consumer: 'hc:coord' }).map(x => x.name), ['a'])
+})
+
+test('heartbeatMessage lists every branch with its minutes, state and worktree', () => {
+  const now = 100 * MIN
+  const message = heartbeatMessage(
+    [
+      branch('feat/x', { lastActivity: now - 30 * MIN - 59_000 }),
+      branch('feat/y', { lastActivity: now - 45 * MIN, merged: true, worktree: '/w/y' }),
+    ],
+    now,
+  )
+  assert.equal(
+    message,
+    'LATIDO: feat/x sin actividad desde hace 30 min (sin merge); LATIDO: feat/y sin actividad desde hace 45 min (mergeada con worktree vivo, worktree /w/y)',
+  )
+})
+
+test('--once --hc coord sends one message for the stale branch', t => {
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  const result = run('--hc', 'coord', '--once')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(calls(), ['hc send coord LATIDO: feat/x sin actividad desde hace 30 min (sin merge)'])
+})
+
+test('--once --herdr sends the message with herdr agent prompt', t => {
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  const result = run('--herdr', 'jefe', '--once')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(calls(), ['herdr agent prompt jefe LATIDO: feat/x sin actividad desde hace 30 min (sin merge)'])
+})
+
+test('does not repeat the same branch and commit before repeatMinutes', t => {
+  const { dir, run, calls, git } = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  assert.equal(run('--hc', 'coord', '--once').status, 0)
+  assert.equal(run('--hc', 'coord', '--once').status, 0)
+  assert.equal(calls().length, 1)
+  const state = JSON.parse(fs.readFileSync(path.join(dir, '.git', 'cuadrilla', 'heartbeat.json'), 'utf8'))
+  const sha = git('rev-parse', 'feat/x').trim()
+  assert.deepEqual(Object.keys(state), [`hc:coord:feat/x@${sha}`])
+  // Pasado repeatMinutes (30) se vuelve a avisar: el aviso anterior se retrasa a hace 31 min.
+  state[`hc:coord:feat/x@${sha}`] = Date.now() - 31 * MIN
+  fs.writeFileSync(path.join(dir, '.git', 'cuadrilla', 'heartbeat.json'), JSON.stringify(state))
+  assert.equal(run('--hc', 'coord', '--once').status, 0)
+  assert.equal(calls().length, 2)
+})
+
+test('ignores keepBranches and merged branches without worktree, and reports merged ones with their worktree', t => {
+  const { dir, run, calls, git } = repo(t, {
+    extra: { keepBranches: ['keep/*'] },
+    branches: {
+      'keep/a': { minutes: 30 },
+      'merged/b': { minutes: 30, merged: true },
+      'merged/c': { minutes: 30, merged: true },
+    },
+  })
+  const wt = path.join(path.dirname(dir), `${path.basename(dir)}-wt`)
+  t.after(() => fs.rmSync(wt, { recursive: true, force: true }))
+  git('worktree', 'add', '-q', wt, 'merged/c')
+  const result = run('--hc', 'coord', '--once')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(calls(), [`hc send coord LATIDO: merged/c sin actividad desde hace 30 min (mergeada con worktree vivo, worktree ${fs.realpathSync(wt)})`])
+})
+
+test('--exit-on-stale --once exits 1 with the message, and 0 when nothing is stale', t => {
+  const stale = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  const result = stale.run('--exit-on-stale', '--as', 'sub', '--once')
+  assert.equal(result.status, 1, result.stderr)
+  assert.equal(result.stdout.trim(), 'LATIDO: feat/x sin actividad desde hace 30 min (sin merge)')
+  assert.deepEqual(stale.calls(), [])
+  const fresh = repo(t, { branches: { 'feat/x': { minutes: 5 } } })
+  const ok = fresh.run('--exit-on-stale', '--as', 'sub', '--once')
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.equal(ok.stdout.trim(), '')
+})
+
+test('two consumers are notified independently', t => {
+  const { run } = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  assert.equal(run('--exit-on-stale', '--as', 'a', '--once').status, 1)
+  assert.equal(run('--exit-on-stale', '--as', 'b', '--once').status, 1)
+  assert.equal(run('--exit-on-stale', '--as', 'a', '--once').status, 0)
+})
+
+test('--branch limits the watch to the given branches', t => {
+  const { run } = repo(t, { branches: { 'feat/x': { minutes: 30 }, 'feat/y': { minutes: 30 } } })
+  const result = run('--branch', 'feat/y', '--exit-on-stale', '--as', 'c', '--once')
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stdout, /feat\/y/)
+  assert.doesNotMatch(result.stdout, /feat\/x/)
+})
+
+test('keeps going when hc fails', t => {
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 30 } }, fakeHc: 'echo boom >&2; exit 3' })
+  const result = run('--hc', 'coord', '--once')
+  assert.equal(result.status, 0)
+  assert.match(result.stderr, /hc send falló/)
+  assert.match(result.stderr, /3/)
+  assert.equal(calls().length, 1)
+})
+
+test('a failed send is not recorded, so the next pass tries again', t => {
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 30 } }, fakeHc: 'exit 3' })
+  run('--hc', 'coord', '--once')
+  run('--hc', 'coord', '--once')
+  assert.equal(calls().length, 2)
+})
+
+test('sends to every transport in one pass', t => {
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  const result = run('--hc', 'coord', '--herdr', 'jefe', '--exit-on-stale', '--as', 'sub', '--once')
+  assert.equal(result.status, 1, result.stderr)
+  assert.equal(calls().length, 2)
+})
+
+test('uses staleMinutes and repeatMinutes from cuadrilla.json', t => {
+  const { run, calls } = repo(t, { extra: { heartbeat: { staleMinutes: 60 } }, branches: { 'feat/x': { minutes: 30 } } })
+  assert.equal(run('--hc', 'coord', '--once').status, 0)
+  assert.deepEqual(calls(), [])
+})
+
+test('refuses no transport, --exit-on-stale without --as, and unknown options with exit code 2', t => {
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  const bad = [
+    [],
+    ['--once'],
+    ['--branch', 'feat/x', '--once'],
+    ['--exit-on-stale', '--once'],
+    ['--hc', 'coord', '--as', 'a', '--once'],
+    ['--exit-on-stale', '--as', 'a:b', '--once'],
+    ['--exit-on-stale', '--as', '', '--once'],
+    ['--hc', 'coord', '--bogus'],
+    ['--hc'],
+    ['--hc', ''],
+    ['--hc', 'coord', 'extra'],
+    ['--exit-on-stale', '--as', 'a', '--as', 'b', '--once'],
+  ]
+  for (const args of bad) assert.equal(run(...args).status, 2, JSON.stringify(args))
+  assert.deepEqual(calls(), [])
+})
+
+test('exits 2 outside a repository with cuadrilla.json', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-heartbeat-empty-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const { dir: repoDir } = repo(t)
+  const result = spawnSync(process.execPath, [path.join(repoDir, '.coordinacion/scripts/heartbeat.mjs'), '--exit-on-stale', '--as', 'a', '--once'], { encoding: 'utf8', cwd: dir, env: gitEnv })
+  assert.equal(result.status, 2)
+})
+
+test('listBranches takes the latest of the commit date and the reflog, skips base and kept branches, and honors only', t => {
+  const { dir, git } = repo(t, { branches: { 'feat/x': { minutes: 30 }, 'feat/z': { minutes: 30 }, 'keep/a': { minutes: 30 } } })
+  // feat/z vuelve a un commit viejo: el commit tiene 40 min, pero el reflog de la rama acaba de moverse.
+  git('update-ref', '-m', 'touch', 'refs/heads/feat/z', git('rev-parse', 'main').trim())
+  const now = Date.now()
+  const list = listBranches(dir, { baseBranch: 'main', keepBranches: ['keep/*'] })
+  assert.deepEqual(list.map(b => b.name), ['feat/x', 'feat/z'])
+  const [x, z] = list
+  assert.ok(Math.abs(now - x.lastActivity - 30 * MIN) < 30_000, String(now - x.lastActivity))
+  assert.ok(now - z.lastActivity < 30_000, String(now - z.lastActivity))
+  assert.equal(x.merged, false)
+  assert.equal(z.merged, true)
+  assert.equal(x.worktree, null)
+  assert.equal(x.sha, git('rev-parse', 'feat/x').trim())
+  assert.deepEqual(listBranches(dir, { baseBranch: 'main', keepBranches: [] }, ['feat/x']).map(b => b.name), ['feat/x'])
+})
+
+test('without --once it keeps running after the first pass and SIGTERM exits with 0', async t => {
+  const { dir, calls } = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/heartbeat.mjs'), '--hc', 'coord'], {
+    cwd: dir,
+    env: { ...gitEnv, PATH: `${path.join(dir, '..', `${path.basename(dir)}-bin`)}${path.delimiter}${process.env.PATH}` },
+    stdio: 'ignore',
+  })
+  t.after(() => child.kill('SIGKILL'))
+  const closed = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal })))
+  const deadline = Date.now() + 20_000
+  while (calls().length === 0 && Date.now() < deadline) await new Promise(r => setTimeout(r, 50))
+  assert.equal(calls().length, 1)
+  assert.equal(child.exitCode, null, 'el proceso debe seguir vivo tras la primera pasada')
+  child.kill('SIGTERM')
+  assert.deepEqual(await closed, { code: 0, signal: null })
+})
