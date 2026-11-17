@@ -6,7 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { linesAfterMarker, validate } from './evidence-check.mjs'
+import { linesAfterMarker, validate, validateWithNotes } from './evidence-check.mjs'
 import { COMMIT_SUBJECT, MARKER, evidencePath, statusEntries } from './lib/evidence.mjs'
 
 const SHA = 'a'.repeat(40)
@@ -17,7 +17,13 @@ const TASK_JSON = '.coordinacion/evidencias/tareas/aaaaaaa.json'
 const MILESTONE_JSON = '.coordinacion/evidencias/H2C-aaaaaaa.json'
 const ESTADO = '.coordinacion/estado.md'
 
-const config = { areas: ['BACKEND', 'FRONTEND'], commands: { check: 'c', e2e: 'e', stress: 's' }, e2eTriggers: ['apps/web/'] }
+const config = {
+  areas: ['BACKEND', 'FRONTEND'],
+  commands: { check: 'c', e2e: 'e', stress: 's' },
+  e2eTriggers: ['apps/web/'],
+  baseBranch: 'main',
+  closing: { minGreenRuns: 3, stressSuites: 1, repeatTimes: 3, maxRepeatIds: 10 },
+}
 const nullConfig = { ...config, commands: { check: 'c', e2e: null, stress: null } }
 
 const taskLine = `${TASK} DONE ${AT} aaaaaaa`
@@ -39,10 +45,10 @@ const milestoneEvidence = (over = {}) => ({
 
 // Todo lo que lee `validate`, con valores coherentes por defecto: las evidencias de las líneas existen, están en
 // git tal como están en disco y la memoria está vacía. Cada prueba cambia lo que necesita.
-function validateWith({ lines, files, commits, infoOf, changedPaths, isAncestor = () => true, dirty = [], cfg = config, ...over }) {
+function validateWith({ lines, files, commits, infoOf, changedPaths, isAncestor = () => true, dirty = [], cfg = config, withNotes = false, ...over }) {
   const readRaw = p => (files[p] ? JSON.stringify(files[p]) + '\n' : null)
   const evidenceFiles = statusEntries(lines, cfg.areas).map(e => evidencePath(e.label, e.kind, e.sha.slice(0, 7))).filter(f => files[f])
-  return validate({
+  return (withNotes ? validateWithNotes : validate)({
     config: cfg,
     lines,
     allLines: [MARKER, ...lines],
@@ -228,6 +234,19 @@ test('reports one error per bad line', () => {
   assert.equal(errors.length, 2)
 })
 
+// Cierre estricto (decisión 13): lo que cada CERRADO posterior a la primera apertura debe cumplir.
+const v2Close = (over = {}) =>
+  milestoneEvidence({
+    v: 2,
+    code: `code-of-${SHA}`,
+    branch: 'main',
+    closedAt: '2026-11-11T11:00:30.000Z',
+    check: { exitCode: 0, seconds: 1, runId: 'c1' },
+    e2e: { exitCode: 0, seconds: 1, passed: 3, skipped: 0, failed: 0, flaky: 0, runId: 'e1' },
+    stress: { exitCode: 0, seconds: 1, runs: 2, runIds: ['s1', 's2'] },
+    runs: { green: 3, minGreen: 3, explained: [], repeats: [] },
+    ...over,
+  })
 // ABIERTO y REABIERTO: cada línea y su evidencia, con el commit que escribió cada una.
 const OPEN_JSON = '.coordinacion/evidencias/H2C-ABIERTO-aaaaaaa.json'
 const REOPEN_JSON = '.coordinacion/evidencias/H2C-REABIERTO-bbbbbbb.json'
@@ -238,7 +257,8 @@ const openEvidence = (over = {}) => ({ kind: 'open', milestone: 'H2C', sha: SHA,
 const reopenEvidence = (over = {}) => ({ kind: 'reopen', milestone: 'H2C', sha: REOPEN_SHA, closedSha: SHA, recordedAt: AT, offset: '+0100', codePaths: ['src/a.js'], redRuns: [], ...over })
 
 function runOpen({ lines, evidence = {}, commits, infos, isAncestor = () => true, changed = () => [], ...over }) {
-  const files = { [OPEN_JSON]: openEvidence(), [REOPEN_JSON]: reopenEvidence(), [MILESTONE_JSON]: milestoneEvidence(), [TASK_JSON]: taskEvidence(), ...evidence }
+  // El CERRADO de debajo de una apertura lo escribe close-milestone: evidencia v2.
+  const files = { [OPEN_JSON]: openEvidence(), [REOPEN_JSON]: reopenEvidence(), [MILESTONE_JSON]: v2Close(), [TASK_JSON]: taskEvidence(), ...evidence }
   return validateWith({
     lines,
     files,
@@ -654,4 +674,106 @@ test('end to end: moving a forged DONE above the first opening does not skip the
   const moved = script(dir, 'evidence-check')
   assert.equal(moved.status, 1, moved.stdout + moved.stderr)
   assert.match(moved.stderr, /screens/)
+})
+
+const memRun = (id, over = {}) => ({ v: 1, id, at: '2026-11-11T11:00:00.000Z', kind: 'check', command: 'c', sha: SHA, code: `code-of-${SHA}`, branch: 'main', dirty: false, ok: true, failures: [], unidentified: [], ...over })
+const goodMemory = () => [memRun('c1'), memRun('e1', { kind: 'e2e', command: 'e' }), memRun('s1', { kind: 'stress', command: 's' }), memRun('s2', { kind: 'stress', command: 's' })]
+const strictClose = (over = {}) => runClose([openLine, milestoneLine], { evidence: { [MILESTONE_JSON]: v2Close() }, records: goodMemory(), ...over })
+
+test('rejects a hand-written close after the first opening', () => {
+  const v1 = runClose([openLine, milestoneLine], { evidence: { [MILESTONE_JSON]: milestoneEvidence() } })
+  assert.equal(v1.length, 1)
+  assert.match(v1[0], /sin evidencia v2/)
+  // v2 sin ABIERTO del mismo hito antes (solo hay otro hito abierto).
+  const noOpen = runClose([open3Line, milestoneLine], { evidence: { ...open3Evidence, [MILESTONE_JSON]: v2Close() }, records: goodMemory() })
+  assert.equal(noOpen.length, 1)
+  assert.match(noOpen[0], /sin apertura/)
+  // v2 con un `code` que no es el del commit.
+  assert.match(strictClose({ evidence: { [MILESTONE_JSON]: v2Close({ code: 'otro' }) } })[0], /code de la evidencia/)
+  // v2 que cita una ejecución que no está en una memoria con registros anteriores al cierre.
+  const missing = strictClose({ evidence: { [MILESTONE_JSON]: v2Close({ check: { exitCode: 0, seconds: 1, runId: 'nope' } }) } })
+  assert.equal(missing.length, 1)
+  assert.match(missing[0], /el cierre cita la ejecución nope, que no está en la memoria así/)
+  // v2 que dice más verdes de los que da la memoria, y uno con un rojo por repetir y `repeats: []`.
+  const inflated = strictClose({ evidence: { [MILESTONE_JSON]: v2Close({ runs: { green: 9, minGreen: 3, explained: [], repeats: [] } }) } })
+  assert.match(inflated[0], /no cuadra con la memoria/)
+  const red = memRun('red', { at: '2026-11-11T11:00:10.000Z', code: 'otro', ok: false, failures: ['node:t.test.mjs'] })
+  const owed = strictClose({ records: [red, ...goodMemory()] })
+  assert.match(owed[0], /no cuadra con la memoria/)
+  // El corte es `closedAt` (11:00:30 UTC), no el minuto de la línea: lo anterior cuenta y lo posterior no.
+  assert.deepEqual(strictClose({ records: goodMemory().map(r => ({ ...r, at: '2026-11-11T11:00:29.000Z' })) }), [])
+  const late = goodMemory().map(r => ({ ...r, at: r.id === 's2' ? '2026-11-11T11:00:31.000Z' : '2026-11-11T11:00:29.000Z' }))
+  assert.match(strictClose({ records: late }).join('\n'), /s2/)
+  // Un rojo posterior a closedAt, aunque sea del mismo minuto, no es cosa del cierre.
+  const afterClose = memRun('after', { at: '2026-11-11T11:00:45.000Z', code: `code-of-${SHA}`, ok: false, failures: ['node:t.test.mjs'] })
+  assert.deepEqual(strictClose({ records: [...goodMemory(), afterClose] }).filter(e => /no cuadra con la memoria/.test(e)), [])
+  // Un `offset` inválido es un error, no un cierre sin registros.
+  const badOffset = strictClose({ evidence: { [MILESTONE_JSON]: v2Close({ offset: 'zzzz' }) } })
+  assert.ok(badOffset.length >= 1)
+  assert.match(badOffset.join('\n'), /offset/)
+})
+
+test('a strict close with an empty memory passes and the note is for stdout', () => {
+  const { errors, notes } = strictClose({ records: [], withNotes: true })
+  assert.deepEqual(errors, [])
+  assert.equal(notes.length, 1)
+  assert.match(notes[0], /memoria sin registros de antes de H2C CERRADO/)
+  assert.deepEqual(strictClose({ withNotes: true }).notes, [])
+})
+
+test('checks minGreen against the config of the close\'s commit', () => {
+  const strictConfig = { ...config, closing: { ...config.closing, minGreenRuns: 30 } }
+  const asked = []
+  const errors = strictClose({ configAt: c => (asked.push(c), strictConfig) })
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /minGreen/)
+  assert.ok(asked.includes('o2'))
+  // El cuadrilla.json de hoy sube el mínimo, pero el del commit del cierre manda.
+  assert.deepEqual(strictClose({ cfg: strictConfig, configAt: () => config }), [])
+})
+
+test('end to end: a close with a wiped memory only prints a note, and a forged v1 close is rejected', t => {
+  const { dir, git } = repo(t)
+  assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
+  const closed = script(dir, 'close-milestone', '--milestone', 'H1')
+  assert.equal(closed.status, 0, closed.stdout + closed.stderr)
+  const checked = script(dir, 'evidence-check')
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr)
+  assert.doesNotMatch(checked.stdout, /memoria sin registros/)
+  fs.rmSync(path.join(dir, '.git/cuadrilla'), { recursive: true, force: true })
+  const wiped = script(dir, 'evidence-check')
+  assert.equal(wiped.status, 0, wiped.stdout + wiped.stderr)
+  assert.match(wiped.stdout, /memoria sin registros de antes de H1 CERRADO/)
+  // Una evidencia v1 de ese cierre, reescrita y commiteada, ya no pasa (además de «modificada después del commit»).
+  const file = fs.readdirSync(path.join(dir, '.coordinacion/evidencias')).find(f => /^H1-[0-9a-f]{7}\.json$/.test(f))
+  const evidence = JSON.parse(fs.readFileSync(path.join(dir, '.coordinacion/evidencias', file), 'utf8'))
+  delete evidence.v
+  fs.writeFileSync(path.join(dir, '.coordinacion/evidencias', file), JSON.stringify(evidence) + '\n')
+  git('commit', '-q', '-am', 'docs: forge')
+  const forged = script(dir, 'evidence-check')
+  assert.equal(forged.status, 1, forged.stdout + forged.stderr)
+  assert.match(forged.stderr, /modificada después del commit/)
+  assert.match(forged.stderr, /sin evidencia v2/)
+})
+
+test('end to end: a red written right after a close can be explained and evidence-check goes green', t => {
+  const { dir } = repo(t)
+  assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
+  const closed = script(dir, 'close-milestone', '--milestone', 'H1')
+  assert.equal(closed.status, 0, closed.stdout + closed.stderr)
+  assert.equal(script(dir, 'evidence-check').status, 0)
+  // Un rojo segundos después, sobre el código del cierre (en el mismo minuto que la línea).
+  const memory = path.join(dir, '.git/cuadrilla/runs.jsonl')
+  const evidenceFile = fs.readdirSync(path.join(dir, '.coordinacion/evidencias')).find(f => /^H1-[0-9a-f]{7}\.json$/.test(f))
+  const evidence = JSON.parse(fs.readFileSync(path.join(dir, '.coordinacion/evidencias', evidenceFile), 'utf8'))
+  const red = { v: 1, id: 'late-red', at: new Date().toISOString(), kind: 'check', command: 'true', sha: evidence.sha, code: evidence.code, branch: 'main', dirty: false, ok: false, flaky: false, exitCode: 1, seconds: 0, failures: ['node:t.test.mjs'], unidentified: [] }
+  fs.appendFileSync(memory, JSON.stringify(red) + '\n')
+  const immediate = script(dir, 'evidence-check')
+  assert.equal(immediate.status, 1, immediate.stdout + immediate.stderr)
+  assert.match(immediate.stderr, /late-red/)
+  assert.doesNotMatch(immediate.stderr, /no cuadra con la memoria/)
+  const explained = script(dir, 'runs', 'explain', '--run', 'late-red', '--reason', 'fallo del entorno, ya repetido')
+  assert.equal(explained.status, 0, explained.stdout + explained.stderr)
+  const green = script(dir, 'evidence-check')
+  assert.equal(green.status, 0, green.stdout + green.stderr)
 })

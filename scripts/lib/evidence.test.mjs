@@ -303,3 +303,57 @@ test('openMilestones lists the milestones whose last line opens them, in order o
   assert.deepEqual(openMilestones(statusEntries(lines, config.areas)), ['H2', 'H3'])
   assert.deepEqual(openMilestones([]), [])
 })
+
+test('checkEvidence applies the v2 rules only to v2 evidence', () => {
+  const cfg = { ...configured, baseBranch: 'main' }
+  const line = 'H2C CERRADO 2026-11-11 12:00 aaaaaaa'
+  const v1 = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0, seconds: 1 }, e2e: { exitCode: 0, seconds: 1 }, stress: { exitCode: 0, seconds: 1 } }
+  const v2 = { ...v1, v: 2, code: 'c', branch: 'main', runs: { green: 5, minGreen: 5, explained: [], repeats: [] } }
+  // v1 sin `runs` ni rama: las reglas de hoy.
+  assert.deepEqual(checkEvidence(line, v1, cfg), [])
+  assert.deepEqual(checkEvidence(line, v2, cfg), [])
+  // v2 con menos verdes que el mínimo.
+  const fewer = checkEvidence(line, { ...v2, runs: { ...v2.runs, green: 4 } }, cfg)
+  assert.equal(fewer.length, 1)
+  assert.match(fewer[0], /runs\.green \(4\).*runs\.minGreen \(5\)/)
+  // v2 con una repetición incompleta, o sin pasadas.
+  const repeat = { id: 'node:t.test.mjs', runId: 'r1', command: 'x', times: 3, passes: 3 }
+  assert.deepEqual(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [repeat] } }, cfg), [])
+  const partial = checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [{ ...repeat, passes: 2 }] } }, cfg)
+  assert.equal(partial.length, 1)
+  assert.match(partial[0], /node:t\.test\.mjs/)
+  assert.equal(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [{ ...repeat, times: 0, passes: 0 }] } }, cfg).length, 1)
+  // La rama del cierre la comprueba strictCloseProblems con el cuadrilla.json del commit del cierre, no checkEvidence con
+  // el de hoy: renombrar la rama base no deja los cierres antiguos en rojo.
+  assert.deepEqual(checkEvidence(line, v2, { ...cfg, baseBranch: 'trunk' }), [])
+  // v2 sin `runs` o con `runs` mal formado.
+  assert.equal(checkEvidence(line, { ...v2, runs: undefined }, cfg).length, 1)
+  assert.equal(checkEvidence(line, { ...v2, runs: { green: 'x', minGreen: 5, explained: [], repeats: [] } }, cfg).length, 1)
+  assert.equal(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: 'x' } }, cfg).length, 1)
+})
+
+test('checkEvidence does not ask a v2 close with stress pending for the minimum of green runs', () => {
+  const cfg = { ...config, baseBranch: 'main' }
+  const line = 'H2C CERRADO (pendiente de H0: e2e, stress) 2026-11-11 12:00 aaaaaaa'
+  const v2 = { v: 2, kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), code: 'c', branch: 'main', recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0, seconds: 1 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' }, runs: { green: 1, minGreen: 30, explained: [], repeats: [] } }
+  assert.deepEqual(checkEvidence(line, v2, cfg), [])
+  // Las repeticiones se comprueban también con el stress pendiente.
+  assert.equal(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [{ id: 'x', times: 3, passes: 1 }] } }, cfg).length, 1)
+})
+
+test('checkEvidence rejects an offset or a time that is not a valid instant, in every kind of line', () => {
+  const cfg = { ...configured, baseBranch: 'main' }
+  const task = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: false, e2e: null }
+  const taskLine = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const open = { kind: 'open', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100' }
+  const openLine = 'H2C ABIERTO 2026-11-11 12:00 aaaaaaa'
+  assert.deepEqual(checkEvidence(taskLine, task, cfg), [])
+  assert.deepEqual(checkEvidence(openLine, open, cfg), [])
+  for (const offset of ['zzzz', '0100', '+01:00', '', undefined, 100, '+9999x']) {
+    assert.match(checkEvidence(taskLine, { ...task, offset }, cfg).join('\n'), /offset/, String(offset))
+    assert.match(checkEvidence(openLine, { ...open, offset }, cfg).join('\n'), /offset/, String(offset))
+  }
+  // Un `recordedAt` que no es una fecha (con la línea de acuerdo, para que solo falle la fecha).
+  const bad = 'APP TASK B9 DONE 2026-13-45 99:99 aaaaaaa'
+  assert.equal(checkEvidence(bad, { ...task, recordedAt: '2026-13-45 99:99' }, cfg).length > 0, true)
+})

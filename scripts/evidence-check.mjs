@@ -15,6 +15,10 @@
 //     final de su tramo, y sin ejecuciones en rojo con pruebas identificadas sobre su código que nadie haya
 //     explicado. La memoria de ejecuciones está en `<git common dir>/cuadrilla/runs.jsonl`. La salida es
 //     `reopen-milestone.mjs` o `runs.mjs explain`.
+//   - Cada CERRADO estricto lo escribió close-milestone: evidencia v2, apertura previa del hito, `code` y rama correctos,
+//     mínimo de verdes del cuadrilla.json de su commit y, si la memoria tiene registros de antes del cierre, que las
+//     ejecuciones que cita existen y que lo que afirma (verdes, rojos sin explicar, pruebas sin repetir) cuadra con ella.
+//     Sin registros de antes del cierre solo imprime una nota en stdout.
 //
 // Uso: node .coordinacion/scripts/evidence-check.mjs
 // Salida: «evidencias: N líneas comprobadas» y código 0, o un error por línea y código 1 (también si falta o es
@@ -25,7 +29,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, validateConfig } from './lib/config.mjs'
 import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, milestoneState, parsePorcelain, statusEntries, statusLineRegex, touchesE2E } from './lib/evidence.mjs'
-import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems } from './lib/closes.mjs'
+import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
 import { changedPaths, lineCommit } from './lib/status-commit.mjs'
 
@@ -55,7 +59,8 @@ function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPa
   return problems
 }
 
-// Devuelve un error por cada línea que no cumple. Todo lo que lee de git y del disco entra por parámetro.
+// Devuelve un error por cada línea que no cumple (`validateWithNotes` devuelve además las notas informativas). Todo lo
+// que lee de git y del disco entra por parámetro.
 //   config            configuración validada (áreas y comandos).
 //   lineCommit(line)  commit que introdujo la línea, o null si aún no está commiteada.
 //   commitInfo(sha)   { subject, files, parents, time }
@@ -68,7 +73,12 @@ function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPa
 //   evidenceAt(c, f)  texto de la evidencia en el commit c, o null; estadoAt(c), el de estado.md.
 //   configAt(c)       cuadrilla.json de ese commit validado, o null (una línea antigua no deja el check en rojo para siempre).
 //   codeOf(sha)       `codeHash` del commit; records, la memoria de ejecuciones.
-export function validate({
+//   commitExists(sha) ¿sigue el commit en el repositorio? (por defecto sí; una rama podada deja una nota, no un error).
+export function validate(args) {
+  return validateWithNotes(args).errors
+}
+
+export function validateWithNotes({
   config,
   lines,
   allLines,
@@ -86,6 +96,7 @@ export function validate({
   estadoAt,
   codeOf,
   records,
+  commitExists,
 }) {
   const errors = []
   const commits = new Map()
@@ -169,7 +180,9 @@ export function validate({
   const codePathsBetween = (a, b) => changedPaths(a, b).filter(isCodePath)
   errors.push(...codeAfterCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, codePathsBetween }))
   errors.push(...redRunProblems({ entries, readEvidence: readEvidenceOf, codeOf, records }))
-  return errors
+  const strict = strictCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists })
+  errors.push(...strict.problems)
+  return { errors, notes: strict.notes }
 }
 
 // Líneas de estado.md de antes del marcador.
@@ -221,7 +234,7 @@ function main() {
   const markdown = fs.readFileSync(path.join(root, ESTADO), 'utf8')
   const lines = linesAfterMarker(markdown)
   const { records, invalid } = readRuns(runsFile())
-  const errors = validate({
+  const { errors, notes } = validateWithNotes({
     config,
     lines,
     allLines: markdown.split('\n'),
@@ -261,12 +274,21 @@ function main() {
     },
     codeOf: sha => codeHash(sha),
     records,
+    commitExists: sha => {
+      try {
+        git(['cat-file', '-e', `${sha}^{commit}`])
+        return true
+      } catch {
+        return false
+      }
+    },
   })
   if (invalid > 0) console.error(`aviso: ${invalid} línea${invalid === 1 ? '' : 's'} de runs.jsonl no se pudo leer y se ignora; mira node .coordinacion/scripts/runs.mjs status`)
   if (errors.length > 0) {
     console.error(errors.join('\n'))
     process.exit(1)
   }
+  for (const note of notes) console.log(note)
   console.log(`evidencias: ${lines.filter(l => isStatusCandidate(l, config.areas)).length} líneas comprobadas`)
 }
 

@@ -141,7 +141,9 @@ que se hizo distinto de su propuesta, al final.
     Make 3.81 las variables de la línea de órdenes de `make` llegan por esas variables y también como variables de
     entorno; la regla de presencia caza las segundas). El cierre escribe la evidencia v2 con la memoria, los
     valores de `closing.recordEnv`, los nombres (sin valores) de los ficheros de entorno y las versiones de
-    `closing.versions`.
+    `closing.versions`, y `closedAt`: el instante exacto (ISO, con milisegundos) en que releyó la memoria por última vez.
+    `recordedAt` de la línea va en minutos; sin `closedAt`, un registro escrito después del cierre pero en el mismo
+    minuto contaría como anterior y dejaría `evidence-check` en rojo sin salida (ni explicarlo ni reabrir lo arreglan).
 12. **Vuelta atrás.** Si cae un rojo con pruebas identificadas sobre el código de un `CERRADO` vigente y estricto,
     `evidence-check` (y con él el check del proyecto) falla hasta que se reabre el hito o se explica el rojo.
 13. **Evidencias.** Cada JSON de `.coordinacion/evidencias/` es la evidencia de una línea bien formada de
@@ -906,29 +908,32 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (es la guarda que firma el c
 - Produces:
   - `export function stressRunsNeeded({ greens, minGreenRuns, stressSuites }): number` →
     `Math.max(1, Math.ceil(Math.max(0, minGreenRuns - greens) / stressSuites))`
-  - Evidencia v2 de un `CERRADO`: `{ v: 2, kind: 'milestone', milestone, sha, code, branch, recordedAt, offset,
+  - Evidencia v2 de un `CERRADO`: `{ v: 2, kind: 'milestone', milestone, sha, code, branch, recordedAt, offset, closedAt,
     check: { exitCode, seconds, runId }, e2e: { exitCode, seconds, runId, …recuentos de Playwright } | { pending: 'H0' },
     stress: { exitCode: 0, seconds, runs, runIds } | { pending: 'H0' },
     runs: { green, minGreen, explained: [{ id, kind, at, reason }], repeats: [{ id, runId, command, times, passes }] },
     env: { <recordEnv>: valor }, envFileKeys: { <fichero>: [nombres] }, versions: { <nombre>: salida } }`
-  - `checkEvidence` (v2): si `evidence.v === 2` y el stress no está pendiente, `runs.green >= runs.minGreen`; cada
-    repetición con `passes === times` y `times >= 1`; `branch` es `config.baseBranch`. La evidencia sin `v` sigue con
-    las reglas de hoy.
-  - `lib/closes.mjs`: `export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor }): { problems: string[], notes: string[] }`
-    (el instante de cada cierre sale de su evidencia: `instant(recordedAt, offset)`; como `recordedAt` va en
-    minutos, «antes del cierre» es `at < instante + 60 s`)
+  - `checkEvidence`: en toda línea, `offset` cumple `/^[+-]\d{4}$/` (hora y minutos válidos) y `instant(recordedAt, offset)`
+    no es `NaN`. Si `evidence.v === 2` y el stress no está pendiente, `runs.green >= runs.minGreen`; cada repetición con
+    `passes === times` y `times >= 1`. La rama no se comprueba aquí (la de hoy no es la del cierre; lo hace
+    `strictCloseProblems` con la configuración del commit del cierre). La evidencia sin `v` sigue con las reglas de hoy.
+  - `lib/closes.mjs`: `export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists }): { problems: string[], notes: string[] }`
+    («antes del cierre» es `at <= evidence.closedAt`; `closedAt` ausente, no válido, a un minuto o más de `instante(recordedAt, offset)`
+    o anterior al instante de la apertura de ese hito es un problema, y una hora que no es un instante también: nunca «memoria sin registros»; `<=` porque el último registro
+    del propio cierre puede compartir el milisegundo)
     (decisión 13, para cada `CERRADO` estricto: `evidence.v === 2` (si no: `cierre posterior a la primera apertura
     sin evidencia v2 (¿escrito a mano?)`); una línea `ABIERTO` o `REABIERTO` del mismo hito entre su `CERRADO`
     anterior (o el principio) y esta (si no: `cierre sin apertura`); `evidence.code === codeOf(evidence.sha)`;
     `evidence.branch === cfg.baseBranch`; con stress, `runs.minGreen >= cfg.closing.minGreenRuns`, con
-    `cfg = configAt(lineCommit(línea)) ?? config`; y, si `records` tiene algún registro con `at` anterior al instante
-    del cierre, cada `runId` citado (`check.runId`, `e2e.runId`, `stress.runIds`, `runs.repeats[].runId`) existe con
-    su `kind`, `ok: true` y `code === evidence.code` (si no: `el cierre cita la ejecución <id>, que no está en la
+    `cfg = configAt(lineCommit(línea)) ?? config`; y, si `records` tiene algún registro con `at` anterior a `closedAt`, cada `runId` citado (`check.runId`, `e2e.runId`,
+    `stress.runIds`, `runs.repeats[].runId`) existe con su `kind`, `ok: true`, `dirty: false` y `code === evidence.code`, con
+    `command === cfg.commands[kind]` (y, en una repetición, `target`, `times`, `passes` y `command` iguales a los de la evidencia) (si no: `el cierre cita la ejecución <id>, que no está en la
     memoria así`). Con esa misma memoria recortada a lo anterior al cierre, se recalcula lo que el cierre afirmó:
     con stress, `greenCount(…, { code: evidence.code, stressSuites: cfg.closing.stressSuites, commands: cfg.commands }) >= runs.minGreen`;
     `unexplainedReds(…, evidence.code)` vacío (los explicados tienen su nota anterior al cierre); y `unresolvedReds(…, { code,
     since: <instante de la apertura de ese hito>, repeatTimes, maxRepeatIds, commands, isAncestor })` vacío (si no:
-    `lo que afirma la evidencia de <línea> no cuadra con la memoria: <qué>`). Si la memoria no tiene registros de
+    `lo que afirma la evidencia de <línea> no cuadra con la memoria: <qué>`; una rotura en bloque cuyo commit, o el de un
+    `check` que pudo saldarla, ya no existe según `commitExists` (rama borrada y podada) es una nota, no un problema). Si la memoria no tiene registros de
     antes del cierre, `notes` dice `` `memoria sin registros de antes de ${línea}: no se comprueban sus ejecuciones` ``.)
   - `evidence-check.mjs` añade `strictCloseProblems` a sus reglas e imprime las `notes` en stdout.
 
