@@ -107,6 +107,7 @@ function main(argv) {
   return gates.impeccable && gates.superpowers ? 0 : 1;
 }
 
-if (fileURLToPath(import.meta.url) === process.argv[1]) {
+// Se comparan rutas reales: lanzado a través de un enlace simbólico, argv[1] es el enlace y import.meta.url el destino.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   process.exit(main(process.argv.slice(2)));
 }

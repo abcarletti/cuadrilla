@@ -1,4 +1,9 @@
-// Tests de las puertas de plugins y de la detección de modo.
+// Tests de las puertas de plugins, de la detección de modo y del script ejecutado de verdad.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { detectMode, pluginInstalled, ancestorOrSame } from './preflight.mjs';
@@ -54,4 +59,39 @@ test('ancestorOrSame respeta segmentos', () => {
   assert.equal(ancestorOrSame('/a/b/', '/a/b/c'), true);
   assert.equal(ancestorOrSame('/a/b', '/a/bc'), false);
   assert.equal(ancestorOrSame('/', '/a'), true);
+});
+
+// Ejecución real del script: CLAUDE_CONFIG_DIR apunta a un directorio temporal vacío (ningún plugin instalado).
+
+const script = fileURLToPath(new URL('./preflight.mjs', import.meta.url));
+
+function emptyConfigDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-preflight-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const run = (file, args, configDir) =>
+  spawnSync(process.execPath, [file, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: configDir } });
+
+test('CLI: sin plugins instalados imprime el JSON con las puertas caídas y sale con 1', (t) => {
+  const r = run(script, [], emptyConfigDir(t));
+  assert.equal(r.status, 1, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.gates, { impeccable: false, superpowers: false });
+});
+
+test('CLI: lanzado a través de un enlace simbólico también se ejecuta', (t) => {
+  const dir = emptyConfigDir(t);
+  const link = path.join(dir, 'preflight-link.mjs');
+  fs.symlinkSync(script, link);
+  const r = run(link, [], dir);
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).gates, { impeccable: false, superpowers: false });
+});
+
+test('CLI: --cwd sin valor sale con 2', (t) => {
+  const r = run(script, ['--cwd'], emptyConfigDir(t));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /Uso: node preflight\.mjs/);
 });
