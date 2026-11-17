@@ -1,12 +1,15 @@
 // Guarda de pruebas saltadas y `.only`: escaneo estático de los ficheros de prueba del repositorio. No distingue
-// comentarios ni cadenas: un falso positivo se resuelve reescribiendo el texto.
+// comentarios ni cadenas, salvo al separar los argumentos de una llamada: un falso positivo se resuelve reescribiendo
+// el texto.
 //  - Cualquier `.only` falla, esté o no listado.
 //  - Los saltos por fichero se comparan con `tests.expectedSkips` de `.coordinacion/cuadrilla.json`.
 //  - Una configuración de Vitest o Playwright con reintentos activados falla: Vitest no imprime sus reintentos, así
 //    que un intermitente que pasa al segundo intento saldría idéntico a un verde. También fallan los reintentos por
 //    prueba o por `describe` en los ficheros de prueba JS/TS (`test.describe.configure({ retries: N })`,
 //    `test.info().retry`, `it('x', { retry: N }, f)`, `.retry(N)`). No ve la forma abreviada en la configuración
-//    (`const retries = 2; export default { retries }`) ni un runner o helper propio que reintente.
+//    (`const retries = 2; export default { retries }`), ni `{ retry: N }` tras una expresión regular con `//` o con
+//    `` ` `` dentro de la misma llamada (no entiende los literales de expresión regular), ni un runner o helper propio
+//    que reintente.
 //
 // Uso: node .coordinacion/scripts/skip-check.mjs [--print]
 // Sin `--print` compara con lo esperado; con `--print` imprime el mapa actual (ruta → saltos) como JSON, listo para
@@ -152,7 +155,9 @@ export function retryProblems(file, text) {
   if (RUNNER_CONFIG.test(path.basename(file))) {
     return RETRIES.test(text) ? [`${file}: reintentos activados: esconden intermitentes (pon 0)`] : []
   }
-  if (testKind(file) !== 'js') return []
+  // Los cinco patrones necesitan `retry` o `retries`: sin esa palabra no se escanea (el escáner es costoso con
+  // entradas feas).
+  if (testKind(file) !== 'js' || !/\bretr(?:y|ies)\b/.test(text)) return []
   const uses = count(text, [DESCRIBE_RETRIES, INFO_RETRY, CALL_RETRY]) + countRetryOptions(text)
   return uses > 0 ? [`${file}: reintentos por prueba o por describe: esconden intermitentes (quítalos)`] : []
 }

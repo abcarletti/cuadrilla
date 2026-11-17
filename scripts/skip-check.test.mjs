@@ -139,7 +139,23 @@ test('rejects a Vitest retry option as the second or third argument, with modifi
     "it.skipIf(isCI)('x', { retry: 2 }, () => {})",
     "it('x', { timeout: 1000, retry: process.env.CI ? 2 : 0 }, () => {})",
     "it('x', async () => {\n  await foo({ a: 1 }, 'b, c')\n}, {\n  retry: 2,\n})",
+    "it('x', () => { const s = `a ${f(')')} b` }, { retry: 2 })",
+    "it('x', () => { /* ) */ foo() // )\n}, { retry: 2 })",
+    "it.each`a|b\n${1}|${2}`('x', { retry: 2 }, () => {})",
   ]) assert.equal(perTest(code).length, 1, code)
+})
+
+test('terminates on unclosed input without throwing', () => {
+  assert.equal(perTest("it('x', f, { retry: 2 }").length, 1) // llamada sin cerrar
+  assert.deepEqual(perTest("it('x, { retry: 2 }, f)"), []) // cadena sin cerrar
+})
+
+test('a test file without the word retry is not scanned and returns []', () => {
+  assert.deepEqual(perTest("it('x', () => {})\ntest.describe.configure({ mode: 'serial' })"), [])
+  const nasty = '// it (\n'.repeat(20000) + "it('a test (x', () => {})\n".repeat(5000)
+  const start = Date.now()
+  assert.deepEqual(perTest(nasty), [])
+  assert.ok(Date.now() - start < 1000, 'no debe tardar')
 })
 
 test('rejects Vitest .retry(N)', () => {
