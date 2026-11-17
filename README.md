@@ -175,7 +175,7 @@ por defecto.
 | `open-milestone.mjs --milestone <H#>` | Jefe | Abre el hito (`ABIERTO`) antes de crear sus ramas; rechaza si un cierre tiene código posterior |
 | `close-milestone.mjs --milestone <H#>` | Jefe | Hito abierto, limpieza, `skip-check`, check, e2e y stress hasta el mínimo de verdes; si todo pasa, `CERRADO` |
 | `reopen-milestone.mjs --milestone <H#>` | Jefe | Reabre un hito cerrado (`REABIERTO`) si entró código después o cayó un rojo |
-| `run.mjs check\|e2e\|stress` | Todos | Ejecuta el comando configurado y lo registra en la memoria de ejecuciones; sale con 0 en verde, 1 en rojo (también intermitente; la salida cita el código real del comando) y 2 por uso, configuración o variables prohibidas |
+| `run.mjs check\|e2e\|stress` | Todos | Ejecuta el comando configurado y lo registra en la memoria de ejecuciones; sale con 0 en verde, 1 en rojo (también intermitente; la salida cita el código real del comando) y 2 por uso, configuración o variables prohibidas; una ejecución interrumpida o con un código de `closing.notRunExitCodes` no se registra y sale con ese código |
 | `runs.mjs status` / `explain --run <id> --reason "<motivo>"` | Todos | Verdes y rojos sin explicar del código actual; anota un rojo del entorno |
 | `repeat.mjs --id <id> [--command "<orden>"]` / `--pending --milestone <H#>` | Coordinador, jefe | Repite una prueba N veces, o las que un hito aún debe |
 | `skip-check.mjs [--print]` | El check | Rechaza `.only`, saltos no esperados y reintentos en la configuración del runner |

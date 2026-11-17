@@ -107,8 +107,9 @@ formada. La prosa con esas palabras va encima del marcador o en minúsculas.
    cerrar imprime los otros hitos que sigan abiertos: ciérralos o reábrelos si no deben estarlo (§2.7).
 4. **Comprobación propia del jefe** sobre el HEAD final, sin fiarse del DONE ni del CERRADO: repite el check, el e2e
    y el stress si están configurados con `node .coordinacion/scripts/run.mjs check|e2e|stress`. `run.mjs` sale
-   con 0 en verde y con 1 en rojo (también en un intermitente), nunca con el código del comando, para que un rojo de
-   `make` (2) no se confunda con un rechazo de uso (2): la salida dice qué código devolvió el comando.
+   con 0 en verde y con 1 en rojo (también en un intermitente), no con el código del comando (una ejecución no
+   registrada sale con el suyo, §8), para que un rojo de `make` (2) no se confunda con un rechazo de uso (2): la
+   salida dice qué código devolvió el comando.
    Si da rojo con pruebas identificadas sobre el código cerrado, `evidence-check` (y con él el check del proyecto)
    falla hasta reabrir el hito o explicar el rojo (§9). Además `git worktree list` sin sobrantes, ningún commit con
    atribución y procesos huérfanos de worktrees borrados. Pega hash, recuentos y hora de `date` en `estado.md`.

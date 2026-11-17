@@ -8,7 +8,7 @@
 // o SIGHUP, o que sale con un código de `closing.notRunExitCodes` (129, 130 y 143 por defecto), no se registra y sale
 // con ese código. Un runner que muere por otra señal (SIGSEGV, SIGKILL…) sí queda registrado en rojo con 128 + señal.
 // Un verde con prueba intermitente (Playwright `N flaky`) se registra en rojo.
-// Códigos de salida: 0 verde; 1 rojo (también intermitente: la salida dice el código real del comando); 2 uso,
+// Códigos de salida: 0 verde; 1 rojo (también intermitente; en un rojo la salida dice el código real del comando); 2 uso,
 // configuración o variables prohibidas; el código de la ejecución si se interrumpió o salió con uno de
 // `closing.notRunExitCodes`.
 import { execFileSync } from 'node:child_process'
