@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openingEntry, parseE2E, parsePorcelain, porcelainPaths, statusEntries, statusLineRegex, stamp } from './evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openingEntry, parseE2E, parsePorcelain, porcelainPaths, statusEntries, statusLineRegex, stamp } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -265,4 +265,27 @@ test('milestoneState and openingEntry follow the last line of the milestone', ()
   assert.equal(milestoneState(reopened, 'H1'), 'REABIERTO')
   assert.equal(openingEntry(reopened, 'H1').kind, 'REABIERTO')
   assert.equal(milestoneState(statusEntries([...lines, 'H1 REABIERTO 2026-11-17 10:04 ddddddd', 'H1 CERRADO 2026-11-17 10:05 eeeeeee'], config.areas), 'H1'), 'CERRADO')
+})
+
+test('statusEntries drops lines whose kind does not fit their label', () => {
+  const lines = [
+    'APP TASK B9 CERRADO 2026-11-17 10:00 aaaaaaa',
+    'APP TASK B9 ABIERTO 2026-11-17 10:00 aaaaaaa',
+    'APP TASK B9 REABIERTO 2026-11-17 10:00 aaaaaaa',
+    'H2 DONE 2026-11-17 10:00 aaaaaaa',
+    'H2 ABIERTO 2026-11-17 10:00 aaaaaaa',
+  ]
+  assert.deepEqual(statusEntries(lines, config.areas).map(e => e.line), [lines[4]])
+})
+
+test('checkEvidence says the kind of the evidence when only the kind is wrong', () => {
+  const open = { kind: 'milestone', milestone: 'H2', sha: 'a'.repeat(40), recordedAt: '2026-11-17 10:00', offset: '+0100' }
+  const [problem] = checkEvidence('H2 ABIERTO 2026-11-17 10:00 aaaaaaa', open, config)
+  assert.match(problem, /«milestone» de «H2»/)
+  assert.match(problem, /«open» de «H2»/)
+  assert.doesNotMatch(problem, /«H2», no de «H2»/)
+})
+
+test('ESTADO is the status file', () => {
+  assert.equal(ESTADO, '.coordinacion/estado.md')
 })

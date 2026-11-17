@@ -172,3 +172,38 @@ test('refuses with 1 when there is nothing to reopen', t => {
   assert.equal(explained.status, 1, explained.stdout + explained.stderr)
   assert.equal(git('rev-parse', 'HEAD'), head)
 })
+
+test('codePaths keeps the deleted side of a move out of the code tree and non-ASCII names unquoted', t => {
+  const { dir, git } = repo(t)
+  commitFile(dir, git, 'src/a.js', 'export const a = 1\n'.repeat(20), 'feat: code')
+  openAndClose(dir, git)
+  fs.mkdirSync(path.join(dir, 'docs'))
+  git('mv', 'src/a.js', 'docs/a.js')
+  fs.writeFileSync(path.join(dir, 'src/canción.ts'), 'x')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'refactor: move the code to docs')
+  const result = reopenIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
+  const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/H1-REABIERTO-${sha}.json`), 'utf8'))
+  assert.deepEqual([...evidence.codePaths].sort(), ['src/a.js', 'src/canción.ts'])
+})
+
+test('refuses with 2 when the evidence of the close has an invalid sha', t => {
+  const { dir, git } = repo(t)
+  const closeSha = openAndClose(dir, git)
+  const file = path.join(dir, `.coordinacion/evidencias/H1-${closeSha.slice(0, 7)}.json`)
+  const evidence = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const outside = path.join(os.tmpdir(), path.basename(dir) + '-outside.txt')
+  t.after(() => fs.rmSync(outside, { force: true }))
+  for (const sha of [`--output=${outside}`, 'zzz', 'a'.repeat(40)]) {
+    fs.writeFileSync(file, JSON.stringify({ ...evidence, sha }) + '\n')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'chore: tamper with the evidence')
+    const result = reopenIn(dir, '--milestone', 'H1')
+    assert.equal(result.status, 2, `${sha}: ${result.stdout}${result.stderr}`)
+    assert.match(result.stderr, /sha no es válido/)
+    assert.doesNotMatch(result.stderr, /at .*\.mjs/)
+    assert.equal(fs.existsSync(outside), false)
+  }
+})

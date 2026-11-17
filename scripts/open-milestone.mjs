@@ -10,8 +10,8 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { codeAfterCloseProblems } from './lib/closes.mjs'
-import { COMMIT_SUBJECT, evidencePath, isCodePath, milestoneState, stamp } from './lib/evidence.mjs'
-import { fail, git, lineCommit, mainTreeTop, readEntries, readEvidenceOf, requireBaseBranch, requireClean, writeStatusCommit } from './lib/status-commit.mjs'
+import { COMMIT_SUBJECT, evidencePath, milestoneState, stamp } from './lib/evidence.mjs'
+import { codePathsBetween, fail, git, lineCommit, mainTreeTop, readEntries, readEvidenceOf, requireBaseBranch, requireClean, writeStatusCommit } from './lib/status-commit.mjs'
 
 const NAME = 'open-milestone'
 const USAGE = `uso: ${NAME}.mjs --milestone <HITO>`
@@ -41,7 +41,7 @@ function main() {
     entries,
     readEvidence: entry => readEvidenceOf(top, entry),
     lineCommit,
-    codePathsBetween: (a, b) => git('diff', '--name-only', a, b).split('\n').filter(Boolean).filter(isCodePath),
+    codePathsBetween,
   })
   if (problems.length > 0) fail(1, `${NAME}: hay código posterior a un cierre; no se escribe nada:\n${problems.join('\n')}`)
 

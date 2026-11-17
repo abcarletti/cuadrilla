@@ -40,7 +40,7 @@ test('vigentCloses drops a close reopened later and marks strict only after the 
   assert.deepEqual(vigentCloses(statusEntries([`H0 CERRADO ${at} 0000000`], AREAS)).map(c => c.strict), [false])
 })
 
-test('codeAfterCloseProblems flags code up to HEAD or up to the next ABIERTO, and ignores .coordinacion and docs', () => {
+test('codeAfterCloseProblems flags code up to HEAD or up to the next ABIERTO', () => {
   const lines = [`H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`, `H2 ABIERTO ${at} 3333333`]
   const entries = statusEntries(lines, AREAS)
   const calls = []
@@ -74,7 +74,7 @@ test('codeAfterCloseProblems flags code up to HEAD or up to the next ABIERTO, an
 test('codeAfterCloseProblems lists up to 10 paths and counts the rest', () => {
   const entries = statusEntries([`H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`], AREAS)
   const paths = Array.from({ length: 13 }, (_, i) => `src/f${i}.js`)
-  const [problem] = codeAfterCloseProblems({ entries, readEvidence: () => ({ sha: 'a'.repeat(40) }), lineCommit: () => null, codePathsBetween: () => paths })
+  const [problem] = codeAfterCloseProblems({ entries, readEvidence: () => ({ sha: '2'.repeat(40) }), lineCommit: () => null, codePathsBetween: () => paths })
   assert.match(problem, /src\/f9\.js/)
   assert.doesNotMatch(problem, /src\/f10\.js/)
   assert.match(problem, /y 3 más/)
@@ -83,6 +83,68 @@ test('codeAfterCloseProblems lists up to 10 paths and counts the rest', () => {
 test('codeAfterCloseProblems falls back to HEAD when the next opening has no commit yet', () => {
   const entries = statusEntries([`H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`, `H2 ABIERTO ${at} 3333333`], AREAS)
   const seen = []
-  codeAfterCloseProblems({ entries, readEvidence: () => ({ sha: 'a'.repeat(40) }), lineCommit: () => null, codePathsBetween: (a, b) => (seen.push(b), []) })
+  codeAfterCloseProblems({ entries, readEvidence: () => ({ sha: '2'.repeat(40) }), lineCommit: () => null, codePathsBetween: (a, b) => (seen.push(b), []) })
   assert.deepEqual(seen, ['HEAD'])
+})
+
+test('codeAfterCloseProblems fails closed on missing evidence or a sha that is not valid, without calling git', () => {
+  const entries = statusEntries([`H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`], AREAS)
+  for (const evidence of [null, {}, { sha: 42 }, { sha: '--output=x' }, { sha: 'zzz' }, { sha: '2222222' }, { sha: 'a'.repeat(40) }, { sha: '2'.repeat(39) + 'G' }]) {
+    const calls = []
+    const problems = codeAfterCloseProblems({ entries, readEvidence: () => evidence, lineCommit: () => null, codePathsBetween: (a, b) => (calls.push([a, b]), []) })
+    assert.equal(problems.length, 1, JSON.stringify(evidence))
+    assert.match(problems[0], /H1 CERRADO/)
+    assert.match(problems[0], /no se puede comprobar el código posterior al cierre: falta su evidencia o su sha no es válido/)
+    assert.deepEqual(calls, [], JSON.stringify(evidence))
+  }
+  // Un cierre que no es estricto no necesita evidencia: no se vigila.
+  const old = statusEntries([`H0 CERRADO ${at} 0000000`, `H1 ABIERTO ${at} 1111111`], AREAS)
+  assert.deepEqual(codeAfterCloseProblems({ entries: old, readEvidence: () => null, lineCommit: () => null, codePathsBetween: () => ['x'] }), [])
+})
+
+test('vigentCloses ends the span at the next opening of ANOTHER milestone, REABIERTO included', () => {
+  const lines = [`H0 CERRADO ${at} 0000000`, `H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`, `H0 REABIERTO ${at} 3333333`, `H2 ABIERTO ${at} 4444444`]
+  const [h1] = vigentCloses(statusEntries(lines, AREAS))
+  assert.equal(h1.entry.label, 'H1')
+  assert.equal(h1.nextOpen.line, lines[3])
+  assert.equal(h1.overlapped, false)
+  // Una línea ABIERTO del propio hito (evidence-check la rechaza) no es la apertura de otro hito.
+  assert.equal(vigentCloses(statusEntries([`H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`, `H1 ABIERTO ${at} 3333333`], AREAS))[0].nextOpen, null)
+  const calls = []
+  const problems = codeAfterCloseProblems({
+    entries: statusEntries(lines, AREAS),
+    readEvidence: entry => ({ sha: entry.sha.repeat(6).slice(0, 40) }),
+    lineCommit: line => 'commit-of-' + line.slice(0, 2),
+    codePathsBetween: (a, b) => (calls.push(b), b === 'commit-of-H0' ? ['src/a.js'] : []),
+  })
+  assert.deepEqual(calls, ['commit-of-H0'])
+  assert.match(problems[0], /H1 CERRADO/)
+})
+
+test('a close written while another milestone is open watches only up to its own commit', () => {
+  const entriesOf = lines => statusEntries(lines, AREAS)
+  const overlapped = lines => vigentCloses(entriesOf(lines)).map(c => c.overlapped)
+  // H2 sigue abierto al cerrar H1 (ABIERTO o REABIERTO).
+  assert.deepEqual(overlapped([`H1 ABIERTO ${at} 1111111`, `H2 ABIERTO ${at} 2222222`, `H1 CERRADO ${at} 3333333`]), [true])
+  assert.deepEqual(overlapped([`H1 ABIERTO ${at} 1111111`, `H2 ABIERTO ${at} 2222222`, `H2 CERRADO ${at} 3333333`, `H2 REABIERTO ${at} 4444444`, `H1 CERRADO ${at} 5555555`]), [true])
+  // Reabrir un hito viejo con otro abierto y volver a cerrarlo.
+  assert.deepEqual(overlapped([`H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`, `H2 ABIERTO ${at} 3333333`, `H1 REABIERTO ${at} 4444444`, `H1 CERRADO ${at} 5555555`]), [true])
+  // Con el otro hito ya cerrado, o sin otro hito, no hay solape.
+  assert.deepEqual(overlapped([`H1 ABIERTO ${at} 1111111`, `H2 ABIERTO ${at} 2222222`, `H2 CERRADO ${at} 3333333`, `H1 CERRADO ${at} 4444444`]).slice(1), [false])
+  assert.deepEqual(overlapped([`H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`]), [false])
+
+  const lines = [`H1 ABIERTO ${at} 1111111`, `H2 ABIERTO ${at} 2222222`, `H1 CERRADO ${at} 3333333`]
+  const seen = []
+  const run = lineCommit =>
+    codeAfterCloseProblems({
+      entries: entriesOf(lines),
+      readEvidence: entry => ({ sha: entry.sha.repeat(6).slice(0, 40) }),
+      lineCommit,
+      codePathsBetween: (a, b) => (seen.push([a, b]), []),
+    })
+  run(line => (line.startsWith('H1 CERRADO') ? 'close-commit' : 'other'))
+  assert.deepEqual(seen, [['3'.repeat(40), 'close-commit']])
+  seen.length = 0
+  run(() => null)
+  assert.deepEqual(seen, [['3'.repeat(40), 'HEAD']])
 })

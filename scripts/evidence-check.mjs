@@ -1,5 +1,5 @@
-// Rechaza un DONE o un CERRADO de estado.md que no venga con evidencia versionada y con el commit del script
-// (task-done o close-milestone), según `.coordinacion/cuadrilla.json`. Solo mira las líneas de debajo del marcador de estado.md; lo escrito antes
+// Rechaza un DONE, CERRADO, ABIERTO o REABIERTO de estado.md que no venga con evidencia versionada y con el commit del
+// script (task-done, close-milestone, open-milestone o reopen-milestone), según `.coordinacion/cuadrilla.json`. Solo mira las líneas de debajo del marcador de estado.md; lo escrito antes
 // queda como histórico.
 //
 // Uso: node .coordinacion/scripts/evidence-check.mjs
@@ -10,10 +10,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, parsePorcelain, statusEntries, statusLineRegex } from './lib/evidence.mjs'
-import { lineCommit } from './lib/status-commit.mjs'
-
-const ESTADO = '.coordinacion/estado.md'
+import { ESTADO, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, milestoneState, parsePorcelain, statusEntries, statusLineRegex } from './lib/evidence.mjs'
+import { changedPaths, lineCommit } from './lib/status-commit.mjs'
 
 export { linesAfterMarker } from './lib/evidence.mjs'
 
@@ -64,6 +62,11 @@ export function validate({ config, lines, readEvidence, lineCommit, commitInfo, 
       continue
     }
     let problems = checkEvidence(line, evidence, config)
+    if (kind === 'ABIERTO' || kind === 'REABIERTO') {
+      // ABIERTO solo abre un hito sin líneas anteriores; REABIERTO solo reabre un CERRADO.
+      const before = milestoneState(entries.filter(e => e.index < position), label)
+      if (before !== (kind === 'ABIERTO' ? null : 'CERRADO')) problems.push(`transición no válida: ${label} ${kind} después de ${before ?? 'ninguna línea'}`)
+    }
     if (kind === 'REABIERTO') {
       // Debe reabrir el último cierre de su hito anterior a la línea.
       const closed = entries.findLast(e => e.kind === 'CERRADO' && e.label === label && e.index < position)
@@ -105,7 +108,7 @@ function main() {
       const files = git(['show', '--name-only', '--format=', sha]).split('\n').filter(Boolean)
       return { subject, files, parents: parents.split(' ').filter(Boolean), time }
     },
-    changedPaths: (from, to) => git(['diff', '--name-only', from, to]).split('\n').filter(Boolean),
+    changedPaths,
     dirtyPaths: parsePorcelain(git(['status', '--porcelain', '-z', '--untracked-files=all'])),
   })
   if (errors.length > 0) {

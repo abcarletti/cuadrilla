@@ -3,9 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { checkEvidence, evidencePath, insertStatusLine, linesAfterMarker, statusEntries } from './evidence.mjs'
-
-const ESTADO = '.coordinacion/estado.md'
+import { ESTADO, checkEvidence, evidencePath, insertStatusLine, isCodePath, linesAfterMarker, statusEntries } from './evidence.mjs'
 
 export function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8' }).trim()
@@ -14,6 +12,17 @@ export function git(...args) {
 export function fail(code, message) {
   console.error(message)
   process.exit(code)
+}
+
+// Rutas que cambian entre dos commits. `-z` evita que git entrecomille los nombres con tildes y `--no-renames` lista las
+// dos rutas de un movimiento: mover código a `docs/` también es cambiar código.
+export function changedPaths(from, to) {
+  return git('diff', '--name-only', '-z', '--no-renames', from, to).split('\0').filter(Boolean)
+}
+
+// Las rutas de código que cambian entre dos commits (todo lo que no cuelga de `.coordinacion/` ni `docs/`).
+export function codePathsBetween(from, to) {
+  return changedPaths(from, to).filter(isCodePath)
 }
 
 // Raíz del árbol de trabajo actual; sale con 2 si no es el árbol principal.
@@ -62,15 +71,34 @@ export function readEvidenceOf(top, entry) {
 }
 
 // Escribe la línea en estado.md y su evidencia, y las commitea solas. Antes aplica las reglas de `checkEvidence`:
-// si fallan sale con 1 sin escribir nada.
+// si fallan sale con 1 sin escribir nada. Si falla el commit (un hook, por ejemplo) deshace lo escrito y sale con 1.
 export function writeStatusCommit({ top, config, line, evidenceFile, evidence, subject }) {
   const problems = checkEvidence(line, evidence, config)
   if (problems.length > 0) fail(1, `la evidencia no cumple las reglas; no se escribe nada:\n  ${problems.join('\n  ')}`)
   process.chdir(top)
   const updated = insertStatusLine(fs.readFileSync(ESTADO, 'utf8'), line)
-  fs.mkdirSync(path.dirname(evidenceFile), { recursive: true })
-  fs.writeFileSync(evidenceFile, JSON.stringify(evidence) + '\n')
-  fs.writeFileSync(ESTADO, updated)
-  git('add', evidenceFile, ESTADO)
-  git('commit', '-m', subject, '--', ESTADO, evidenceFile)
+  const evidenceExisted = fs.existsSync(evidenceFile)
+  try {
+    fs.mkdirSync(path.dirname(evidenceFile), { recursive: true })
+    fs.writeFileSync(evidenceFile, JSON.stringify(evidence) + '\n')
+    fs.writeFileSync(ESTADO, updated)
+    git('add', evidenceFile, ESTADO)
+    git('commit', '-m', subject, '--', ESTADO, evidenceFile)
+  } catch (error) {
+    // Deshacer solo lo que escribió el script: estado.md vuelve a HEAD y la evidencia, nueva, se borra.
+    for (const args of [
+      ['restore', '--staged', '--worktree', '--', ESTADO],
+      ...(evidenceExisted ? [['restore', '--staged', '--worktree', '--', evidenceFile]] : [['rm', '-q', '--cached', '--ignore-unmatch', '--', evidenceFile]]),
+    ]) {
+      try {
+        git(...args)
+      } catch {}
+    }
+    if (!evidenceExisted) fs.rmSync(evidenceFile, { force: true })
+    const evidenceDir = path.dirname(evidenceFile)
+    try {
+      fs.rmdirSync(evidenceDir)
+    } catch {}
+    fail(1, `no se pudo crear el commit «${subject}»; se deshacen estado.md y la evidencia: ${String(error.message).split('\n')[0]}`)
+  }
 }

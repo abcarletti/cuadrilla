@@ -1,4 +1,4 @@
-// Utilidades compartidas por close-milestone, task-done y evidence-check: análisis de la salida de Playwright, hora real de la máquina, formato de las líneas de estado.md y asunto de los commits del script.
+// Utilidades compartidas por close-milestone, task-done, open-milestone, reopen-milestone y evidence-check: análisis de la salida de Playwright, hora real de la máquina, formato de las líneas de estado.md (DONE, CERRADO, ABIERTO y REABIERTO) y asunto de los commits del script.
 import { execFileSync } from 'node:child_process'
 
 // Rutas de primer nivel que no son código: la frontera que comparten evidence-check y la memoria de ejecuciones.
@@ -28,6 +28,8 @@ export function porcelainPaths(output, { old = true } = {}) {
 // Como porcelainPaths, pero sin la ruta antigua de renombrados y copias.
 export const parsePorcelain = output => porcelainPaths(output, { old: false })
 
+export const ESTADO = '.coordinacion/estado.md'
+
 // Marcador de estado.md: las líneas DONE/CERRADO/ABIERTO/REABIERTO de debajo exigen evidencia versionada.
 export const MARKER = '<!-- evidencia obligatoria desde aquí -->'
 
@@ -35,7 +37,7 @@ export const MARKER = '<!-- evidencia obligatoria desde aquí -->'
 export function linesAfterMarker(markdown) {
   const lines = markdown.split('\n')
   const marker = lines.findIndex(l => l.trim() === MARKER)
-  if (marker === -1) throw new Error(`.coordinacion/estado.md no contiene el marcador ${MARKER}`)
+  if (marker === -1) throw new Error(`${ESTADO} no contiene el marcador ${MARKER}`)
   return lines.slice(marker + 1)
 }
 
@@ -44,7 +46,8 @@ const areaPattern = areas => areas.map(escapeRegex).join('|')
 
 // Expresión estricta de una línea de estado para las áreas de la configuración. Solo se analizan las líneas
 // que EMPIEZAN así; la prosa que menciona DONE o CERRADO no cuenta, y un área que no está en `areas` no vale.
-// Los hitos también llevan ABIERTO y REABIERTO (sin anotación). Un CERRADO puede llevar la anotación ` (pendiente de H0: e2e, stress)` (solo lo pendiente, en ese orden):
+// ABIERTO y REABIERTO (sin anotación) y CERRADO solo valen con etiqueta de hito (lo comprueba checkEvidence y filtra
+// statusEntries), y DONE solo con etiqueta de tarea. Un CERRADO puede llevar la anotación ` (pendiente de H0: e2e, stress)` (solo lo pendiente, en ese orden):
 // close-milestone la escribe cuando un comando está a null en la configuración. Un DONE no la admite.
 export function statusLineRegex(areas) {
   return new RegExp(
@@ -83,6 +86,8 @@ function runOrPending(result, config, key) {
 }
 
 const MILESTONE_LABEL = /^H\d+[A-Z]?$/
+// DONE solo con etiqueta de tarea; CERRADO, ABIERTO y REABIERTO solo con etiqueta de hito.
+const kindFitsLabel = (kind, label) => (kind === 'DONE') !== MILESTONE_LABEL.test(label)
 // Tipo de evidencia de cada tipo de línea y el campo que lleva la etiqueta.
 const EVIDENCE_OF = { DONE: ['task', 'task'], CERRADO: ['milestone', 'milestone'], ABIERTO: ['open', 'milestone'], REABIERTO: ['reopen', 'milestone'] }
 
@@ -92,11 +97,10 @@ export function checkEvidence(line, evidence, config) {
   const m = statusLineRegex(config.areas).exec(line)
   if (!m) return [`línea de estado mal formada: ${line}`]
   const { label, kind, at, sha, pending } = m.groups
-  // DONE solo con etiqueta de tarea; CERRADO, ABIERTO y REABIERTO solo con etiqueta de hito.
-  if ((kind === 'DONE') === MILESTONE_LABEL.test(label)) return [`tipo de línea incompatible con la etiqueta: ${line}`]
+  if (!kindFitsLabel(kind, label)) return [`tipo de línea incompatible con la etiqueta: ${line}`]
   const problems = []
   const [evidenceKind, field] = EVIDENCE_OF[kind]
-  if (evidence.kind !== evidenceKind || evidence[field] !== label) problems.push(`la evidencia es de «${evidence.task ?? evidence.milestone}», no de «${label}»`)
+  if (evidence.kind !== evidenceKind || evidence[field] !== label) problems.push(`la evidencia es «${evidence.kind}» de «${evidence.task ?? evidence.milestone}», no «${evidenceKind}» de «${label}»`)
   if (typeof evidence.sha !== 'string' || !evidence.sha.startsWith(sha)) problems.push(`el sha de la evidencia (${evidence.sha}) no empieza por ${sha}`)
   if (evidence.recordedAt !== at) problems.push(`recordedAt de la evidencia (${evidence.recordedAt}) difiere de la línea (${at})`)
   if (kind === 'DONE' && evidence.screens === true && !runOrPending(evidence.e2e, config, 'e2e')) {
@@ -176,13 +180,13 @@ export function insertStatusLine(markdown, line) {
   return lines.join('\n')
 }
 
-// Las líneas de estado bien formadas, en orden: `index` es la posición en `lines`.
+// Las líneas de estado bien formadas, en orden (también con el tipo acorde a la etiqueta): `index` es la posición en `lines`.
 export function statusEntries(lines, areas) {
   const re = statusLineRegex(areas)
   const entries = []
   lines.forEach((line, index) => {
     const m = re.exec(line)
-    if (m) entries.push({ index, line, label: m.groups.label, kind: m.groups.kind, at: m.groups.at, sha: m.groups.sha })
+    if (m && kindFitsLabel(m.groups.kind, m.groups.label)) entries.push({ index, line, label: m.groups.label, kind: m.groups.kind, at: m.groups.at, sha: m.groups.sha })
   })
   return entries
 }

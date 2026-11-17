@@ -10,9 +10,10 @@
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { COMMIT_SUBJECT, evidencePath, isCodePath, milestoneState, stamp } from './lib/evidence.mjs'
+import { closeShaOk } from './lib/closes.mjs'
+import { COMMIT_SUBJECT, evidencePath, milestoneState, stamp } from './lib/evidence.mjs'
 import { codeHash, readRuns, runsFile, unexplainedReds } from './lib/runs.mjs'
-import { fail, git, mainTreeTop, readEntries, readEvidenceOf, requireBaseBranch, requireClean, writeStatusCommit } from './lib/status-commit.mjs'
+import { codePathsBetween, fail, git, mainTreeTop, readEntries, readEvidenceOf, requireBaseBranch, requireClean, writeStatusCommit } from './lib/status-commit.mjs'
 
 const NAME = 'reopen-milestone'
 const USAGE = `uso: ${NAME}.mjs --milestone <HITO>`
@@ -38,9 +39,9 @@ function main() {
 
   const closeEntry = entries.findLast(e => e.label === milestone && e.kind === 'CERRADO')
   const closeEvidence = readEvidenceOf(top, closeEntry)
-  if (!closeEvidence) fail(2, `${NAME}: falta la evidencia del cierre de ${milestone}`)
+  if (!closeShaOk(closeEvidence, closeEntry)) fail(2, `${NAME}: la evidencia del cierre de ${milestone} falta o su sha no es válido`)
   const closedSha = closeEvidence.sha
-  const codePaths = git('diff', '--name-only', closedSha, 'HEAD').split('\n').filter(Boolean).filter(isCodePath)
+  const codePaths = codePathsBetween(closedSha, 'HEAD')
   const redRuns = unexplainedReds(readRuns(runsFile()).records, codeHash(closedSha)).map(({ id, kind, at, failures, unidentified }) => ({ id, kind, at, failures, unidentified }))
   if (codePaths.length === 0 && redRuns.length === 0) fail(1, `${NAME}: nada que reabrir: ni hay código posterior al cierre de ${milestone} ni rojos sin explicar sobre su código`)
 

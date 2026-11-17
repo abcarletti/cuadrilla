@@ -259,3 +259,26 @@ test('rejects a REABIERTO whose closedSha is not the last close of its milestone
   const later = runOpen({ lines: [reopenLine, milestoneLine], commits, infos })
   assert.match(later[0], /closedSha no es el del último cierre de H2C/)
 })
+
+test('rejects a state transition that skips a step of the milestone', () => {
+  const closeInfo = { subject: COMMIT_SUBJECT.milestone('H2C'), files: [ESTADO, MILESTONE_JSON], parents: ['c'.repeat(40)] }
+  const openInfo = { subject: 'docs: record h2c open', files: [ESTADO, OPEN_JSON], parents: [SHA] }
+  const reopenInfo = { subject: 'docs: record h2c reopen', files: [ESTADO, REOPEN_JSON], parents: [REOPEN_SHA] }
+  const commits = { [openLine]: 'o1', [milestoneLine]: 'o2', [reopenLine]: 'o3' }
+  const infos = { o1: openInfo, o2: closeInfo, o3: reopenInfo }
+  const valid = [[openLine, milestoneLine, reopenLine], [milestoneLine, reopenLine], [openLine], [openLine, milestoneLine]]
+  for (const lines of valid) assert.deepEqual(runOpen({ lines, commits, infos }), [], JSON.stringify(lines))
+  // Un ABIERTO a mano detrás de un CERRADO, o dos ABIERTO seguidos.
+  for (const lines of [[openLine, milestoneLine, openLine], [openLine, openLine]]) {
+    const errors = runOpen({ lines, commits, infos })
+    assert.equal(errors.length, 1, JSON.stringify(lines))
+    assert.match(errors[0], /transición no válida: H2C ABIERTO después de /)
+  }
+  // Un REABIERTO que no sigue a un CERRADO: detrás de otro REABIERTO, de un ABIERTO o sin nada.
+  for (const lines of [[milestoneLine, reopenLine, reopenLine], [openLine, reopenLine]]) {
+    const errors = runOpen({ lines, commits, infos })
+    assert.equal(errors.length, 1, JSON.stringify(lines))
+    assert.match(errors[0], /transición no válida: H2C REABIERTO después de /)
+  }
+  assert.match(runOpen({ lines: [reopenLine], commits, infos })[0], /transición no válida: H2C REABIERTO después de ninguna línea/)
+})
