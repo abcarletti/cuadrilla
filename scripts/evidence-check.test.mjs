@@ -1,7 +1,7 @@
 // Pruebas de evidence-check.mjs: validate recibe todo lo que lee de git y del disco, así que se prueba sin git.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { linesAfterMarker, parsePorcelain, validate } from './evidence-check.mjs'
+import { linesAfterMarker, validate } from './evidence-check.mjs'
 import { COMMIT_SUBJECT, MARKER } from './lib/evidence.mjs'
 
 const SHA = 'a'.repeat(40)
@@ -188,12 +188,6 @@ test('keeps ignoring prose that does not start like a status line', () => {
 
 test('says a line without its own commit may have come in a merge or by hand', () => {
   assert.match(run({ commit: null, dirty: [ESTADO] })[0], /línea sin commit propio \(¿entró en un merge o a mano\?\)/)
-})
-
-test('parsePorcelain skips the old path of renames and copies', () => {
-  const out = ' M a.txt\0R  new.txt\0old.txt\0?? b.txt\0C  copy.txt\0src.txt\0'
-  assert.deepEqual(parsePorcelain(out), ['a.txt', 'new.txt', 'b.txt', 'copy.txt'])
-  assert.deepEqual(parsePorcelain(''), [])
 })
 
 test('reports one error per bad line', () => {

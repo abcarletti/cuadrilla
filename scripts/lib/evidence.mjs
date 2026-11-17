@@ -9,21 +9,9 @@ export function isCodePath(p) {
   return !CODE_EXEMPT.some(prefix => p.startsWith(prefix))
 }
 
-// Rutas de `git status --porcelain -z`: «XY ruta\0»; en renombrados y copias sigue un campo aparte con la ruta antigua,
-// que aquí se salta.
-export function parsePorcelain(output) {
-  const fields = output.split('\0')
-  const paths = []
-  for (let i = 0; i < fields.length; i++) {
-    if (fields[i] === '') continue
-    paths.push(fields[i].slice(3))
-    if (/[RC]/.test(fields[i].slice(0, 2))) i++
-  }
-  return paths
-}
-
-// Como parsePorcelain, pero en renombrados y copias devuelve también la ruta antigua.
-export function porcelainPaths(output) {
+// Rutas de `git status --porcelain -z`: «XY ruta\0»; en renombrados y copias sigue un campo aparte con la ruta antigua.
+// Con `{ old: true }` esa ruta antigua también se devuelve; por defecto se salta.
+export function porcelainPaths(output, { old = true } = {}) {
   const fields = output.split('\0')
   const paths = []
   for (let i = 0; i < fields.length; i++) {
@@ -31,11 +19,14 @@ export function porcelainPaths(output) {
     paths.push(fields[i].slice(3))
     if (/[RC]/.test(fields[i].slice(0, 2))) {
       i++
-      if (fields[i]) paths.push(fields[i])
+      if (old && fields[i]) paths.push(fields[i])
     }
   }
   return paths
 }
+
+// Como porcelainPaths, pero sin la ruta antigua de renombrados y copias.
+export const parsePorcelain = output => porcelainPaths(output, { old: false })
 
 // Marcador de estado.md: las líneas DONE/CERRADO de debajo exigen evidencia versionada.
 export const MARKER = '<!-- evidencia obligatoria desde aquí -->'
