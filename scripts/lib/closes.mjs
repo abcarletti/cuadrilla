@@ -1,4 +1,4 @@
-// Cierres vigentes de los hitos y código que entra después de un cierre (decisiones 8, 9 y 10 del plan de guardas).
+// Cierres vigentes de los hitos y código que entra después de un cierre (decisiones 8, 9, 10 y 12 del plan de guardas).
 // Todo lo que lee de git y del disco entra por parámetro, para probarlo sin repositorio.
 
 import { unexplainedReds } from './runs.mjs'

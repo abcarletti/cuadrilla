@@ -1,10 +1,23 @@
 // Rechaza un DONE, CERRADO, ABIERTO o REABIERTO de estado.md que no venga con evidencia versionada y con el commit del
-// script (task-done, close-milestone, open-milestone o reopen-milestone), según `.coordinacion/cuadrilla.json`. Solo mira las líneas de debajo del marcador de estado.md; lo escrito antes
-// queda como histórico.
+// script (task-done, close-milestone, open-milestone o reopen-milestone), según `.coordinacion/cuadrilla.json`, y vigila
+// que el código y las ejecuciones en rojo no contradigan un cierre.
+//
+// Qué comprueba:
+//   - Cada línea de debajo del marcador de estado.md: evidencia, commit propio del script, transiciones y orden de los
+//     hitos. Las líneas de encima del marcador son histórico (proyecto adoptado), con dos límites: ninguna línea
+//     ABIERTO o REABIERTO puede estar encima (solo las escriben los scripts, debajo), y desde la primera apertura no
+//     entran líneas de estado nuevas encima.
+//   - Todas las evidencias de `.coordinacion/evidencias/`, también las de líneas de encima del marcador: cada una es la
+//     de una línea de estado.md, ninguna se borra y cada una es idéntica a la que escribió el commit de su línea.
+//   - `screens` de cada DONE posterior a la primera apertura se recalcula con el cuadrilla.json de su commit.
+//   - Para cada CERRADO vigente y estricto (posterior a la primera apertura): sin código nuevo entre su commit y el
+//     final de su tramo, y sin ejecuciones en rojo con pruebas identificadas sobre su código que nadie haya
+//     explicado. La memoria de ejecuciones está en `<git common dir>/cuadrilla/runs.jsonl`. La salida es
+//     `reopen-milestone.mjs` o `runs.mjs explain`.
 //
 // Uso: node .coordinacion/scripts/evidence-check.mjs
 // Salida: «evidencias: N líneas comprobadas» y código 0, o un error por línea y código 1 (también si falta o es
-// inválida la configuración: la guarda no puede quedar apagada).
+// inválida la configuración, o si el marcador falta o aparece más de una vez: la guarda no puede quedar apagada).
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,6 +27,8 @@ import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, is
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
 import { changedPaths, lineCommit } from './lib/status-commit.mjs'
+
+const OPENING = ['ABIERTO', 'REABIERTO']
 
 export { linesAfterMarker } from './lib/evidence.mjs'
 
@@ -83,19 +98,31 @@ export function validate({
   // Cada evidencia de disco es la de una línea bien formada de estado.md (también de las de encima del marcador), y
   // ninguna que alguna vez se añadió ha desaparecido.
   const evidenceOfLines = new Set(statusEntries(allLines, config.areas).map(e => evidencePath(e.label, e.kind, e.sha.slice(0, 7))))
-  for (const f of evidenceFiles) if (!evidenceOfLines.has(f)) errors.push(`evidencia sin línea: ${f}`)
+  for (const f of evidenceFiles) if (!evidenceOfLines.has(f)) errors.push(`evidencia sin línea: ${f} (¿es de una línea de un área que ya no está en config.areas, o con otro formato?)`)
   for (const f of addedEvidenceFiles) if (!evidenceFiles.includes(f)) errors.push(`evidencia borrada: ${f}`)
-  // Tras la primera apertura no entran líneas de estado nuevas encima del marcador (aflorarían cierres sin evidencia).
-  const firstOpening = entries.find(e => e.kind === 'ABIERTO' || e.kind === 'REABIERTO')
-  const openingCommit = firstOpening ? lineCommit(firstOpening.line) : null
-  const estadoThen = openingCommit === null ? null : estadoAt(openingCommit)
-  if (estadoThen !== null) {
-    const aboveNow = allLines.slice(0, Math.max(allLines.findIndex(l => l.trim() === MARKER), 0))
-    const aboveThen = new Set(aboveLines(estadoThen))
-    for (const e of statusEntries(aboveNow, config.areas)) {
-      if (!aboveThen.has(e.line)) errors.push(`línea de estado añadida encima del marcador después de la primera apertura: ${e.line}`)
+  // Las líneas ABIERTO y REABIERTO solo las escriben los scripts y siempre debajo del marcador: encima solo pueden estar
+  // si alguien movió el marcador o la línea, y entonces las reglas estrictas se apagarían.
+  const markerAt = Math.max(allLines.findIndex(l => l.trim() === MARKER), 0)
+  const aboveNow = statusEntries(allLines.slice(0, markerAt), config.areas)
+  for (const e of aboveNow) {
+    if (OPENING.includes(e.kind)) errors.push(`línea ${e.kind} encima del marcador (solo la escriben los scripts, debajo de él): ${e.line}`)
+  }
+  // Tras la primera apertura (con commit) no entran líneas de estado nuevas encima del marcador (aflorarían cierres sin evidencia).
+  const firstOpening = entries.find(e => OPENING.includes(e.kind) && lineCommit(e.line) !== null)
+  if (firstOpening) {
+    const estadoThen = estadoAt(lineCommit(firstOpening.line))
+    if (estadoThen === null) {
+      errors.push(`no se puede leer ${ESTADO} en el commit de la primera apertura (${firstOpening.line})`)
+    } else {
+      const aboveThen = new Set(aboveLines(estadoThen))
+      for (const e of aboveNow) {
+        if (!aboveThen.has(e.line)) errors.push(`línea de estado añadida encima del marcador después de la primera apertura: ${e.line}`)
+      }
     }
   }
+  // `screens` solo se recalcula en los DONE posteriores a la primera apertura del fichero: los anteriores los escribió
+  // un task-done con otra forma de listar las rutas (decisión 9). Una apertura encima del marcador ya es un error.
+  const screensFrom = aboveNow.some(e => OPENING.includes(e.kind)) ? -1 : (entries.find(e => OPENING.includes(e.kind))?.index ?? Infinity)
   for (const [position, line] of lines.entries()) {
     if (!isStatusCandidate(line, config.areas)) continue
     const m = statusLine.exec(line)
@@ -126,10 +153,14 @@ export function validate({
       // El estado del script justo antes de commitear: exactamente la línea y la evidencia sin commitear.
       if (!sameSet(dirtyPaths, [ESTADO, file])) problems.push(`línea sin commit propio (¿entró en un merge o a mano?): el árbol tampoco tiene exactamente ${ESTADO} y ${file} modificados`)
     } else {
-      if (problems.length === 0) problems = commitProblems(m.groups, evidence, file, { ...commitInfo(commit), commit }, changedPaths)
+      const info = { ...commitInfo(commit), commit }
+      if (problems.length === 0) problems = commitProblems(m.groups, evidence, file, info, changedPaths)
       // La evidencia es la que escribió el commit de su línea, no otra editada después.
       if (readRaw(file) !== evidenceAt(commit, file)) problems.push(`evidencia modificada después del commit de su línea: ${file}`)
-      if (kind === 'DONE') problems.push(...screensProblems(evidence, configAt(commit), commitInfo, changedPaths))
+      // Solo si el commit de la línea cuelga del merge de la evidencia: así `evidence.sha` es un commit real.
+      if (kind === 'DONE' && position > screensFrom && info.parents.length === 1 && info.parents[0] === evidence.sha) {
+        problems.push(...screensProblems(evidence, configAt(commit), commitInfo, changedPaths))
+      }
     }
     if (problems.length > 0) errors.push(`${line}\n  ${problems.join('\n  ')}`)
   }
@@ -151,15 +182,15 @@ function aboveLines(markdown) {
 // Sin cuadrilla.json válido en ese commit (línea anterior a cuadrilla) no se recalcula.
 function screensProblems(evidence, cfg, commitInfo, changedPaths) {
   if (cfg === null) return []
-  if (typeof evidence.sha !== 'string' || !/^[0-9a-f]{40}$/.test(evidence.sha)) return ['la evidencia no lleva el sha completo del merge; no se puede recalcular screens']
   const parent = commitInfo(evidence.sha).parents[0]
   if (parent === undefined) return []
   const recomputed = touchesE2E(changedPaths(parent, evidence.sha), cfg.e2eTriggers)
   return recomputed === evidence.screens ? [] : [`screens de la evidencia (${evidence.screens}) no coincide con el merge (${recomputed})`]
 }
 
+// Sin `stdio` por defecto, git escribiría sus `fatal:` en la terminal incluso cuando el fallo es esperado.
 function git(args) {
-  return execFileSync('git', args, { encoding: 'utf8' })
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
 // Texto de `git show <commit>:<ruta>` sin tocar, o null si no existe en ese commit.
@@ -188,6 +219,7 @@ function main() {
   const config = loadConfig(root)
   const markdown = fs.readFileSync(path.join(root, ESTADO), 'utf8')
   const lines = linesAfterMarker(markdown)
+  const { records, invalid } = readRuns(runsFile())
   const errors = validate({
     config,
     lines,
@@ -227,8 +259,9 @@ function main() {
       }
     },
     codeOf: sha => codeHash(sha),
-    records: readRuns(runsFile()).records,
+    records,
   })
+  if (invalid > 0) console.error(`aviso: ${invalid} línea${invalid === 1 ? '' : 's'} de runs.jsonl no se pudo leer y se ignora; mira node .coordinacion/scripts/runs.mjs status`)
   if (errors.length > 0) {
     console.error(errors.join('\n'))
     process.exit(1)
