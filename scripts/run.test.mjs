@@ -188,14 +188,31 @@ test('records a runner that crashes with a signal as a red run', t => {
 })
 
 test('does not record a Ctrl-C to a runner that traps SIGINT and exits with another code', async t => {
-  const { dir } = repo(t, { check: "trap 'exit 1' INT; sleep 1 & wait" })
-  const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), 'check'], { cwd: dir, env: gitEnv, stdio: 'ignore' })
+  const { dir } = repo(t, { check: "trap 'exit 1' INT; echo listo; sleep 2 & wait" })
+  const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), 'check'], { cwd: dir, env: gitEnv, stdio: ['ignore', 'pipe', 'ignore'] })
   const closed = new Promise(resolve => child.on('close', code => resolve(code)))
-  await new Promise(resolve => setTimeout(resolve, 400))
+  // La señal se manda solo cuando el comando avisa de que está listo: a esas alturas run.mjs ya escucha.
+  await new Promise(resolve => {
+    let seen = ''
+    child.stdout.on('data', chunk => {
+      seen += chunk
+      // El banner de run.mjs también nombra el comando: solo vale la línea exacta que imprime el runner.
+      if (/^listo$/m.test(seen)) resolve()
+    })
+  })
   child.kill('SIGINT')
   const code = await closed
-  assert.notEqual(code, 0)
+  assert.equal(code, 1)
   assert.deepEqual(records(dir), [])
+})
+
+test('says when a green run does not count because the code changed while it ran', t => {
+  const { dir } = repo(t, { check: 'mkdir -p src && echo x > src/new.js' })
+  const result = runIn(dir, ['check'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /run: check en verde \(id [^)]+\) \(árbol con cambios de código: no cuenta para el cierre\)/)
+  const clean = repo(t)
+  assert.doesNotMatch(runIn(clean.dir, ['check']).stdout, /no cuenta/)
 })
 
 test('marks a run as dirty when the command changes the code while it runs', t => {

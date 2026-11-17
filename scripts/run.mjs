@@ -47,7 +47,8 @@ async function main() {
     process.exit(exitCode)
   }
   const label = record.ok ? 'en verde' : record.flaky ? 'en ROJO (intermitente: falló y pasó al reintentar)' : 'en ROJO'
-  console.log(`run: ${kind} ${label} (id ${record.id})`)
+  const uncounted = record.dirty ? ' (árbol con cambios de código: no cuenta para el cierre)' : ''
+  console.log(`run: ${kind} ${label} (id ${record.id})${uncounted}`)
   if (!record.ok) console.log(`log: ${path.join(runsDir(top), 'logs', record.id + '.log')}`)
   process.exit(record.flaky ? 1 : exitCode)
 }
