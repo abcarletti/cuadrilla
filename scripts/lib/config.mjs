@@ -15,8 +15,8 @@ const isBranch = value => typeof value === 'string' && /^[^\s*]+$/.test(value)
 // Rama que se conserva: un nombre exacto o un prefijo terminado en `*` (`feat/*`); un `*` solo lo dejaría pasar todo.
 const isKeptBranch = value => isBranch(value) || (typeof value === 'string' && /^[^\s*]+\*$/.test(value))
 
-// Devuelve la configuración validada de `repoRoot`, con `baseBranch` ("main") y `keepBranches` ([]) por defecto
-// si faltan; lanza un Error con mensaje en español si falta el fichero o no cumple.
+// Devuelve la configuración validada de `repoRoot`, con `baseBranch` ("main"), `keepBranches` ([]) y
+// `tests.expectedSkips` ({}) por defecto si faltan; lanza un Error con mensaje en español si falta el fichero o no cumple.
 export function loadConfig(repoRoot) {
   const file = path.join(repoRoot, CONFIG_FILE)
   if (!fs.existsSync(file)) throw new Error('falta .coordinacion/cuadrilla.json: ejecuta /cuadrilla:init')
@@ -43,5 +43,15 @@ export function loadConfig(repoRoot) {
   if (config.keepBranches !== undefined && (!Array.isArray(config.keepBranches) || !config.keepBranches.every(isKeptBranch))) {
     throw invalid('keepBranches debe ser una lista de nombres de rama exactos o prefijos terminados en * (feat/*)')
   }
-  return { ...config, baseBranch: config.baseBranch ?? 'main', keepBranches: config.keepBranches ?? [] }
+  let tests = config.tests === undefined ? {} : config.tests
+  if (tests === null || typeof tests !== 'object' || Array.isArray(tests)) throw invalid('tests debe ser un objeto')
+  const expectedSkips = tests.expectedSkips === undefined ? {} : tests.expectedSkips
+  if (expectedSkips === null || typeof expectedSkips !== 'object' || Array.isArray(expectedSkips)) {
+    throw invalid('tests.expectedSkips debe ser un objeto de ruta relativa a número entero mayor o igual que 1')
+  }
+  for (const [file, count] of Object.entries(expectedSkips)) {
+    if (!Number.isInteger(count) || count < 1) throw invalid(`tests.expectedSkips["${file}"] debe ser un entero mayor o igual que 1`)
+  }
+  tests = { ...tests, expectedSkips }
+  return { ...config, baseBranch: config.baseBranch ?? 'main', keepBranches: config.keepBranches ?? [], tests }
 }
