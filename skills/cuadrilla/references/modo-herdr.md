@@ -28,12 +28,27 @@ interfaz. Los ids (`w1`, `w1:p1`) los da la respuesta JSON de cada comando: no l
    Con `--wait --timeout <ms>` espera al primer estado asentado (`--timeout` solo con `--wait`). Un
    `agent_blocked` o un `timeout` no prueban que no llegara: lee antes de reenviar.
 
-## Esperar sin consumir
+## Esperar sin consumir, siempre con plazo
 ```
-herdr agent wait <nombre> --until working; herdr agent wait <nombre>
+herdr agent wait <nombre> --until working --timeout 1200000; herdr agent wait <nombre> --timeout 1200000
 ```
-Se lanza en segundo plano y se lee el panel al despertar. `herdr agent wait` espera a un solo agente y no hay espera múltiple. Con varios hijos: un `herdr agent wait <nombre>`
-en segundo plano por hijo, y atiende al primero que vuelva (`contexto-y-tokens.md`). Sin sondeo ni `sleep`.
+El plazo va en **milisegundos** (sintaxis de la skill `herdr`): 1200000 son los 20 minutos de
+`heartbeat.staleMinutes` por defecto; nunca sin `--timeout`. Se lanza en segundo plano y se lee el panel al
+despertar. `herdr agent wait` espera a un solo agente y no hay espera múltiple. Con varios hijos: un `herdr agent wait
+<nombre>` en segundo plano por hijo, y atiende al primero que vuelva (`contexto-y-tokens.md`). Sin sondeo ni `sleep`.
+Si vence el plazo, es el momento de la comprobación de `flujo-hito.md` §10 (`herdr agent list`, último commit de cada
+rama, `herdr agent read <nombre> --source recent-unwrapped --lines <N>` de quien no avance), no de esperar de nuevo a
+ciegas.
+
+## Latido
+El jefe lanza, en segundo plano (Bash con `run_in_background`), **un solo** proceso con un `--herdr` por coordinador
+(`flujo-hito.md` §2.8 y §10); el mensaje `LATIDO: …` llega a cada coordinador con `herdr agent prompt`, y cada uno
+atiende solo las ramas de los worktrees que creó él:
+```
+node .coordinacion/scripts/heartbeat.mjs --herdr <coordinador-1> --herdr <coordinador-2>
+```
+Si un coordinador se releva o se añade otro, se para el proceso (`TaskStop` sobre su tarea en segundo plano) y se
+relanza con la lista al día. Al cerrar el hito, se para igual.
 
 ## Leer y hablar
 ```

@@ -135,8 +135,8 @@ coordinadores, revisar una tarea) y la cargan todos los agentes del plugin. Cont
   lanzar coordinadores), ejecutar (worktree por tarea desde la rama base, TDD, encargo por tarea, revisor
   independiente, merge `--no-ff` con asunto `merge: <hito> <área> task <id> <título>`, registro de la tarea con
   evidencia), cerrar (cada coordinador termina con `<HITO>-<AREA> DONE`; con todas las áreas en DONE, revisión de
-  diseño de toda la app y pasada de docs con sus tareas `fix/`; después el jefe lanza la guarda de cierre una sola
-  vez, hace su comprobación propia, lanza la auditoría, y para a esperar al propietario).
+  diseño de toda la app y pasada de docs con sus tareas `fix/`; después el jefe lanza la guarda de cierre (que
+  rechaza un hito no abierto), hace su comprobación propia, lanza la auditoría, y para a esperar al propietario).
 - **Protocolo de mensajes**: `JEFE: <pregunta>`, `JEFE: BLOQUEADO <qué>`, `JEFE: RELEVO LISTO`, `<HITO>-<AREA> DONE`,
   `COORD: <qué>`, avisos entre coordinadores.
 - **Checklist de revisión** (la de `AGENTS.md` de Tavertti, generalizada): deprecados, huella de dependencias, código
@@ -219,14 +219,38 @@ Guardas mecánicas portables en `scripts/` (Node `.mjs` sin dependencias, con te
 `.coordinacion/cuadrilla.json`: áreas, comandos de check, e2e y stress del proyecto, rutas que disparan el e2e,
 `baseBranch` (la rama de la que salen las tareas y a la que se mergean; `main` si falta) y `keepBranches` (ramas del
 propietario ajenas a la cuadrilla, por nombre exacto o prefijo terminado en `*`, que las guardas no cuentan como
-sobrantes; `[]` si no hay).
+sobrantes; `[]` si no hay). Desde 0.3.0 añade cuatro claves opcionales, con valores por defecto que no rompen un
+proyecto 0.2.1 (`version` del esquema sigue en `1`): `closing` (`minGreenRuns` 30, `stressSuites`, `repeatTimes` 50,
+`maxRepeatIds` 10, `notRunExitCodes` 129, 130 y 143, `forbiddenEnv`, `recordEnv`, `envFiles`, `versions`), `repeat`
+(plantillas `go`, `js`, `node` y `playwright` para repetir una prueba), `tests` (`expectedSkips`) y `heartbeat`
+(`everyMinutes` 10, `staleMinutes` 20, `repeatMinutes` 30).
 - `task-done`: escribe la línea `DONE` de `estado.md` con hash y hora reales y su evidencia. Solo acepta como HEAD
   el merge de su propia tarea: el asunto debe contener `<área> task <id>` (o `hotfix`) en minúsculas.
-- `close-milestone`: árbol limpio, hito aún no cerrado, `clean-check`, check, e2e y stress; si todo va en verde,
-  evidencia y línea `CERRADO`. Un paso sin comando configurado no pasa en silencio: queda en la evidencia como
-  «pendiente de H0» y el cierre lo dice. Lo lanza el jefe, una sola vez, después de la revisión final de diseño y
-  de docs.
-- `evidence-check`: rechaza un `DONE` o `CERRADO` sin evidencia (se engancha al check del proyecto).
+- `close-milestone`: árbol principal limpio y en la rama base, hito abierto, sin variables de `closing.forbiddenEnv`,
+  cero rojos sin explicar, `clean-check`, `skip-check`, check, e2e y stress hasta `closing.minGreenRuns` y las
+  repeticiones pendientes; si todo va en verde, evidencia v2 y línea `CERRADO`. Un paso sin comando configurado no
+  pasa en silencio: queda en la evidencia como «pendiente de H0» y el cierre lo dice. Lo lanza el jefe después de la
+  revisión final de diseño y de docs; rechaza un hito que no esté abierto, y uno cerrado solo vuelve a cerrarse tras
+  `reopen-milestone`.
+- `open-milestone` y `reopen-milestone`: escriben las líneas `ABIERTO` y `REABIERTO` con su evidencia y su commit
+  propio. Un `CERRADO` es vigente hasta que hay después un `REABIERTO` del mismo hito. Desde la primera línea
+  `ABIERTO` o `REABIERTO` rigen las reglas estrictas; los cierres anteriores son de antes de 0.3.0 y no se les aplican.
+- `run`, `runs` y `repeat`: memoria de ejecuciones en `<git common dir>/cuadrilla/runs.jsonl`, fuera del árbol
+  versionado y compartida por todos los worktrees. `run.mjs check|e2e|stress` ejecuta el comando configurado y lo
+  registra con el código sobre el que corrió (todo salvo `.coordinacion/` y `docs/`); `runs.mjs status` la lee y
+  `runs.mjs explain` explica un rojo del entorno; `repeat.mjs` repite una prueba N veces. No se registra una ejecución
+  interrumpida. Un verde con una prueba intermitente cuenta como rojo: un intermitente es de gravedad media como
+  mínimo. Un rojo se salda con código nuevo, con una repetición en verde de las pruebas que fallaron o explicándolo.
+- `skip-check`: escaneo estático de los ficheros de prueba: cualquier `.only` falla, los saltos se comparan con
+  `tests.expectedSkips` y una configuración de Vitest o Playwright con reintentos activados falla.
+- `heartbeat`: latido sin tokens que avisa de las ramas de tarea paradas más de `heartbeat.staleMinutes` minutos, en
+  los tres modos (§11).
+- `evidence-check`: rechaza un `DONE`, `CERRADO`, `ABIERTO` o `REABIERTO` sin evidencia (se engancha al check del
+  proyecto). Desde la primera apertura aplica además las reglas estrictas: ningún código entra tras un `CERRADO`
+  vigente (ni en la rama base ni en una rama de tarea), un rojo con pruebas identificadas sobre el código de un cierre
+  vigente lo hace fallar hasta reabrir o explicar, y cada `CERRADO` exige evidencia v2 (memoria, `closedAt`, valores de
+  `closing.recordEnv` y versiones) cuyo contenido cuadra con la memoria. Las líneas de hito siguen el orden de sus
+  commits.
 - `clean-check`: worktrees y ramas sobrantes (todo lo que no sea `baseBranch`, `keepBranches` o un worktree
   permitido); los ficheros sueltos los rechaza el árbol limpio que exigen `task-done` y `close-milestone`.
 El proyecto engancha `evidence-check` y el detector de impeccable a su comando de check (Makefile, script de
@@ -244,14 +268,21 @@ Herdr existe en dos variantes y las dos se soportan:
   `herdr agent start/prompt/wait/read`, `herdr worktree create/remove`.
 
 Reglas comunes a las dos: `--model` y `--effort` explícitos por rol, sesiones visibles e interactivas, espera sin
-consumir, los hijos no lanzan agentes salvo encargo explícito (el coordinador sí).
+consumir y con plazo, los hijos no lanzan agentes salvo encargo explícito (el coordinador sí).
+
+**Plazo y latido (los tres modos).** Toda espera lleva plazo de `heartbeat.staleMinutes` minutos (20 por defecto): en
+`hc wait --timeout` y `herdr agent wait --timeout` es la propia espera, y en modo subagentes lo pone el latido. Al
+vencer, se miran las sesiones vivas y el último commit de cada rama. `heartbeat.mjs` lo hace sin tokens: avisa por
+`hc send`, por `herdr agent prompt` o, en modo subagentes, saliendo con 1 (`--exit-on-stale --as <nombre>`) para que
+la notificación despierte al agente. Lo lanza el jefe al abrir el hito y lo para al cerrarlo; cada coordinador atiende
+solo las ramas de los worktrees que creó él.
 
 - **Detección**: en este orden, `HC_TERMINAL_ID` → modo `hc`; `HERDR_ENV=1` → modo `herdr`; si no, modo subagentes.
   Fuera de Herdr se mira si `hc`, `herdr-app` o `herdr` están instalados para avisar (ver abajo).
 - **Modo Herdr** (`modo-hc.md` y `modo-herdr.md`): sesiones visibles en paneles o terminales persistentes, el
   protocolo de mensajes del núcleo transportado por el mecanismo de cada variante.
 - **Modo subagentes**: el jefe lanza los agentes del plugin con el Agent tool, cada implementador en su worktree,
-  y espera las notificaciones. Mismo protocolo de mensajes, briefs y revisiones.
+  y espera las notificaciones, con el plazo del latido. Mismo protocolo de mensajes, briefs y revisiones.
 - Si la sesión está fuera de Herdr pero Herdr está instalado, se avisa de que el propietario trabaja normalmente en
   Herdr y se pregunta si sigue en modo subagentes.
 
