@@ -11,7 +11,8 @@
 // solo se acepta si el runner no tiene plantilla o la plantilla no puede construir la orden de ese id.
 // `--pending` repite las pruebas de los rojos sin saldar desde la apertura del hito; con `--list` solo las lista.
 //
-// Una vuelta falla si el comando sale con otro código que 0, si no ejecutó ninguna prueba o si todas se saltaron.
+// Una vuelta falla si el comando sale con otro código que 0, si no ejecutó ninguna prueba, si todas se saltaron o si
+// Playwright cuenta una prueba intermitente (`N flaky`: falló y pasó al reintentar).
 // Una vuelta interrumpida (o con un código de `closing.notRunExitCodes`) no registra nada y el script sale con ese
 // código. Corre en cualquier worktree.
 // Códigos de salida: 0 bien, 1 la repetición falló o queda algo pendiente, 2 uso, configuración, variables
@@ -71,7 +72,7 @@ export function repeatCommand(id, template, times) {
 }
 
 // Ejecuta `command` `loops` veces y lo registra como una repetición. Una vuelta falla si el comando no sale con 0, si no
-// ejecutó ninguna prueba o si todas se saltaron (`skip` o `fixme`); se para en la primera que falla. Si una vuelta se
+// ejecutó ninguna prueba, si todas se saltaron (`skip` o `fixme`) o si trae un recuento `N flaky`; se para en la primera que falla. Si una vuelta se
 // interrumpe o sale con un código de `closing.notRunExitCodes`, no se registra nada y `record` es null.
 export async function repeatOnce({ id, command, loops, times, cwd, closing }) {
   const before = workingState(cwd)
@@ -84,7 +85,7 @@ export async function repeatOnce({ id, command, loops, times, cwd, closing }) {
     if (result.interrupted || closing.notRunExitCodes.includes(result.exitCode)) return { exitCode: result.exitCode, record: null }
     seconds += result.seconds
     const e2e = parseE2E(result.output)
-    if (result.exitCode !== 0 || noTestsRan(result.output) || (e2e.skipped > 0 && e2e.passed === 0)) {
+    if (result.exitCode !== 0 || noTestsRan(result.output) || (e2e.skipped > 0 && e2e.passed === 0) || e2e.flaky > 0) {
       exitCode = result.exitCode
       failedOutput = result.output
       break

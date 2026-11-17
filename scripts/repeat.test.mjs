@@ -160,6 +160,16 @@ test('a run where every test was skipped is a failure', t => {
   assert.equal(record.ok, false)
 })
 
+test('a run with a flaky test that passed on retry is a failure', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'custom:flaky', '--command', "printf '  2 passed\\n  1 flaky\\n'", '--times', '2'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const [record] = records(dir)
+  assert.equal(record.passes, 0)
+  assert.equal(record.ok, false)
+  assert.deepEqual(record.failures, ['custom:flaky'])
+})
+
 test('does not record a run that was interrupted or did not run, and exits with its code', t => {
   const { dir } = repo(t)
   const result = repeatIn(dir, ['--id', 'custom:int', '--command', 'exit 130', '--times', '2'])
