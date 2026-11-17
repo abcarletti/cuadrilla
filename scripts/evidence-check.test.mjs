@@ -194,3 +194,68 @@ test('reports one error per bad line', () => {
   const errors = run({ lines: [taskLine, milestoneLine], evidence: { [TASK_JSON]: null, [MILESTONE_JSON]: null } })
   assert.equal(errors.length, 2)
 })
+
+// ABIERTO y REABIERTO: cada línea y su evidencia, con el commit que escribió cada una.
+const OPEN_JSON = '.coordinacion/evidencias/H2C-ABIERTO-aaaaaaa.json'
+const REOPEN_JSON = '.coordinacion/evidencias/H2C-REABIERTO-bbbbbbb.json'
+const openLine = `H2C ABIERTO ${AT} aaaaaaa`
+const reopenLine = `H2C REABIERTO ${AT} bbbbbbb`
+const REOPEN_SHA = 'b'.repeat(40)
+const openEvidence = (over = {}) => ({ kind: 'open', milestone: 'H2C', sha: SHA, recordedAt: AT, offset: '+0100', ...over })
+const reopenEvidence = (over = {}) => ({ kind: 'reopen', milestone: 'H2C', sha: REOPEN_SHA, closedSha: SHA, recordedAt: AT, offset: '+0100', codePaths: ['src/a.js'], redRuns: [], ...over })
+
+function runOpen({ lines, evidence = {}, commits, infos }) {
+  const files = { [OPEN_JSON]: openEvidence(), [REOPEN_JSON]: reopenEvidence(), [MILESTONE_JSON]: milestoneEvidence(), ...evidence }
+  return validate({
+    config,
+    lines,
+    readEvidence: p => files[p] ?? null,
+    lineCommit: line => commits[line] ?? null,
+    commitInfo: sha => ({ time: '2026-11-11T12:30:00+01:00', ...infos[sha] }),
+    changedPaths: () => [],
+    dirtyPaths: [],
+  })
+}
+
+test('checks the script commit of ABIERTO and REABIERTO lines', () => {
+  const good = { subject: 'docs: record h2c open', files: [ESTADO, OPEN_JSON], parents: [SHA] }
+  const goodReopen = { subject: 'docs: record h2c reopen', files: [ESTADO, REOPEN_JSON], parents: [REOPEN_SHA] }
+  const closeInfo = { subject: COMMIT_SUBJECT.milestone('H2C'), files: [ESTADO, MILESTONE_JSON], parents: ['c'.repeat(40)] }
+  const lines = [openLine, milestoneLine, reopenLine]
+  const commits = { [openLine]: 'o1', [milestoneLine]: 'o2', [reopenLine]: 'o3' }
+  assert.deepEqual(runOpen({ lines, commits, infos: { o1: good, o2: closeInfo, o3: goodReopen } }), [])
+  for (const [bad, pattern] of [
+    [{ subject: 'docs: record h2c close evidence' }, /asunto/],
+    [{ files: [ESTADO] }, /ficheros/],
+    [{ files: [ESTADO, OPEN_JSON, 'README.md'] }, /ficheros/],
+    [{ parents: ['c'.repeat(40)] }, /padre/],
+    [{ parents: [SHA, 'c'.repeat(40)] }, /padre/],
+  ]) {
+    const errors = runOpen({ lines: [openLine], commits, infos: { o1: { ...good, ...bad } } })
+    assert.equal(errors.length, 1, JSON.stringify(bad))
+    assert.match(errors[0], pattern)
+    const reopenErrors = runOpen({ lines, commits, infos: { o1: good, o2: closeInfo, o3: { ...goodReopen, ...bad, ...(bad.files ? { files: bad.files.map(f => f.replace(OPEN_JSON, REOPEN_JSON)) } : {}) } } })
+    assert.equal(reopenErrors.length, 1, JSON.stringify(bad))
+    assert.match(reopenErrors[0], pattern)
+  }
+  assert.match(runOpen({ lines: [openLine], commits, infos: { o1: { ...good, subject: 'docs: record h2c reopen' } } })[0], /asunto/)
+})
+
+test('rejects a REABIERTO whose closedSha is not the last close of its milestone', () => {
+  const goodReopen = { subject: 'docs: record h2c reopen', files: [ESTADO, REOPEN_JSON], parents: [REOPEN_SHA] }
+  const closeInfo = { subject: COMMIT_SUBJECT.milestone('H2C'), files: [ESTADO, MILESTONE_JSON], parents: ['c'.repeat(40)] }
+  const commits = { [milestoneLine]: 'o2', [reopenLine]: 'o3' }
+  const infos = { o2: closeInfo, o3: goodReopen }
+  assert.deepEqual(runOpen({ lines: [milestoneLine, reopenLine], commits, infos }), [])
+  // closedSha de otro commit.
+  const other = runOpen({ lines: [milestoneLine, reopenLine], commits, infos, evidence: { [REOPEN_JSON]: reopenEvidence({ closedSha: 'd'.repeat(40) }) } })
+  assert.equal(other.length, 1)
+  assert.match(other[0], /closedSha no es el del último cierre de H2C/)
+  // Sin ningún cierre anterior de ese hito.
+  const none = runOpen({ lines: [reopenLine], commits, infos })
+  assert.equal(none.length, 1)
+  assert.match(none[0], /closedSha no es el del último cierre de H2C/)
+  // Un cierre posterior a la reapertura no cuenta como «el último anterior a la línea».
+  const later = runOpen({ lines: [reopenLine, milestoneLine], commits, infos })
+  assert.match(later[0], /closedSha no es el del último cierre de H2C/)
+})

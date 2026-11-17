@@ -28,33 +28,43 @@ export function porcelainPaths(output, { old = true } = {}) {
 // Como porcelainPaths, pero sin la ruta antigua de renombrados y copias.
 export const parsePorcelain = output => porcelainPaths(output, { old: false })
 
-// Marcador de estado.md: las líneas DONE/CERRADO de debajo exigen evidencia versionada.
+// Marcador de estado.md: las líneas DONE/CERRADO/ABIERTO/REABIERTO de debajo exigen evidencia versionada.
 export const MARKER = '<!-- evidencia obligatoria desde aquí -->'
+
+// Líneas de estado.md que hay debajo del marcador. Sin marcador es un error: la guarda no puede quedar apagada.
+export function linesAfterMarker(markdown) {
+  const lines = markdown.split('\n')
+  const marker = lines.findIndex(l => l.trim() === MARKER)
+  if (marker === -1) throw new Error(`.coordinacion/estado.md no contiene el marcador ${MARKER}`)
+  return lines.slice(marker + 1)
+}
 
 const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const areaPattern = areas => areas.map(escapeRegex).join('|')
 
 // Expresión estricta de una línea de estado para las áreas de la configuración. Solo se analizan las líneas
 // que EMPIEZAN así; la prosa que menciona DONE o CERRADO no cuenta, y un área que no está en `areas` no vale.
-// Un CERRADO puede llevar la anotación ` (pendiente de H0: e2e, stress)` (solo lo pendiente, en ese orden):
+// Los hitos también llevan ABIERTO y REABIERTO (sin anotación). Un CERRADO puede llevar la anotación ` (pendiente de H0: e2e, stress)` (solo lo pendiente, en ese orden):
 // close-milestone la escribe cuando un comando está a null en la configuración. Un DONE no la admite.
 export function statusLineRegex(areas) {
   return new RegExp(
-    `^(?<label>(?:${areaPattern(areas)}) (?:TASK|HOTFIX) [A-Za-z0-9-]+|H\\d+[A-Z]?) (?<kind>DONE|CERRADO)(?<pending>(?<=CERRADO) \\(pendiente de H0: (?:e2e, stress|e2e|stress)\\))? (?<at>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}) (?<sha>[0-9a-f]{7,40})$`,
+    `^(?<label>(?:${areaPattern(areas)}) (?:TASK|HOTFIX) [A-Za-z0-9-]+|H\\d+[A-Z]?) (?<kind>DONE|CERRADO|ABIERTO|REABIERTO)(?<pending>(?<=CERRADO) \\(pendiente de H0: (?:e2e, stress|e2e|stress)\\))? (?<at>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}) (?<sha>[0-9a-f]{7,40})$`,
   )
 }
 
 // Una línea «candidata»: tras quitar espacios y viñetas empieza por un área de la configuración o por un hito
-// (`H2C`) y habla de DONE o CERRADO. Toda candidata debe encajar EXACTA con statusLineRegex; así una línea mal
+// (`H2C`) y habla de DONE, CERRADO, ABIERTO o REABIERTO. Toda candidata debe encajar EXACTA con statusLineRegex; así una línea mal
 // formada (`APP B9 DONE …`) se detecta y se rechaza, y la prosa que no empieza así se ignora.
 export function isStatusCandidate(line, areas) {
   const start = new RegExp(`^(?:(?:${areaPattern(areas)})|H\\d+[A-Z]?)\\s`)
-  return start.test(line.replace(/^[\s*-]+/, '')) && /\b(?:DONE|CERRADO)\b/.test(line)
+  return start.test(line.replace(/^[\s*-]+/, '')) && /\b(?:DONE|CERRADO|ABIERTO|REABIERTO)\b/.test(line)
 }
 
 // Ruta de la evidencia de una línea.
 export function evidencePath(label, kind, sha7) {
-  return kind === 'DONE' ? `.coordinacion/evidencias/tareas/${sha7}.json` : `.coordinacion/evidencias/${label}-${sha7}.json`
+  if (kind === 'DONE') return `.coordinacion/evidencias/tareas/${sha7}.json`
+  if (kind === 'ABIERTO' || kind === 'REABIERTO') return `.coordinacion/evidencias/${label}-${kind}-${sha7}.json`
+  return `.coordinacion/evidencias/${label}-${sha7}.json`
 }
 
 // Un resultado de comando está en verde si salió con 0 y, cuando trae recuentos de Playwright, no hay fallos
@@ -72,22 +82,30 @@ function runOrPending(result, config, key) {
   return runPassed(result)
 }
 
+const MILESTONE_LABEL = /^H\d+[A-Z]?$/
+// Tipo de evidencia de cada tipo de línea y el campo que lleva la etiqueta.
+const EVIDENCE_OF = { DONE: ['task', 'task'], CERRADO: ['milestone', 'milestone'], ABIERTO: ['open', 'milestone'], REABIERTO: ['reopen', 'milestone'] }
+
 // Reglas de una línea y su evidencia, sin mirar git. Las usan evidence-check y los scripts que escriben
 // la línea (close-milestone, task-done), para que escribir y comprobar no puedan discrepar.
 export function checkEvidence(line, evidence, config) {
   const m = statusLineRegex(config.areas).exec(line)
   if (!m) return [`línea de estado mal formada: ${line}`]
   const { label, kind, at, sha, pending } = m.groups
+  // DONE solo con etiqueta de tarea; CERRADO, ABIERTO y REABIERTO solo con etiqueta de hito.
+  if ((kind === 'DONE') === MILESTONE_LABEL.test(label)) return [`tipo de línea incompatible con la etiqueta: ${line}`]
   const problems = []
-  if (kind === 'DONE') {
-    if (evidence.kind !== 'task' || evidence.task !== label) problems.push(`la evidencia es de «${evidence.task ?? evidence.milestone}», no de «${label}»`)
-  } else if (evidence.kind !== 'milestone' || evidence.milestone !== label) {
-    problems.push(`la evidencia es de «${evidence.milestone ?? evidence.task}», no de «${label}»`)
-  }
+  const [evidenceKind, field] = EVIDENCE_OF[kind]
+  if (evidence.kind !== evidenceKind || evidence[field] !== label) problems.push(`la evidencia es de «${evidence.task ?? evidence.milestone}», no de «${label}»`)
   if (typeof evidence.sha !== 'string' || !evidence.sha.startsWith(sha)) problems.push(`el sha de la evidencia (${evidence.sha}) no empieza por ${sha}`)
   if (evidence.recordedAt !== at) problems.push(`recordedAt de la evidencia (${evidence.recordedAt}) difiere de la línea (${at})`)
   if (kind === 'DONE' && evidence.screens === true && !runOrPending(evidence.e2e, config, 'e2e')) {
     problems.push('la tarea toca pantallas y su e2e no está en verde ni pendiente (H0)')
+  }
+  if (kind === 'REABIERTO') {
+    if (typeof evidence.closedSha !== 'string' || !/^[0-9a-f]{40}$/.test(evidence.closedSha)) problems.push('closedSha de la evidencia debe ser un sha de 40 caracteres hexadecimales')
+    if (!Array.isArray(evidence.codePaths) || !Array.isArray(evidence.redRuns)) problems.push('codePaths y redRuns de la evidencia deben ser listas')
+    else if (evidence.codePaths.length === 0 && evidence.redRuns.length === 0) problems.push('reapertura sin motivo: ni código posterior al cierre ni rojos sin explicar')
   }
   if (kind === 'CERRADO') {
     if (evidence.check?.exitCode !== 0) problems.push('el comando check no salió con 0')
@@ -106,6 +124,16 @@ export function checkEvidence(line, evidence, config) {
 export const COMMIT_SUBJECT = {
   task: label => 'docs: record ' + label.toLowerCase() + ' done',
   milestone: id => 'docs: record ' + id.toLowerCase() + ' close evidence',
+  open: id => 'docs: record ' + id.toLowerCase() + ' open',
+  reopen: id => 'docs: record ' + id.toLowerCase() + ' reopen',
+}
+
+// Asunto del commit de una línea de estado según su tipo.
+export function commitSubject(label, kind) {
+  if (kind === 'DONE') return COMMIT_SUBJECT.task(label)
+  if (kind === 'ABIERTO') return COMMIT_SUBJECT.open(label)
+  if (kind === 'REABIERTO') return COMMIT_SUBJECT.reopen(label)
+  return COMMIT_SUBJECT.milestone(label)
 }
 
 // Un runner como turbo antepone «<paquete>:<tarea>: » a cada línea (p. ej.
@@ -146,4 +174,29 @@ export function insertStatusLine(markdown, line) {
   while (last >= 0 && lines[last].trim() === '') last--
   lines.splice(last + 1, 0, line)
   return lines.join('\n')
+}
+
+// Las líneas de estado bien formadas, en orden: `index` es la posición en `lines`.
+export function statusEntries(lines, areas) {
+  const re = statusLineRegex(areas)
+  const entries = []
+  lines.forEach((line, index) => {
+    const m = re.exec(line)
+    if (m) entries.push({ index, line, label: m.groups.label, kind: m.groups.kind, at: m.groups.at, sha: m.groups.sha })
+  })
+  return entries
+}
+
+const MILESTONE_KINDS = ['ABIERTO', 'REABIERTO', 'CERRADO']
+
+// Estado de un hito: el tipo de su última línea ABIERTO, REABIERTO o CERRADO, o null si no tiene ninguna.
+export function milestoneState(entries, milestone) {
+  const last = entries.findLast(e => e.label === milestone && MILESTONE_KINDS.includes(e.kind))
+  return last ? last.kind : null
+}
+
+// La línea ABIERTO o REABIERTO que tiene abierto el hito, o null si no está abierto.
+export function openingEntry(entries, milestone) {
+  const last = entries.findLast(e => e.label === milestone && MILESTONE_KINDS.includes(e.kind))
+  return last && last.kind !== 'CERRADO' ? last : null
 }

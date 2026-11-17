@@ -1,0 +1,164 @@
+// Pruebas de open-milestone.mjs sobre repositorios git temporales: los scripts se copian dentro de
+// `.coordinacion/scripts/` como en un proyecto real.
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { COMMIT_SUBJECT, insertStatusLine } from './lib/evidence.mjs'
+
+const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
+const gitEnv = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@example.com',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+}
+
+const config = {
+  version: 1,
+  cuadrillaVersion: '0.1.0',
+  areas: ['APP'],
+  commands: { check: 'true', e2e: null, stress: null },
+  e2eTriggers: [],
+}
+
+// Copia a `.coordinacion/scripts/` todos los `.mjs` de `scripts/` y `scripts/lib/` salvo los `*.test.mjs`.
+function copyScripts(coord) {
+  for (const sub of ['', 'lib']) {
+    fs.mkdirSync(path.join(coord, 'scripts', sub), { recursive: true })
+    for (const f of fs.readdirSync(path.join(scriptsDir, sub))) {
+      if (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) fs.copyFileSync(path.join(scriptsDir, sub, f), path.join(coord, 'scripts', sub, f))
+    }
+  }
+}
+
+function repo(t, extra = {}, branch = 'main') {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-open-milestone-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: gitEnv })
+  git('init', '-q', '-b', branch)
+  const coord = path.join(dir, '.coordinacion')
+  copyScripts(coord)
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra }))
+  fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'chore: first')
+  return { dir, git }
+}
+
+const script = name => `.coordinacion/scripts/${name}.mjs`
+const run = (dir, name, ...args) => spawnSync(process.execPath, [path.join(dir, script(name)), ...args], { encoding: 'utf8', cwd: dir, env: gitEnv })
+const openIn = (dir, ...args) => run(dir, 'open-milestone', ...args)
+const evidenceCheck = dir => run(dir, 'evidence-check')
+const estado = dir => fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8')
+const commitFile = (dir, git, file, text, message) => {
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+  fs.writeFileSync(path.join(dir, file), text)
+  git('add', '-A')
+  git('commit', '-q', '-m', message)
+}
+
+test('rejects a bad milestone, a secondary worktree, a dirty tree and a branch other than baseBranch with exit code 2', t => {
+  const { dir, git } = repo(t)
+  for (const args of [[], ['--milestone'], ['--milestone', 'h2'], ['--milestone', 'H2; rm'], ['--milestone', 'H2', 'x']]) {
+    assert.equal(openIn(dir, ...args).status, 2, JSON.stringify(args))
+  }
+  const wt = path.join(dir, 'wt')
+  git('worktree', 'add', '-q', '-b', 'x', wt)
+  const second = spawnSync(process.execPath, [path.join(wt, script('open-milestone')), '--milestone', 'H1'], { encoding: 'utf8', cwd: wt, env: gitEnv })
+  assert.equal(second.status, 2, second.stderr)
+  assert.match(second.stderr, /árbol principal/)
+  fs.rmSync(wt, { recursive: true, force: true })
+  git('worktree', 'prune')
+  git('branch', '-D', 'x')
+  git('switch', '-q', '-c', 'feat/other')
+  const other = openIn(dir, '--milestone', 'H1')
+  assert.equal(other.status, 2, other.stderr)
+  assert.match(other.stderr, /rama base/)
+  git('switch', '-q', 'main')
+  fs.writeFileSync(path.join(dir, 'loose.txt'), 'x')
+  const dirty = openIn(dir, '--milestone', 'H1')
+  assert.equal(dirty.status, 2, dirty.stderr)
+  assert.match(dirty.stderr, /limpio/)
+})
+
+test('opens a milestone with its line, evidence and commit', t => {
+  const { dir, git } = repo(t)
+  const result = openIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
+  assert.match(estado(dir), new RegExp(`^H1 ABIERTO \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} ${sha}$`, 'm'))
+  const file = `.coordinacion/evidencias/H1-ABIERTO-${sha}.json`
+  const evidence = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))
+  assert.equal(evidence.kind, 'open')
+  assert.equal(evidence.milestone, 'H1')
+  assert.equal(evidence.sha, git('rev-parse', 'HEAD~1').trim())
+  assert.match(result.stdout, new RegExp(`open-milestone: H1 ABIERTO .* \\(${file.replaceAll('.', '\\.')}\\)`))
+  assert.equal(git('log', '-1', '--format=%s').trim(), 'docs: record h1 open')
+  assert.equal(git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ').length, 2)
+  assert.equal(git('status', '--porcelain').trim(), '')
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stderr)
+})
+
+test('refuses an open milestone and a closed one with exit code 2', t => {
+  const { dir, git } = repo(t)
+  assert.equal(openIn(dir, '--milestone', 'H1').status, 0)
+  const head = git('rev-parse', 'HEAD')
+  const again = openIn(dir, '--milestone', 'H1')
+  assert.equal(again.status, 2, again.stderr)
+  assert.match(again.stderr, /ya está abierto/)
+  assert.equal(run(dir, 'close-milestone', '--milestone', 'H1').status, 0)
+  const closed = openIn(dir, '--milestone', 'H1')
+  assert.equal(closed.status, 2, closed.stderr)
+  assert.match(closed.stderr, /reopen-milestone/)
+  assert.notEqual(git('rev-parse', 'HEAD'), head)
+  assert.equal(git('log', '--format=%s', '-1').trim(), 'docs: record h1 close evidence')
+})
+
+test('refuses with 1 when a strict close has code after it', t => {
+  const { dir, git } = repo(t)
+  assert.equal(openIn(dir, '--milestone', 'H1').status, 0)
+  const closed = run(dir, 'close-milestone', '--milestone', 'H1')
+  assert.equal(closed.status, 0, closed.stdout + closed.stderr)
+  commitFile(dir, git, 'src/a.js', 'x', 'feat: code after the close')
+  const head = git('rev-parse', 'HEAD')
+  const refused = openIn(dir, '--milestone', 'H2')
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr)
+  assert.match(refused.stderr, /reopen-milestone\.mjs --milestone H1/)
+  assert.match(refused.stderr, /src\/a\.js/)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.doesNotMatch(estado(dir), /H2 ABIERTO/)
+
+  // Con solo documentación después del cierre, abre.
+  const docs = repo(t)
+  assert.equal(openIn(docs.dir, '--milestone', 'H1').status, 0)
+  assert.equal(run(docs.dir, 'close-milestone', '--milestone', 'H1').status, 0)
+  commitFile(docs.dir, docs.git, 'docs/x.md', 'x', 'docs: only docs')
+  const opened = openIn(docs.dir, '--milestone', 'H2')
+  assert.equal(opened.status, 0, opened.stdout + opened.stderr)
+  assert.equal(evidenceCheck(docs.dir).status, 0)
+})
+
+test('a close written before the first opening line does not block', t => {
+  const { dir, git } = repo(t)
+  // Un cierre como los de 0.2.1: sin ninguna línea ABIERTO antes y con evidencia sin `v`.
+  const sha = git('rev-parse', 'HEAD').trim()
+  const line = `H1 CERRADO (pendiente de H0: e2e, stress) 2026-11-10 10:00 ${sha.slice(0, 7)}`
+  const evidence = { kind: 'milestone', milestone: 'H1', sha, recordedAt: '2026-11-10 10:00', offset: '+0000', check: { exitCode: 0, seconds: 1 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' } }
+  fs.mkdirSync(path.join(dir, '.coordinacion/evidencias'), { recursive: true })
+  fs.writeFileSync(path.join(dir, `.coordinacion/evidencias/H1-${sha.slice(0, 7)}.json`), JSON.stringify(evidence) + '\n')
+  fs.writeFileSync(path.join(dir, '.coordinacion/estado.md'), insertStatusLine(estado(dir), line))
+  git('add', '-A')
+  git('commit', '-q', '-m', COMMIT_SUBJECT.milestone('H1'))
+  commitFile(dir, git, 'src/a.js', 'x', 'feat: code after an old close')
+  const opened = openIn(dir, '--milestone', 'H2')
+  assert.equal(opened.status, 0, opened.stdout + opened.stderr)
+  assert.match(estado(dir), /^H2 ABIERTO /m)
+})

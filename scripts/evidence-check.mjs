@@ -10,17 +10,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, instant, isCodePath, isStatusCandidate, parsePorcelain, statusLineRegex } from './lib/evidence.mjs'
+import { checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, parsePorcelain, statusEntries, statusLineRegex } from './lib/evidence.mjs'
+import { lineCommit } from './lib/status-commit.mjs'
 
 const ESTADO = '.coordinacion/estado.md'
 
-// Líneas de estado.md que hay debajo del marcador. Sin marcador es un error: la guarda no puede quedar apagada.
-export function linesAfterMarker(markdown) {
-  const lines = markdown.split('\n')
-  const marker = lines.findIndex(l => l.trim() === MARKER)
-  if (marker === -1) throw new Error(`${ESTADO} no contiene el marcador ${MARKER}`)
-  return lines.slice(marker + 1)
-}
+export { linesAfterMarker } from './lib/evidence.mjs'
 
 function sameSet(a, b) {
   return a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i])
@@ -31,10 +26,10 @@ export { parsePorcelain } from './lib/evidence.mjs'
 // Problemas del commit que introdujo la línea.
 function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPaths) {
   const problems = []
-  const subject = kind === 'DONE' ? COMMIT_SUBJECT.task(label) : COMMIT_SUBJECT.milestone(label)
+  const subject = commitSubject(label, kind)
   if (info.subject !== subject) problems.push(`el asunto del commit es «${info.subject}», no «${subject}»`)
   if (!sameSet(info.files, [ESTADO, evidenceFile])) problems.push(`el commit toca los ficheros ${info.files.join(', ')}; solo debe tocar ${ESTADO} y ${evidenceFile}`)
-  if (kind === 'DONE') {
+  if (kind !== 'CERRADO') {
     if (info.parents.length !== 1 || info.parents[0] !== evidence.sha) problems.push(`el único padre del commit debe ser ${evidence.sha}`)
   } else {
     const outside = changedPaths(evidence.sha, info.commit).filter(isCodePath)
@@ -53,7 +48,8 @@ function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPa
 export function validate({ config, lines, readEvidence, lineCommit, commitInfo, changedPaths, dirtyPaths = [] }) {
   const errors = []
   const statusLine = statusLineRegex(config.areas)
-  for (const line of lines) {
+  const entries = statusEntries(lines, config.areas)
+  for (const [position, line] of lines.entries()) {
     if (!isStatusCandidate(line, config.areas)) continue
     const m = statusLine.exec(line)
     if (!m) {
@@ -68,6 +64,11 @@ export function validate({ config, lines, readEvidence, lineCommit, commitInfo, 
       continue
     }
     let problems = checkEvidence(line, evidence, config)
+    if (kind === 'REABIERTO') {
+      // Debe reabrir el último cierre de su hito anterior a la línea.
+      const closed = entries.findLast(e => e.kind === 'CERRADO' && e.label === label && e.index < position)
+      if (!closed || typeof evidence.closedSha !== 'string' || !evidence.closedSha.startsWith(closed.sha)) problems.push(`closedSha no es el del último cierre de ${label}`)
+    }
     const commit = lineCommit(line)
     if (commit === null) {
       // El estado del script justo antes de commitear: exactamente la línea y la evidencia sin commitear.
@@ -98,10 +99,7 @@ function main() {
         return null
       }
     },
-    lineCommit: line => {
-      const hashes = git(['log', '--format=%H', '-S', line, '--', ESTADO]).split('\n').filter(Boolean)
-      return hashes.length === 0 ? null : hashes[hashes.length - 1]
-    },
+    lineCommit,
     commitInfo: sha => {
       const [subject, parents, time] = git(['show', '-s', '--format=%s%n%P%n%cI', sha]).split('\n')
       const files = git(['show', '--name-only', '--format=', sha]).split('\n').filter(Boolean)

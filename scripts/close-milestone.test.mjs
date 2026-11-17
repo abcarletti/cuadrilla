@@ -34,8 +34,12 @@ function repo(t, commands = {}, extra = {}, branch = 'main') {
   git('init', '-q', '-b', branch)
   const coord = path.join(dir, '.coordinacion')
   fs.mkdirSync(path.join(coord, 'scripts', 'lib'), { recursive: true })
-  for (const f of ['close-milestone.mjs', 'clean-check.mjs', 'evidence-check.mjs']) fs.copyFileSync(path.join(scriptsDir, f), path.join(coord, 'scripts', f))
-  for (const f of ['config.mjs', 'evidence.mjs']) fs.copyFileSync(path.join(scriptsDir, 'lib', f), path.join(coord, 'scripts', 'lib', f))
+  // Todos los `.mjs` de `scripts/` y `scripts/lib/` salvo los `*.test.mjs`.
+  for (const sub of ['', 'lib']) {
+    for (const f of fs.readdirSync(path.join(scriptsDir, sub))) {
+      if (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) fs.copyFileSync(path.join(scriptsDir, sub, f), path.join(coord, 'scripts', sub, f))
+    }
+  }
   fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra, commands: { ...config.commands, ...commands } }))
   fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
   git('add', '-A')
