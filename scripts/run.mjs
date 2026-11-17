@@ -7,8 +7,10 @@
 // `closing.forbiddenEnv` presentes en el entorno o en `closing.envFiles`. Una ejecución que recibe SIGINT, SIGTERM
 // o SIGHUP, o que sale con un código de `closing.notRunExitCodes` (129, 130 y 143 por defecto), no se registra y sale
 // con ese código. Un runner que muere por otra señal (SIGSEGV, SIGKILL…) sí queda registrado en rojo con 128 + señal.
-// Un verde con prueba intermitente (Playwright `N flaky`) se registra en rojo y sale con 1.
-// Códigos de salida: el del comando; 1 si fue intermitente; 2 uso, configuración o variables prohibidas.
+// Un verde con prueba intermitente (Playwright `N flaky`) se registra en rojo.
+// Códigos de salida: 0 verde; 1 rojo (también intermitente: la salida dice el código real del comando); 2 uso,
+// configuración o variables prohibidas; el código de la ejecución si se interrumpió o salió con uno de
+// `closing.notRunExitCodes`.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -47,10 +49,11 @@ async function main() {
     process.exit(exitCode)
   }
   const label = record.ok ? 'en verde' : record.flaky ? 'en ROJO (intermitente: falló y pasó al reintentar)' : 'en ROJO'
+  const code = record.ok || record.flaky ? '' : `, código ${exitCode}`
   const uncounted = record.dirty ? ' (árbol con cambios de código: no cuenta para el cierre)' : ''
-  console.log(`run: ${kind} ${label} (id ${record.id})${uncounted}`)
+  console.log(`run: ${kind} ${label} (id ${record.id}${code})${uncounted}`)
   if (!record.ok) console.log(`log: ${path.join(runsDir(top), 'logs', record.id + '.log')}`)
-  process.exit(record.flaky ? 1 : exitCode)
+  process.exit(record.ok ? 0 : 1)
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main()
