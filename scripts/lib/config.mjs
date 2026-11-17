@@ -80,8 +80,21 @@ function validateRepeat(repeat) {
   return merged
 }
 
+// Completa y valida `tests`: `expectedSkips` es un objeto de ruta relativa a número entero mayor o igual que 1.
+function validateTests(tests) {
+  if (tests !== undefined && !isPlainObject(tests)) throw invalid('tests debe ser un objeto')
+  const expectedSkips = tests?.expectedSkips === undefined ? {} : tests.expectedSkips
+  if (!isPlainObject(expectedSkips)) {
+    throw invalid('tests.expectedSkips debe ser un objeto de ruta relativa a número entero mayor o igual que 1')
+  }
+  for (const [file, count] of Object.entries(expectedSkips)) {
+    if (!isPositiveInt(count)) throw invalid(`tests.expectedSkips["${file}"] debe ser un entero mayor o igual que 1`)
+  }
+  return { ...tests, expectedSkips }
+}
+
 // Devuelve la configuración validada de un objeto ya leído, con `baseBranch` ("main"), `keepBranches` ([]),
-// `closing` y `repeat` por defecto si faltan; lanza un Error con mensaje en español si no cumple.
+// `closing`, `repeat` y `tests` por defecto si faltan; lanza un Error con mensaje en español si no cumple.
 export function validateConfig(config) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) throw invalid('debe ser un objeto')
   if (config.version !== 1) throw invalid('version debe ser 1')
@@ -106,6 +119,7 @@ export function validateConfig(config) {
     keepBranches: config.keepBranches ?? [],
     closing: validateClosing(config.closing),
     repeat: validateRepeat(config.repeat),
+    tests: validateTests(config.tests),
   }
 }
 

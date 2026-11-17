@@ -37,7 +37,8 @@ const closingDefaults = {
   versions: { node: 'node --version', git: 'git --version' },
 }
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
-const defaults = { baseBranch: 'main', keepBranches: [], closing: closingDefaults, repeat: repeatDefaults }
+const testsDefaults = { expectedSkips: {} }
+const defaults = { baseBranch: 'main', keepBranches: [], closing: closingDefaults, repeat: repeatDefaults, tests: testsDefaults }
 
 test('loadConfig reads a valid file and defaults baseBranch to main and keepBranches to []', t => {
   assert.deepEqual(loadConfig(root(t, valid)), { ...valid, ...defaults })
@@ -90,7 +91,7 @@ test('loadConfig rejects invalid closing and repeat values', t => {
 
 test('loadConfig keeps baseBranch and keepBranches when present', t => {
   const config = { ...valid, baseBranch: 'develop', keepBranches: ['release', 'feat/*'] }
-  assert.deepEqual(loadConfig(root(t, config)), { ...config, closing: closingDefaults, repeat: repeatDefaults })
+  assert.deepEqual(loadConfig(root(t, config)), { ...config, closing: closingDefaults, repeat: repeatDefaults, tests: testsDefaults })
 })
 
 test('loadConfig without the file tells to run /cuadrilla:init', t => {
@@ -132,4 +133,22 @@ test('loadConfig rejects every invalid shape', t => {
 test('loadConfig accepts string commands for e2e and stress', t => {
   const config = { ...valid, commands: { check: 'a', e2e: 'b', stress: 'c' } }
   assert.deepEqual(loadConfig(root(t, config)).commands, config.commands)
+})
+
+test('loadConfig defaults tests.expectedSkips and rejects a non-positive count', t => {
+  assert.deepEqual(loadConfig(root(t, valid)).tests, { expectedSkips: {} })
+  const kept = { ...valid, tests: { expectedSkips: { 'a.test.js': 2 } } }
+  assert.deepEqual(loadConfig(root(t, kept)).tests, { expectedSkips: { 'a.test.js': 2 } })
+  assert.deepEqual(loadConfig(root(t, { ...valid, tests: {} })).tests, { expectedSkips: {} })
+  const bad = [
+    { ...valid, tests: [] },
+    { ...valid, tests: null },
+    { ...valid, tests: { expectedSkips: [] } },
+    { ...valid, tests: { expectedSkips: null } },
+    { ...valid, tests: { expectedSkips: { 'a.test.js': 0 } } },
+    { ...valid, tests: { expectedSkips: { 'a.test.js': -1 } } },
+    { ...valid, tests: { expectedSkips: { 'a.test.js': 1.5 } } },
+    { ...valid, tests: { expectedSkips: { 'a.test.js': '1' } } },
+  ]
+  for (const config of bad) assert.throws(() => loadConfig(root(t, config)), /tests/, JSON.stringify(config))
 })
