@@ -192,10 +192,12 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
     const started = Date.now()
     let output = ''
     let interrupted = false
+    let received = null
     const child = spawn('sh', ['-c', command], { cwd, env, stdio: ['inherit', 'pipe', 'pipe'] })
     const forwarders = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => {
       const forward = () => {
         interrupted = true
+        received ??= signal
         child.kill(signal)
       }
       process.on(signal, forward)
@@ -219,8 +221,11 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
     })
     child.on('close', (code, signal) => {
       release()
+      // Un runner que atrapa la señal y sale con 0 no ha terminado bien: quien lo lanzó debe parar con 128 + señal.
+      let exitCode = code ?? 128 + (os.constants.signals[signal] ?? 0)
+      if (interrupted && exitCode === 0) exitCode = 128 + (os.constants.signals[received] ?? 0)
       resolve({
-        exitCode: code ?? 128 + (os.constants.signals[signal] ?? 0),
+        exitCode,
         signal,
         interrupted,
         seconds: Math.round((Date.now() - started) / 1000),

@@ -219,6 +219,14 @@ test('runShell reports a child killed by a signal as 128 + signal', async () => 
   assert.equal(result.signal, 'SIGTERM')
 })
 
+test('runShell marks an interrupted run and never reports it with exit code 0 even if the runner traps the signal', async () => {
+  const pending = runShell("trap '' INT; sleep 0.5; exit 0", { cwd: os.tmpdir(), echo: false })
+  setTimeout(() => process.kill(process.pid, 'SIGINT'), 200)
+  const result = await pending
+  assert.equal(result.interrupted, true)
+  assert.equal(result.exitCode, 130)
+})
+
 const rec = (partial = {}) => ({
   v: 1, id: 'r' + Math.random().toString(36).slice(2, 8), at: '2026-11-10T10:00:00.000Z', kind: 'check', command: 'c', sha: 'S', code: 'C',
   branch: 'main', dirty: false, ok: true, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [], ...partial,
