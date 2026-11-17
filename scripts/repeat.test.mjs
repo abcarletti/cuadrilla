@@ -65,6 +65,14 @@ const repeatIn = (dir, args, env) => runScript(dir, 'repeat', args, env)
 const runsFilePath = dir => path.join(dir, '.git', 'cuadrilla', 'runs.jsonl')
 const records = dir => (fs.existsSync(runsFilePath(dir)) ? fs.readFileSync(runsFilePath(dir), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [])
 
+// Escribe a mano un rojo de otro código en la memoria (posterior a la apertura del hito).
+function writeRed(dir, git, id, failures, extra = {}) {
+  fs.mkdirSync(path.dirname(runsFilePath(dir)), { recursive: true })
+  const sha = git('rev-parse', 'HEAD').trim()
+  const record = { v: 1, id, at: new Date().toISOString(), kind: 'check', command: 'true', sha, code: 'otro-codigo', branch: 'main', dirty: false, ok: false, flaky: false, exitCode: 1, seconds: 1, failures, unidentified: [], ...extra }
+  fs.appendFileSync(runsFilePath(dir), JSON.stringify(record) + '\n')
+}
+
 test('repeatCommand lets the runner repeat when the template has {times}', () => {
   assert.deepEqual(repeatCommand('go:example.com/m/a:TestBad', "go test -count={times} -run '^{test}$' {pkg}", 50), {
     command: "go test -count=50 -run '^TestBad$' example.com/m/a",
@@ -188,10 +196,10 @@ test('refuses a node id whose file does not exist from the root, unless given --
   assert.equal(records(dir)[0].command, 'true')
 })
 
-test('refuses a dirty tree, forbidden variables, and an id without template or --command, with exit code 2', t => {
+test('refuses forbidden variables, a dirty tree, and an id without template or --command, with exit code 2', t => {
   const { dir } = repo(t, { closing: { repeatTimes: 3, forbiddenEnv: ['SKIP_X'] } })
-  assert.equal(repeatIn(dir, ['--id', 'go:example.com/m/a:TestBad']).status, 2)
   const noTemplate = repeatIn(dir, ['--id', 'go:example.com/m/a:TestBad'])
+  assert.equal(noTemplate.status, 2, noTemplate.stderr)
   assert.match(noTemplate.stderr, /sin plantilla repeat\.go/)
   assert.equal(repeatIn(dir, ['--id', 'custom:x']).status, 2)
   const forbidden = repeatIn(dir, ['--id', 'node:t.test.mjs'], { SKIP_X: '1' })
@@ -201,25 +209,49 @@ test('refuses a dirty tree, forbidden variables, and an id without template or -
   const dirty = repeatIn(dir, ['--id', 'node:t.test.mjs'])
   assert.equal(dirty.status, 2, dirty.stderr)
   assert.match(dirty.stderr, /sin commitear/)
-  for (const args of [[], ['--id'], ['--id', 'node:t.test.mjs', '--times', '0'], ['--id', 'node:t.test.mjs', '--times', 'x'], ['--list'], ['--id', 'node:t.test.mjs', '--pending']]) {
-    assert.equal(repeatIn(dir, args).status, 2, JSON.stringify(args))
+  assert.deepEqual(records(dir), [])
+})
+
+test('refuses malformed arguments with exit code 2', t => {
+  const { dir } = repo(t)
+  const cases = [
+    [],
+    ['--id'],
+    ['--id', 'node:t.test.mjs', '--times', '0'],
+    ['--id', 'node:t.test.mjs', '--times', 'x'],
+    ['--list'],
+    ['--milestone', 'H1'],
+    ['--id', 'node:t.test.mjs', '--pending'],
+    ['--pending'],
+    ['--pending', '--milestone', 'H1', '--id', 'node:t.test.mjs'],
+    ['--pending', '--milestone', 'H1', '--times', '3'],
+    ['--pending', '--milestone', 'h1'],
+    ['--bogus'],
+  ]
+  for (const args of cases) {
+    const result = repeatIn(dir, args)
+    assert.equal(result.status, 2, `${JSON.stringify(args)}: ${result.stdout}${result.stderr}`)
+    assert.match(result.stderr, /uso:|--times|no es un hito/, JSON.stringify(args))
   }
   assert.deepEqual(records(dir), [])
+})
+
+test('a repeat that changes the code while it runs does not count: exits with 1 and records it as dirty', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'custom:gen', '--command', 'echo x > gen.js', '--times', '3'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stdout, /no cuenta/)
+  const [record] = records(dir)
+  assert.equal(record.ok, true)
+  assert.equal(record.dirty, true)
 })
 
 test('--pending --milestone repeats the missing ids since the opening and --list only lists them', t => {
   const { dir, git } = repo(t)
   const opened = runScript(dir, 'open-milestone', ['--milestone', 'H1'])
   assert.equal(opened.status, 0, opened.stdout + opened.stderr)
-  const sha = git('rev-parse', 'HEAD').trim()
-  const red = (id, failures) =>
-    fs.appendFileSync(
-      runsFilePath(dir),
-      JSON.stringify({ v: 1, id, at: new Date().toISOString(), kind: 'check', command: 'true', sha, code: 'otro-codigo', branch: 'main', dirty: false, ok: false, flaky: false, exitCode: 1, seconds: 1, failures, unidentified: [] }) + '\n',
-    )
-  fs.mkdirSync(path.dirname(runsFilePath(dir)), { recursive: true })
-  red('red-con-prueba', ['node:t.test.mjs'])
-  red('red-vacio', [])
+  writeRed(dir, git, 'red-con-prueba', ['node:t.test.mjs'])
+  writeRed(dir, git, 'red-vacio', [])
   const before = records(dir).length
 
   const listed = repeatIn(dir, ['--pending', '--milestone', 'H1', '--list'])
@@ -243,15 +275,36 @@ test('--pending --milestone repeats the missing ids since the opening and --list
 test('--pending exits with 1 and prints the command to use when an id has no template', t => {
   const { dir, git } = repo(t)
   assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
-  const sha = git('rev-parse', 'HEAD').trim()
-  fs.mkdirSync(path.dirname(runsFilePath(dir)), { recursive: true })
-  fs.appendFileSync(
-    runsFilePath(dir),
-    JSON.stringify({ v: 1, id: 'red-go', at: new Date().toISOString(), kind: 'check', command: 'true', sha, code: 'otro-codigo', branch: 'main', dirty: false, ok: false, flaky: false, exitCode: 1, seconds: 1, failures: ['go:example.com/m/a:TestBad'], unidentified: [] }) + '\n',
-  )
+  writeRed(dir, git, 'red-go', ['go:example.com/m/a:TestBad'])
   const result = repeatIn(dir, ['--pending', '--milestone', 'H1'])
   assert.equal(result.status, 1, result.stdout + result.stderr)
   assert.match(result.stdout, /repeat\.mjs --id go:example\.com\/m\/a:TestBad --command "<orden>"/)
+})
+
+test('--pending does not take a repeat that changed the code for settled and exits with 1', t => {
+  const { dir, git } = repo(t, { repeat: { node: 'echo x > gen.js && true {file}' } })
+  assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  writeRed(dir, git, 'red-con-prueba', ['node:t.test.mjs'])
+  const result = repeatIn(dir, ['--pending', '--milestone', 'H1'])
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const repeats = records(dir).filter(r => r.kind === 'repeat')
+  assert.equal(repeats.length, 1)
+  assert.equal(repeats[0].dirty, true)
+})
+
+test('--pending counts block breakages and unidentified flaky reds as pending', t => {
+  const { dir, git } = repo(t)
+  assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  writeRed(dir, git, 'red-en-bloque', Array.from({ length: 11 }, (_, i) => `node:b${i}.test.mjs`))
+  writeRed(dir, git, 'red-intermitente', [], { flaky: true })
+  const before = records(dir).length
+  const listed = repeatIn(dir, ['--pending', '--milestone', 'H1', '--list'])
+  assert.equal(listed.status, 0, listed.stdout + listed.stderr)
+  assert.match(listed.stdout, /red-en-bloque .*rotura en bloque/)
+  assert.match(listed.stdout, /red-intermitente .*intermitente sin pruebas identificadas/)
+  const repeated = repeatIn(dir, ['--pending', '--milestone', 'H1'])
+  assert.equal(repeated.status, 1, repeated.stdout + repeated.stderr)
+  assert.equal(records(dir).length, before)
 })
 
 test('--pending refuses a milestone that is not open with exit code 2', t => {

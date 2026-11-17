@@ -15,7 +15,7 @@
 // Playwright cuenta una prueba intermitente (`N flaky`: falló y pasó al reintentar).
 // Una vuelta interrumpida (o con un código de `closing.notRunExitCodes`) no registra nada y el script sale con ese
 // código. Corre en cualquier worktree.
-// Códigos de salida: 0 bien, 1 la repetición falló o queda algo pendiente, 2 uso, configuración, variables
+// Códigos de salida: 0 bien, 1 la repetición falló, no cuenta (cambió el código mientras corría) o queda algo pendiente, 2 uso, configuración, variables
 // prohibidas, árbol sucio o estado incorrecto; el de la señal si se interrumpe.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -187,7 +187,8 @@ function requireRunnable(top, config) {
   if (workingState(top).dirty) fail(2, 'repeat: hay cambios sin commitear: la repetición no contaría con cambios sin commitear')
 }
 
-// Ejecuta la repetición y cuenta el resultado; si se interrumpe sale con el código de la señal.
+// Ejecuta la repetición e informa; si se interrumpe sale con el código de la señal. `counted` es que sirve para saldar
+// algo: en verde y sin cambios de código mientras corría (un verde `dirty` no salda nada).
 async function repeatAndReport({ id, command, loops, times, top, config }) {
   console.log(`\n== repeat: ${id}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
   const { exitCode, record } = await repeatOnce({ id, command, loops, times, cwd: top, closing: config.closing })
@@ -196,9 +197,9 @@ async function repeatAndReport({ id, command, loops, times, top, config }) {
     process.exit(exitCode)
   }
   const uncounted = record.dirty ? ' (árbol con cambios de código: no cuenta para el cierre)' : ''
-  console.log(`repeat: ${id} ${record.ok ? 'en verde' : 'en ROJO'}: ${record.passes} de ${record.times} (id ${record.id})${uncounted}`)
+  console.log(`repeat: ${id} ${record.ok ? (record.dirty ? 'en verde pero no cuenta' : 'en verde') : 'en ROJO'}: ${record.passes} de ${record.times} (id ${record.id})${uncounted}`)
   if (!record.ok) console.log(`log: ${path.join(runsDir(top), 'logs', record.id + '.log')}`)
-  return record
+  return { record, counted: record.ok && !record.dirty }
 }
 
 async function repeatId(args, top, config) {
@@ -216,8 +217,8 @@ async function repeatId(args, top, config) {
     plan = { command, loops: command === args.command ? times : 1 }
   }
   requireRunnable(top, config)
-  const record = await repeatAndReport({ id, ...plan, times, top, config })
-  process.exit(record.ok ? 0 : 1)
+  const { counted } = await repeatAndReport({ id, ...plan, times, top, config })
+  process.exit(counted ? 0 : 1)
 }
 
 async function repeatPending(args, top, config) {
@@ -254,8 +255,8 @@ async function repeatPending(args, top, config) {
       pending++
       continue
     }
-    const record = await repeatAndReport({ id, ...result.built, times: repeatTimes, top, config })
-    if (!record.ok) pending++
+    const { counted } = await repeatAndReport({ id, ...result.built, times: repeatTimes, top, config })
+    if (!counted) pending++
   }
   process.exit(pending === 0 ? 0 : 1)
 }
