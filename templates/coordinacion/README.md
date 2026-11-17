@@ -42,7 +42,7 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 - `baseBranch`: la rama de la que salen los worktrees de las tareas y a la que se mergean (`main` si falta).
 - `keepBranches`: ramas del propietario que no son de la cuadrilla y que `clean-check` (y con él `close-milestone`)
   no cuenta como sobrantes, ni a ellas ni a sus worktrees. Cada entrada es un nombre exacto (`develop`) o un prefijo
-  terminado en `*` (`feat/*`); `[]` si no hay.
+  terminado en `*` (`release/*`); `[]` si no hay.
 - `commands.check`: el check único del proyecto (lint, typecheck, test, `evidence-check` y, si hay UI web, el detector
   de impeccable). Obligatorio.
 - `commands.e2e` y `commands.stress`: cadena o `null`. `null` = infraestructura pendiente del H0: el cierre queda

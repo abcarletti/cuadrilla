@@ -42,7 +42,7 @@ contexto previo, siga exactamente donde se quedó la anterior.
   "cuadrillaVersion": "0.1.0",
   "areas": ["BACKEND", "FRONTEND"],
   "baseBranch": "main",
-  "keepBranches": ["develop", "feat/*"],
+  "keepBranches": ["develop", "release/*"],
   "commands": { "check": "npm run check", "e2e": "npm run e2e", "stress": null },
   "e2eTriggers": ["app/", "db/migrations/"]
 }
@@ -53,7 +53,7 @@ contexto previo, siga exactamente donde se quedó la anterior.
 - `baseBranch`: rama de la que salen los worktrees de las tareas, la que se integra antes de mergear y a la que se
   mergea (`main` si falta). Donde la metodología dice «la rama base», es esta.
 - `keepBranches`: ramas del propietario ajenas a la cuadrilla (trabajo en curso que `init` encontró, `develop`, ramas
-  `feat/*` propias…) que `clean-check` y `close-milestone` no cuentan como sobrantes, ni a ellas ni a sus worktrees.
+  `release/*` propias…) que `clean-check` y `close-milestone` no cuentan como sobrantes, ni a ellas ni a sus worktrees.
   Cada entrada es un nombre exacto o un prefijo terminado en `*`; `[]` si no hay. Las ramas de las tareas de la
   cuadrilla nunca van aquí: se borran al mergear.
 - `commands.check`: el check único del proyecto (lint, typecheck, test, `evidence-check` y, si hay UI web, el
