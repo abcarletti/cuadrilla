@@ -37,7 +37,7 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    central: dos planificadores y dos pasadas.
 6. Commit de los planes. Brief de cada coordinador: el agente `cuadrilla:coordinador` más hito, plan, tareas,
    dependencias entre áreas, revisores opus por tarea, el `mode` del preflight (el coordinador carga el mismo
-   `modo-<mode>.md` para lanzar y esperar a implementadores y revisores, que no lanzan a nadie) y los añadidos de
+   fichero de modo de la tabla de `SKILL.md` §2 para lanzar y esperar a implementadores y revisores, que no lanzan a nadie) y los añadidos de
    `.coordinacion/briefs/`.
 7. Lanzar los coordinadores y apuntar el hito en curso en `estado.md`.
 8. Mientras trabajan: el jefe espera sin consumir (una sola espera bloqueante), comprueba por sí mismo la rama base tras

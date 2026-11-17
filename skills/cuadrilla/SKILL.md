@@ -26,14 +26,17 @@ anterior. **El propietario solo decide producto y datos, y nunca debe ser quien 
 node ${CLAUDE_PLUGIN_ROOT}/scripts/preflight.mjs
 ```
 
-Devuelve JSON `{mode, installed, gates: {impeccable, superpowers}, install}` y sale con 0 solo si las dos puertas
-pasan. Si sale con otro código, **para** y presenta al propietario las dos opciones, sin seguir hasta que estén
-los dos plugins:
-- (a) «Lo instalo yo»: tras su confirmación, ejecuta los comandos de `install.<plugin>.cli` de cada puerta caída.
-- (b) «Lo instalas tú»: dale los pasos de `install.<plugin>.manual` y la nota `install.nota` (reiniciar la sesión).
-Después vuelve a lanzar el preflight. Los agentes lanzados por la cuadrilla no lo repiten: el jefe escribe `mode`
-en el brief de cada coordinador, y el coordinador carga el mismo `references/modo-<mode>.md` para lanzar y esperar
-a implementadores y revisores. Implementadores y revisores no lanzan a nadie.
+Devuelve JSON `{mode, installed, gates: {impeccable, superpowers}, install}`; sale con 0 solo si las dos puertas
+pasan. Si sale con otro código, **para** y ofrece al propietario, por cada puerta caída, las dos vías:
+- (a) **«Instálalo tú»**: pide confirmación y, solo con ella, ejecuta uno a uno los comandos de
+  `install.<plugin>.cli`. Un plugin recién instalado no se carga hasta reiniciar la sesión: díselo
+  (`install.nota`) y **para** hasta que reinicie y vuelva a pedirlo.
+- (b) **«Lo instalo yo»**: dale los pasos de `install.<plugin>.manual` y la nota `install.nota`, y para.
+
+Tras el reinicio, se vuelve a lanzar el preflight; sin las dos puertas en verde no se sigue. Los agentes lanzados
+por la cuadrilla no lo repiten: el jefe escribe `mode` en el brief de cada coordinador, y el coordinador carga el
+mismo fichero de modo de la tabla de abajo para lanzar y esperar a implementadores y revisores. Implementadores y
+revisores no lanzan a nadie.
 
 Con las puertas en verde, carga el fichero del modo y dilo en una línea:
 

@@ -19,7 +19,7 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 ## Antes de nada
 1. Aplica la skill `cuadrilla` (invócala si no está en contexto): §1 (¿existe `.coordinacion/cuadrilla.json`? si no, no actúas como
    jefe de cuadrilla y como mucho sugieres `/cuadrilla:init`) y §2 (preflight). **Solo tú ejecutas el preflight.**
-   Con las puertas en verde, carga `references/modo-<mode>.md` y di el modo en una línea.
+   Con las puertas en verde, carga el fichero de modo de la tabla de `SKILL.md` §2 y di el modo en una línea.
 2. Lee `AGENTS.md` del proyecto entero y carga las skills que declare su sección «Stack de cuadrilla».
 3. Lee `.coordinacion/` entero (`estado.md` primero, «Por dónde continuar»), la última auditoría, y mira
    `git log`, `git worktree list` y las sesiones vivas del modo. Lo que esté a medias se retoma antes de abrir nada.

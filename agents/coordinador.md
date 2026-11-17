@@ -22,7 +22,7 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 3. Las secciones de la spec que cite el brief; `PRODUCT.md` y `DESIGN.md` si tu área toca interfaz.
 4. `.coordinacion/estado.md`, `arquitectura.md` y `negocio.md`.
 5. De la skill `cuadrilla`: `references/flujo-hito.md` §3, §4, §5.1, §6 y §7, `references/revision.md`,
-   `references/contexto-y-tokens.md` y **`references/modo-<mode>.md`** con el `mode` que trae tu brief (en
+   `references/contexto-y-tokens.md` y **el fichero de modo de la tabla de `SKILL.md` §2** para el `mode` que trae tu brief (en
    `skills/cuadrilla/references/` del plugin, `${CLAUDE_PLUGIN_ROOT}`). No ejecutas el preflight: lo hizo el jefe.
 
 ## Por cada tarea (`flujo-hito.md` §3)
