@@ -859,3 +859,55 @@ test('end to end: a forged DONE from a branch cut before the first opening and m
   assert.match(forged.stderr, /screens de la evidencia \(false\) no coincide con el merge \(true\)/)
 })
 
+// Un pendiente de H0 se valida con el cuadrilla.json del commit de su línea, no con el de hoy.
+test('checks an H0 pending result against the config of the line’s commit', () => {
+  const evidence = { [MILESTONE_JSON]: milestoneEvidence({ e2e: { pending: 'H0' }, stress: { pending: 'H0' } }) }
+  const asked = []
+  const thenNull = c => (asked.push(c), nullConfig)
+  assert.deepEqual(run({ lines: [pendingLine], evidence, info: milestoneInfo, cfg: config, configAt: thenNull }), [])
+  assert.deepEqual(asked, [COMMIT])
+  // Sin cuadrilla.json válido en ese commit, el pendiente vale.
+  assert.deepEqual(run({ lines: [pendingLine], evidence, info: milestoneInfo, cfg: config, configAt: () => null }), [])
+  // Configurado ya en el commit de la línea: en rojo aunque hoy esté a null.
+  assert.equal(run({ lines: [pendingLine], evidence, info: milestoneInfo, cfg: nullConfig, configAt: () => config }).length, 1)
+  // Una línea sin commitear (la que el script va a commitear) usa la configuración de hoy.
+  const dirty = [ESTADO, MILESTONE_JSON]
+  assert.equal(run({ lines: [pendingLine], evidence, cfg: config, commit: null, dirty, configAt: () => nullConfig }).length, 1)
+  assert.deepEqual(run({ lines: [pendingLine], evidence, cfg: nullConfig, commit: null, dirty, configAt: () => assert.fail('no debe llamarse') }), [])
+  // También en un DONE.
+  const done = { [TASK_JSON]: taskEvidence({ screens: true, e2e: { pending: 'H0' } }) }
+  assert.deepEqual(run({ evidence: done, cfg: config, configAt: () => nullConfig }), [])
+  assert.equal(run({ evidence: done, cfg: nullConfig, configAt: () => config }).length, 1)
+})
+
+test('end to end: an H0 pending e2e written while the command was null stays valid after it is configured', t => {
+  const { dir, git } = repo(t)
+  writeConfig(dir, git)
+  mergeScreenTask(dir, git, 'task', 'a.tsx')
+  writeDone(dir, git, { task: 'APP TASK B1', screens: true, e2e: { pending: 'H0' } })
+  assert.equal(script(dir, 'evidence-check').status, 0)
+  writeConfig(dir, git, { e2e: 'true' })
+  const checked = script(dir, 'evidence-check')
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr)
+})
+
+test('end to end: an H0 pending e2e written while the command was configured is rejected', t => {
+  const { dir, git } = repo(t)
+  writeConfig(dir, git, { e2e: 'true' })
+  mergeScreenTask(dir, git, 'task', 'a.tsx')
+  writeDone(dir, git, { task: 'APP TASK B1', screens: true, e2e: { pending: 'H0' } })
+  const checked = script(dir, 'evidence-check')
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr)
+  assert.match(checked.stderr, /su e2e no está en verde ni pendiente/)
+})
+
+test('end to end: an H0 pending e2e whose commit has no cuadrilla.json stays valid', t => {
+  const { dir, git } = repo(t)
+  git('rm', '-q', '.coordinacion/cuadrilla.json')
+  git('commit', '-q', '-m', 'chore: no config yet')
+  mergeScreenTask(dir, git, 'task', 'a.tsx')
+  writeDone(dir, git, { task: 'APP TASK B1', screens: true, e2e: { pending: 'H0' } })
+  writeConfig(dir, git, { e2e: 'true' })
+  const checked = script(dir, 'evidence-check')
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr)
+})

@@ -68,6 +68,8 @@ contexto previo, siga exactamente donde se quedó la anterior.
   detector de impeccable). Obligatorio.
 - `commands.e2e` y `commands.stress`: cadena o `null`. `null` = infraestructura pendiente del H0: la evidencia
   queda con `"pending": "H0"` y la línea de cierre dice `<H#> CERRADO (pendiente de H0: e2e, stress) …`, nunca verde.
+  Configurar el comando después no invalida los pendientes ya escritos: `evidence-check` los valida con el
+  `cuadrilla.json` del commit de su línea.
 - `e2eTriggers`: prefijos de ruta; si un merge los toca, `task-done` corre antes `commands.e2e`.
 - `closing`: lo que exige el cierre y qué recorta las pruebas; todo con valor por defecto, y un `cuadrilla.json`
   de una versión anterior sin esta clave sigue siendo válido. `minGreenRuns` (30): verdes seguidos sobre el mismo código que pide el

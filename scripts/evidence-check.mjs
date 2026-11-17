@@ -12,6 +12,8 @@
 //   - `screens` de cada DONE que entró en la rama después de la primera apertura (su commit no es ancestro del de la
 //     apertura, venga de la rama que venga) se recalcula con el cuadrilla.json de su commit (los anteriores a la
 //     apertura los escribió un task-done de otra versión).
+//   - Un resultado pendiente de H0 (`{ pending }`) de un DONE o CERRADO vale si el comando estaba a null en el
+//     cuadrilla.json del commit de su línea (o ese commit no tiene uno válido): configurarlo después no lo invalida.
 //   - Para cada CERRADO vigente y estricto (posterior a la primera apertura): sin código nuevo entre su commit y el
 //     final de su tramo, y sin ejecuciones en rojo con pruebas identificadas sobre su código que nadie haya
 //     explicado. La memoria de ejecuciones está en `<git common dir>/cuadrilla/runs.jsonl`. La salida es
@@ -148,7 +150,14 @@ export function validateWithNotes({
       errors.push(`${line}\n  sin evidencia: falta ${file}`)
       continue
     }
-    let problems = checkEvidence(line, evidence, config)
+    const commit = lineCommit(line)
+    // Un pendiente de H0 se valida con el cuadrilla.json del commit que escribió la línea y su evidencia (null si no lo
+    // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
+    // Solo esa regla; el resto, con la configuración de hoy. Una línea sin commitear usa la de hoy, que es la que se
+    // commiteará. Solo se lee si hay algún pendiente.
+    const hasPending = ['e2e', 'stress'].some(key => typeof evidence[key]?.pending === 'string')
+    const pendingConfig = commit !== null && hasPending ? configAt(commit) : config
+    let problems = checkEvidence(line, evidence, config, { pendingConfig })
     if (kind === 'ABIERTO' || kind === 'REABIERTO') {
       // ABIERTO solo abre un hito sin líneas anteriores; REABIERTO solo reabre un CERRADO.
       const before = milestoneState(entries.filter(e => e.index < position), label)
@@ -159,7 +168,6 @@ export function validateWithNotes({
       const closed = entries.findLast(e => e.kind === 'CERRADO' && e.label === label && e.index < position)
       if (!closed || typeof evidence.closedSha !== 'string' || !evidence.closedSha.startsWith(closed.sha)) problems.push(`closedSha no es el del último cierre de ${label}`)
     }
-    const commit = lineCommit(line)
     if (commit === null) {
       // El estado del script justo antes de commitear: exactamente la línea y la evidencia sin commitear.
       if (!sameSet(dirtyPaths, [ESTADO, file])) problems.push(`línea sin commit propio (¿entró en un merge o a mano?): el árbol tampoco tiene exactamente ${ESTADO} y ${file} modificados`)

@@ -129,6 +129,28 @@ test('pending is accepted only when the command is null in the config', () => {
   assert.deepEqual(checkEvidence('H2C CERRADO (pendiente de H0: stress) 2026-11-11 12:00 aaaaaaa', close, { ...configured, commands: { ...configured.commands, stress: null } }), [])
 })
 
+test('pendingConfig decides the pending rule alone, and null accepts any pending result', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const ok = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true, e2e: { pending: 'H0' } }
+  // Escrita cuando el e2e estaba a null: hoy está configurado, pero manda la configuración de entonces.
+  assert.deepEqual(checkEvidence(line, ok, configured, { pendingConfig: { ...configured, commands: { ...configured.commands, e2e: null } } }), [])
+  assert.equal(checkEvidence(line, ok, config, { pendingConfig: configured }).length, 1)
+  // Sin configuración de entonces (commit sin cuadrilla.json o con uno no válido) el pendiente vale.
+  assert.deepEqual(checkEvidence(line, ok, configured, { pendingConfig: null }), [])
+  // Sin el parámetro, la configuración de hoy.
+  assert.equal(checkEvidence(line, ok, configured).length, 1)
+  assert.equal(checkEvidence(line, ok, configured, {}).length, 1)
+  // El resto de reglas sigue con la configuración de hoy: el área de la línea debe estar en la de hoy.
+  assert.match(checkEvidence(line, ok, { ...configured, areas: ['WEB'] }, { pendingConfig: null })[0], /mal formada/)
+  // También en un CERRADO, para e2e y stress.
+  const close = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' } }
+  const closeLine = 'H2C CERRADO (pendiente de H0: e2e, stress) 2026-11-11 12:00 aaaaaaa'
+  assert.equal(checkEvidence(closeLine, close, configured).length, 2)
+  assert.deepEqual(checkEvidence(closeLine, close, configured, { pendingConfig: config }), [])
+  assert.deepEqual(checkEvidence(closeLine, close, configured, { pendingConfig: null }), [])
+  assert.equal(checkEvidence(closeLine, close, config, { pendingConfig: { ...config, commands: { ...config.commands, stress: 's' } } }).length, 1)
+})
+
 test('a CERRADO line may carry the pending-H0 annotation, and only a CERRADO line', () => {
   const re = statusLineRegex(config.areas)
   for (const what of ['e2e', 'stress', 'e2e, stress']) {
