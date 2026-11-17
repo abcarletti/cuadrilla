@@ -208,6 +208,56 @@ test('does not record a Ctrl-C to a runner that traps SIGINT and exits with anot
   assert.deepEqual(records(dir), [])
 })
 
+// Sondea `check` cada 50 ms hasta que devuelva algo distinto de null o venza el plazo (entonces devuelve null).
+async function poll(check, ms = 5000) {
+  const deadline = Date.now() + ms
+  for (;;) {
+    const value = check()
+    if (value !== null || Date.now() > deadline) return value
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+}
+
+const alive = pid => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code !== 'ESRCH'
+  }
+}
+
+for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+  test(`forwards ${signal} to the whole command tree and kills a grandchild in the foreground`, { timeout: 15_000 }, async t => {
+    const pidDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-pid-'))
+    t.after(() => fs.rmSync(pidDir, { recursive: true, force: true }))
+    const pidFile = path.join(pidDir, 'nieto.pid')
+    // El `; true` impide que `sh` haga `exec` del node: así el node es nieto del script, no hijo directo.
+    const script = "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)"
+    const { dir } = repo(t, { check: `'${process.execPath}' -e "${script}" '${pidFile}'; true` })
+    const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), 'check'], { cwd: dir, env: gitEnv, stdio: 'ignore' })
+    const closed = new Promise(resolve => child.on('close', code => resolve(code)))
+    let grandchild = null
+    try {
+      grandchild = await poll(() => {
+        const pid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8')) : 0
+        return pid > 0 ? pid : null
+      })
+      assert.ok(grandchild, 'el nieto no llegó a escribir su pid')
+      child.kill(signal)
+      const dead = await poll(() => (alive(grandchild) ? null : true))
+      assert.equal(dead, true, `el nieto ${grandchild} sigue vivo tras ${signal}`)
+      assert.equal(await closed, exitCode)
+      assert.deepEqual(records(dir), [])
+    } finally {
+      // Ningún huérfano aunque la prueba falle: muerto el nieto, `sh` y run.mjs terminan solos.
+      if (grandchild && alive(grandchild)) process.kill(grandchild, 'SIGKILL')
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      await closed
+    }
+  })
+}
+
 test('says when a green run does not count because the code changed while it ran', t => {
   const { dir } = repo(t, { check: 'mkdir -p src && echo x > src/new.js' })
   const result = runIn(dir, ['check'])

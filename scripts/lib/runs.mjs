@@ -222,19 +222,26 @@ export function parseFailures(output, root) {
 }
 
 // Lanza `sh -c <command>`, copiando la salida (a la salida propia si `echo`). Mientras corre escucha SIGINT, SIGTERM
-// y SIGHUP: los reenvía al hijo y marca `interrupted`.
+// y SIGHUP: los reenvía al grupo de procesos del comando y marca `interrupted`. El comando corre en su propio grupo
+// (`detached`) para que la señal llegue a todo su árbol (`make` y su runner, `cmd; otra`…) y no solo a `sh`. Ese grupo
+// ya no es el de primer plano del terminal: si leyera la entrada se pararía con SIGTTIN, por eso `stdin` se ignora.
 export function runShell(command, { cwd, env = process.env, echo = true }) {
   return new Promise(resolve => {
     const started = Date.now()
     let output = ''
     let interrupted = false
     let received = null
-    const child = spawn('sh', ['-c', command], { cwd, env, stdio: ['inherit', 'pipe', 'pipe'] })
+    const child = spawn('sh', ['-c', command], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
     const forwarders = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => {
       const forward = () => {
         interrupted = true
         received ??= signal
-        child.kill(signal)
+        if (child.pid === undefined) return
+        try {
+          process.kill(-child.pid, signal)
+        } catch {
+          // ESRCH: el grupo ya no existe.
+        }
       }
       process.on(signal, forward)
       return [signal, forward]
