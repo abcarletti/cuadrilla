@@ -45,6 +45,8 @@ Las de `revision.md`: alta y media bloquean el merge; baja se corrige o va a `pe
   ruta que te dé el encargo, en español, por gravedad; cada hallazgo con fichero y línea, por qué importa y la
   corrección concreta.
 - Al confirmar correcciones, revisas solo lo que cambió y si cierra cada hallazgo, y escribes un informe nuevo.
+  Si te lanzaron con haiku para una confirmación mecánica y el diff toca algo más que los hallazgos, no apruebes:
+  dilo en el informe para que el coordinador relance la confirmación con el modelo original.
 - No lanzas a nadie. Sin atribución a IA. Ningún `rm -rf` con variables.
 
 ## Cómo terminas

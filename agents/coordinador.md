@@ -39,7 +39,9 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
    `cuadrilla:revisor-codigo` (opus `xhigh` si el plan lo marca), más `cuadrilla:revisor-diseno` si la tarea crea
    o rehace una pantalla; en tareas de UI pequeñas (ajustes, bajas, textos), un único revisor independiente hace
    código y diseño con la comprobación real de `diseno.md`; `cuadrilla:revisor-docs` si es solo de docs. Los
-   hallazgos vuelven al implementador hasta cero altos y medios.
+   hallazgos vuelven al implementador hasta cero altos y medios. La confirmación de las correcciones va con haiku
+   `medium` si todos los hallazgos a confirmar son mecánicos y ninguno era alto (nunca en diseño ni tras una
+   revisión opus `xhigh`; regla completa en `revision.md`); si no, con el modelo de la revisión original.
 6. `git merge <baseBranch>` en el worktree y repite `commands.check`.
 7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`, en minúsculas
    salvo el título (`merge: h2 backend task b9 add the invoice export`; `hotfix` para un `HOTFIX`): `task-done`

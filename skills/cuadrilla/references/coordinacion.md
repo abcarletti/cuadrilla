@@ -39,7 +39,7 @@ contexto previo, siga exactamente donde se quedó la anterior.
 ```json
 {
   "version": 1,
-  "cuadrillaVersion": "0.1.0",
+  "cuadrillaVersion": "0.2.0",
   "areas": ["BACKEND", "FRONTEND"],
   "baseBranch": "main",
   "keepBranches": ["develop", "release/*"],

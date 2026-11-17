@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "cuadrillaVersion": "0.1.0",
+  "cuadrillaVersion": "0.2.0",
   "areas": ["APP"],
   "baseBranch": "main",
   "keepBranches": [],

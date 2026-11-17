@@ -66,7 +66,10 @@ ventana de uso.
 - **Revisor de código opus `xhigh`**: siempre que la tarea toque seguridad, esquema de datos, permisos, sesión,
   aislamiento entre usuarios u organizaciones, el contrato entre áreas, o un patrón nuevo que otras tareas
   heredarán (p. ej. componentes base).
-- El cambio lo fija **el plan**, tarea a tarea; el coordinador no lo decide sobre la marcha.
+- **Confirmación de correcciones con haiku `medium`**: cuando todos los hallazgos a confirmar son mecánicos y
+  ninguno era alto (regla completa en `revision.md`). Es la única excepción en la que el coordinador elige el modelo
+  sobre la marcha, porque depende del informe y no del plan.
+- Fuera de esa excepción, el cambio lo fija **el plan**, tarea a tarea; el coordinador no lo decide sobre la marcha.
 
 ## Qué lee cada uno antes de empezar
 

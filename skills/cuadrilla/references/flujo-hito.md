@@ -54,7 +54,8 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    plan y el código o escala al jefe; nunca deja que improvise.
 4. Revisión propia del coordinador: diff completo, `commands.check` en el worktree, commits sin atribución.
 5. Revisor independiente (sesión nueva) con la checklist; revisor de diseño si crea o rehace una pantalla. Los
-   hallazgos vuelven al implementador hasta que no quede ninguno alto ni medio.
+   hallazgos vuelven al implementador hasta que no quede ninguno alto ni medio. Si todos los hallazgos a confirmar
+   son mecánicos, la confirmación va con haiku `medium` (`revision.md`).
 6. Integrar la rama base en el worktree (`git merge <baseBranch>`) y repetir `commands.check`.
 7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`, todo en
    minúsculas salvo el título (`merge: h2 backend task b9 add the invoice export`; `hotfix` en lugar de `task` para

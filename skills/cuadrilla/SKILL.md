@@ -87,7 +87,9 @@ Toda sesión se arranca con modelo y esfuerzo explícitos; el valor por defecto 
 | auditor | fable | xhigh |
 
 Cuándo subir: implementador opus solo si la tarea fija un patrón nuevo que otras heredarán; haiku solo en tareas
-mecánicas. El modelo de cada implementador y revisor lo fija el plan, tarea a tarea. Detalle en `references/roles.md`.
+mecánicas. El modelo de cada implementador y revisor lo fija el plan, tarea a tarea. Excepción: la confirmación de
+correcciones va con haiku `medium` cuando todos los hallazgos a confirmar son mecánicos y ninguno era alto (nunca en
+diseño ni tras una revisión opus `xhigh`). Detalle en `references/roles.md` y `references/revision.md`.
 
 ## 5. El ciclo del hito en una página
 

@@ -15,6 +15,13 @@ El propietario nunca debe ser quien detecte un problema técnico.
 **Nada se mergea con hallazgos altos o medios abiertos**, de código ni de diseño. Los hallazgos vuelven al
 implementador y el revisor confirma la corrección.
 
+**Confirmación de correcciones.** Revisa solo lo que cambió y si cierra cada hallazgo, con el mismo modelo que la
+revisión original salvo en un caso: si **todos** los hallazgos a confirmar son mecánicos (un texto, un import o una
+variable sobrante, un nombre, el formato, un comentario desactualizado) y ninguno era alto, la confirmación va con
+`haiku` `medium`. Nunca con haiku en diseño, ni si la revisión original era opus `xhigh`. Si el diff de la
+corrección toca algo más que esos hallazgos, el revisor haiku no aprueba: lo dice, y el coordinador relanza la
+confirmación con el modelo original.
+
 ## Revisor de código: checklist (cada tarea, sesión independiente)
 
 1. **Deprecados y sin mantenimiento**: ninguna API ni paquete deprecado o abandonado, en ningún lenguaje del
