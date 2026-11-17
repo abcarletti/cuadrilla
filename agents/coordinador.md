@@ -41,8 +41,10 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
    código y diseño con la comprobación real de `diseno.md`; `cuadrilla:revisor-docs` si es solo de docs. Los
    hallazgos vuelven al implementador hasta cero altos y medios.
 6. `git merge <baseBranch>` en el worktree y repite `commands.check`.
-7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`; borra worktree
-   y rama con rutas literales; cierra las sesiones que creaste.
+7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`, en minúsculas
+   salvo el título (`merge: h2 backend task b9 add the invoice export`; `hotfix` para un `HOTFIX`): `task-done`
+   rechaza el merge si el asunto no contiene `<área> task <id>` de su tarea. Borra worktree y rama con rutas
+   literales; cierra las sesiones que creaste.
 8. Con el árbol limpio: `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`. Si sale con 1, una
    tarea `fix/` antes de seguir. Sigue sin parar.
 9. Si la tarea desbloquea a otra área, avisa con `<AREA>: <aviso>` por el medio del modo.

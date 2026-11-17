@@ -84,7 +84,8 @@ o datos por usuario, comprobación con dos cuentas. <<Añadidos propios del proy
 El revisor devuelve los hallazgos ordenados por gravedad. Nada se mergea con hallazgos de gravedad alta o media abiertos.
 
 ## Git
-- Commits en inglés, Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`, y `merge:` para los merges `--no-ff` que hace el coordinador).
+- Commits en inglés, Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`, y `merge:` para los merges `--no-ff` que hace el coordinador,
+  con el asunto `merge: <hito> <área> task <id> <título>` en minúsculas salvo el título, que `task-done` comprueba).
 - NUNCA añadir al modelo de IA como coautor ni ninguna línea de atribución («Co-Authored-By: Claude», «Generated with ...»). Regla del propietario, sin excepciones.
 - No hacer push ni crear PRs salvo orden expresa del propietario. El merge a la rama base (`baseBranch` de
   `.coordinacion/cuadrilla.json`) lo hace el coordinador tras revisión.

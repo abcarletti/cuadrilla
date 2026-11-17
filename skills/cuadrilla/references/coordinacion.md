@@ -66,7 +66,7 @@ contexto previo, siga exactamente donde se quedó la anterior.
 
 | Orden | Qué hace |
 |---|---|
-| `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` | Justo tras el merge `--no-ff`: e2e si toca triggers, evidencia y línea `DONE` con hash y hora reales. `<AREA> HOTFIX <id>` para correcciones fuera de plan |
+| `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` | Justo tras el merge `--no-ff` (`merge: <hito> <área> task <id> <título>`, en minúsculas salvo el título; si el asunto no nombra la tarea, sale con 2): e2e si toca triggers, evidencia y línea `DONE` con hash y hora reales. `<AREA> HOTFIX <id>` para correcciones fuera de plan |
 | `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Árbol limpio, `clean-check`, check, e2e y stress; solo si todo pasa, evidencia y línea `CERRADO` |
 | `node .coordinacion/scripts/evidence-check.mjs` | Enganchado al check del proyecto: rechaza un `DONE` o `CERRADO` sin evidencia ni commit del script |
 | `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Worktrees y ramas sobrantes (fuera de `baseBranch`, `keepBranches` y los `--allow`); nunca borra nada |

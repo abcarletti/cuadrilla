@@ -98,8 +98,9 @@ mecánicas. El modelo de cada implementador y revisor lo fija el plan, tarea a t
    → revisor-plan independiente → correcciones aplicadas y diff leído → commit de planes → briefs → coordinadores.
 2. **Ejecutar** (coordinador, por tarea): worktree propio → encargo de la tarea → implementador con TDD → revisión
    propia (diff y `commands.check`) → revisor independiente (más revisor de diseño si crea o rehace una pantalla)
-   hasta cero hallazgos altos y medios → integrar la rama base y repetir el check → merge `--no-ff` → borrar worktree y
-   rama → `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` en el árbol principal.
+   hasta cero hallazgos altos y medios → integrar la rama base y repetir el check → merge `--no-ff` con asunto
+   `merge: <hito> <área> task <id> <título>` (minúsculas salvo el título) → borrar worktree y rama →
+   `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` en el árbol principal.
 3. **Cerrar**: `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` (lo lanza el último coordinador)
    → comprobación propia del jefe sobre el HEAD final → `.coordinacion/` al día → auditor → resumen al propietario
    → **parar** hasta su orden.

@@ -6,7 +6,9 @@
 //
 // Pasos (se para en el primero que falla y no escribe nada):
 //   1. --task cumple /^(<ÁREA>) (TASK|HOTFIX) [A-Za-z0-9-]+$/ con el área en config.areas.   2. Árbol principal y limpio.
-//   3. HEAD es un merge (tiene HEAD^2) cuyo asunto empieza por `merge:`.   4. Rutas de HEAD^1..HEAD.
+//   3. HEAD es un merge (tiene HEAD^2) cuyo asunto empieza por `merge:` y contiene la tarea en minúsculas como
+//      palabras completas (`merge: <hito> <área> task <id> <título>`), para no registrar el merge de otra tarea.
+//   4. Rutas de HEAD^1..HEAD.
 //   5. Si tocan e2eTriggers: commands.e2e (con `sh -c`).   6. Evidencia.   7. Línea de estado.md y commit.
 // Códigos de salida: 0 bien, 1 falló una comprobación, 2 uso, configuración, árbol equivocado o sucio, o HEAD no es el merge.
 import { execFileSync, spawn } from 'node:child_process'
@@ -16,6 +18,12 @@ import { loadConfig } from './lib/config.mjs'
 import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, parseE2E, stamp } from './lib/evidence.mjs'
 
 const USAGE = 'uso: task-done.mjs --task "BACKEND TASK B9"'
+
+// ¿El asunto del merge nombra esta tarea? `APP TASK B9` exige `app task b9` entre espacios o en un extremo.
+// `task` ya cumple /^[A-Z0-9-]+ (TASK|HOTFIX) [A-Za-z0-9-]+$/: no trae caracteres especiales de RegExp.
+export function mergeNamesTask(subject, task) {
+  return new RegExp(`(?:^|\\s)${task.toLowerCase()}(?:\\s|$)`).test(subject)
+}
 
 // ¿Alguna ruta cambiada empieza por un prefijo de e2eTriggers?
 export function touchesE2E(paths, triggers) {
@@ -76,7 +84,11 @@ async function main() {
   } catch {
     isMerge = false
   }
-  if (!isMerge || !git('log', '-1', '--format=%s', 'HEAD').startsWith('merge:')) fail(2, 'task-done: HEAD no es el merge de la tarea')
+  const subject = git('log', '-1', '--format=%s', 'HEAD')
+  if (!isMerge || !subject.startsWith('merge:')) fail(2, 'task-done: HEAD no es el merge de la tarea')
+  if (!mergeNamesTask(subject, task)) {
+    fail(2, `task-done: HEAD («${subject}») no es el merge de «${task}»: el asunto debe ser «merge: <hito> ${task.toLowerCase()} <título>»`)
+  }
 
   const sha = git('rev-parse', 'HEAD')
   const paths = git('diff', '--name-only', 'HEAD^1', 'HEAD').split('\n').filter(Boolean)
@@ -117,5 +129,5 @@ async function main() {
   console.log(`\ntask-done: ${line} (${evidenceFile})`)
 }
 
-// Importado por las pruebas solo expone touchesE2E; ejecutado como script, corre.
+// Importado por las pruebas solo expone touchesE2E y mergeNamesTask; ejecutado como script, corre.
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main()

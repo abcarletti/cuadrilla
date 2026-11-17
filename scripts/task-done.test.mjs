@@ -102,16 +102,44 @@ test('refuses a two-parent HEAD whose subject does not start with merge:', t => 
 
 const c = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
 
-// Deja HEAD como un merge `merge:` cuyo lado de la rama toca `file`.
-function mergeTouching(git, dir, file) {
+// Deja HEAD como un merge `merge:` cuyo lado de la rama toca `file`; por defecto, el merge de APP TASK B9.
+function mergeTouching(git, dir, file, subject = 'merge: h1 app task b9 add the side') {
   git('checkout', '-q', '-b', 'side')
   fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
   fs.writeFileSync(path.join(dir, file), 'x')
   git('add', '-A')
   git(...c, 'commit', '-q', '-m', 'feat: side')
   git('checkout', '-q', 'main')
-  git(...c, 'merge', '-q', '--no-ff', '-m', 'merge: side', 'side')
+  git(...c, 'merge', '-q', '--no-ff', '-m', subject, 'side')
 }
+
+test('refuses a merge: HEAD whose subject is not the merge of this task with exit code 2', t => {
+  const subjects = [
+    'merge: side',
+    'merge: h1 app task b10 another task',
+    'merge: h1 mobile task b9 same id in another area',
+    'merge: h1 app hotfix b9 a hotfix, not the task',
+    'merge: h1 APP TASK B9 uppercase',
+    'merge: h1 app task b9-2 a longer id',
+  ]
+  for (const subject of subjects) {
+    const { dir, git } = repo(t)
+    mergeTouching(git, dir, 'apps/api/x.go', subject)
+    const head = git('rev-parse', 'HEAD')
+    const result = runIn(dir, '--task', 'APP TASK B9')
+    assert.equal(result.status, 2, `${subject}: ${result.stderr}`)
+    assert.match(result.stderr, /no es el merge de «APP TASK B9»/, subject)
+    assert.equal(git('rev-parse', 'HEAD'), head, subject)
+  }
+})
+
+test('accepts the merge of a hotfix whose subject names it', t => {
+  const { dir, git } = repo(t)
+  mergeTouching(git, dir, 'apps/api/x.go', 'merge: h1 app hotfix b9 fix the side')
+  const result = runIn(dir, '--task', 'APP HOTFIX B9')
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8'), /^APP HOTFIX B9 DONE /m)
+})
 
 test('rejects an area that is not in config.areas with exit code 2', t => {
   const { dir } = repo(t)
