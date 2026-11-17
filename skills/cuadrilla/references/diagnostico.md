@@ -11,9 +11,10 @@ agentes o de producto (el resumen de las primeras líneas engaña: las contradic
 
 1. **Instrucciones de agentes**: `CLAUDE.md`, `AGENTS.md`, `.claude/` (`settings*.json`, `agents/`, `skills/`,
    `commands/`), `.cursor/`, `.github/copilot-instructions.md`, `GEMINI.md`, y los `CLAUDE.md`/`AGENTS.md` de
-   subdirectorios (`find . -name CLAUDE.md -o -name AGENTS.md`, sin `node_modules`). Si `CLAUDE.md` importa `@AGENTS.md`,
-   léelos como uno; si no, compáralos línea a línea (`diff` o lectura cruzada). Los de subdirectorios se conservan;
-   si duplican contenido del `AGENTS.md` raíz, se reducen a lo local de su directorio.
+   subdirectorios (`find . -name CLAUDE.md -o -name AGENTS.md`, sin `node_modules`).
+   Si `CLAUDE.md` importa `@AGENTS.md`, léelos como uno; si no, compáralos línea a línea (`diff` o lectura cruzada).
+   Los de subdirectorios se conservan; si duplican contenido del `AGENTS.md` raíz, se reducen a lo local de su
+   directorio.
    Si existe `.coordinacion/` (con o sin `cuadrilla.json`), se lee entero: es lo que hay que integrar (§10 y §10 bis).
 2. **Producto y diseño**: `README*`, `PRODUCT.md`, `DESIGN.md`, `docs/` entero por títulos (specs, ADR, requisitos,
    briefs, planes, mediciones), resúmenes sueltos en la raíz (`NOTES.md`, `TODO.md`, `brief-*.md`…).
@@ -146,8 +147,9 @@ Qué sobra, dónde vive y qué se propone (mover a ... / borrar).
 
 ## Propuesta, fichero a fichero
 | Fichero | Acción (crear, reescribir, reducir, mover, borrar) | Contenido en una línea |
-Incluye `.coordinacion/*`, `cuadrilla.json` (áreas, rama base, ramas que se conservan, comandos), `AGENTS.md`, `CLAUDE.md`, `PRODUCT.md`, `DESIGN.md`,
-`.coordinacion/briefs/`, `.coordinacion/scripts/` y el plan del H0 con su lista de piezas.
+Incluye `.coordinacion/*`, `cuadrilla.json` (áreas, rama base, ramas que se conservan, comandos), `AGENTS.md`,
+`CLAUDE.md`, `PRODUCT.md`, `DESIGN.md`, `.coordinacion/briefs/`, `.coordinacion/scripts/` y el plan del H0 con su
+lista de piezas.
 
 ## Decisiones técnicas tomadas
 Áreas, comandos, qué entra en el H0 y por qué (irán a `decisiones.md`).
@@ -189,8 +191,8 @@ La plantilla trae valores de ejemplo válidos que `init` sustituye siempre por l
   - `stressSuites`: las suites que ejecuta **una vez** `commands.stress` (cada ejecución en verde cuenta tantos
     verdes como suites; 1 por defecto).
   - `notRunExitCodes`: la lista sustituye a la de por defecto: incluye siempre 129, 130 y 143 y añade los códigos con
-    los que el proyecto avisa de «no se ejecutó» (p. ej. un cerrojo de e2e tomado por otra sesión). Una ejecución que sale con uno de ellos no se registra ni como verde ni
-    como rojo.
+    los que el proyecto avisa de «no se ejecutó» (p. ej. un cerrojo de e2e tomado por otra sesión). Una ejecución que
+    sale con uno de ellos no se registra ni como verde ni como rojo.
   - `seedPattern`: `null` por defecto; si el stress imprime su semilla, una expresión regular con un grupo que la
     capture, para que quede en el registro.
   - `forbiddenEnv`: las variables de los comandos de prueba del proyecto que recortan lo que se prueba (filtros,
@@ -243,16 +245,17 @@ Cuando ya existe `.coordinacion/cuadrilla.json`:
 4. Informe con el mismo formato, más una sección «Versiones» (plugin, proyecto, scripts que cambian). Se para y
    espera el visto bueno igual que en el montaje.
 5. **Aplicar**, tras el visto bueno, en el worktree y la rama `chore/cuadrilla-update` (desde la rama por defecto,
-   como el montaje): se vuelven a copiar las guardas que cambian (todos los `.mjs` de `${CLAUDE_PLUGIN_ROOT}/scripts/` salvo
-   `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests), se sube `cuadrillaVersion`, se fijan las claves nuevas de
-   `cuadrilla.json` (§8), se añaden solo las secciones de plantilla que
-   falten sin reescribir lo que hay, y se escribe un plan de H0 solo para las piezas que sigan faltando. Commit
+   como el montaje): se vuelven a copiar las guardas que cambian (todos los `.mjs` de
+   `${CLAUDE_PLUGIN_ROOT}/scripts/` salvo `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests), se sube
+   `cuadrillaVersion`, se fijan las claves nuevas de `cuadrilla.json` (§8), se añaden solo las secciones de plantilla
+   que falten sin reescribir lo que hay, y se escribe un plan de H0 solo para las piezas que sigan faltando. Commit
    `chore: update cuadrilla to <versión>`, sin atribución a IA; merge `--no-ff` solo con el visto bueno del
    propietario. Lo que describe las guardas es de cuadrilla, no del proyecto, y se **reemplaza** por lo de la
    plantilla: el bloque «Guardas de cuadrilla» de `AGENTS.md` y, en `.coordinacion/README.md`, las filas de
    `estado.md`, `evidencias/` y `cuadrilla.json`, la regla 7 y la tabla de guardas. Lo propio del proyecto en esos
-   ficheros no se toca; sin esto, un proyecto con scripts nuevos se quedaría con la documentación vieja. La actualización puede tocar ficheros de la raíz (`AGENTS.md`), que cuentan como código: se hace con
-   un hito abierto. Si no lo hay y el último cierre ya es estricto (el proyecto ya usa `open-milestone`), el jefe
+   ficheros no se toca; sin esto, un proyecto con scripts nuevos se quedaría con la documentación vieja. La
+   actualización puede tocar ficheros de la raíz (`AGENTS.md`), que cuentan como código: se hace con un hito
+   abierto. Si no lo hay y el último cierre ya es estricto (el proyecto ya usa `open-milestone`), el jefe
    abre el siguiente con `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` antes de mergearla.
 6. **Tras el merge de la actualización**, si hay un hito en curso, el jefe lo abre con `open-milestone` (un proyecto
    que viene de 0.2.x aún no tiene esa línea; hasta que exista, las reglas estrictas no rigen). Los cierres
