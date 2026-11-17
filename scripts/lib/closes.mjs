@@ -1,5 +1,7 @@
-// Cierres vigentes de los hitos y código que entra después de un cierre (decisiones 8, 9 y 10 del plan de guardas).
+// Cierres vigentes de los hitos y código que entra después de un cierre (decisiones 8, 9, 10 y 12 del plan de guardas).
 // Todo lo que lee de git y del disco entra por parámetro, para probarlo sin repositorio.
+
+import { unexplainedReds } from './runs.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
 
@@ -88,6 +90,29 @@ export function milestoneOrderProblems({ entries, lineCommit, isAncestor }) {
       problems.push(`${entry.line}\n  línea de hito fuera de orden: su commit no es posterior al de «${prev.line}»`)
     }
     prev = { line: entry.line, commit }
+  }
+  return problems
+}
+
+// Decisión 12: un rojo con pruebas identificadas sobre el código de un cierre vigente y estricto, sin explicar, obliga a
+// reabrir el hito (o a explicar el rojo). Un problema por cierre. Si la evidencia del cierre falta o su sha no vale, no
+// se pregunta por su código: ya lo dice `codeAfterCloseProblems`.
+//   readEvidence(entry)   evidencia de la línea, o null.
+//   codeOf(sha)           `codeHash` del commit.
+//   records               la memoria de ejecuciones.
+export function redRunProblems({ entries, readEvidence, codeOf, records }) {
+  const problems = []
+  for (const { entry, strict } of vigentCloses(entries)) {
+    if (!strict) continue
+    const evidence = readEvidence(entry)
+    if (!closeShaOk(evidence, entry)) continue
+    const reds = unexplainedReds(records, codeOf(evidence.sha)).filter(r => r.failures.length > 0)
+    if (reds.length === 0) continue
+    const shown = reds.slice(0, MAX_PATHS).map(r => `${r.id} (${r.kind}, ${r.failures.slice(0, 3).join(', ')}${r.failures.length > 3 ? '…' : ''})`).join('; ')
+    const rest = reds.length > MAX_PATHS ? ` y ${reds.length - MAX_PATHS} más` : ''
+    problems.push(
+      `${entry.line}\n  hay ejecuciones en rojo sin explicar sobre el código del cierre: ${shown}${rest}\n  se reabre el hito (node .coordinacion/scripts/reopen-milestone.mjs --milestone ${entry.label}) o, si fue del entorno, se explica (node .coordinacion/scripts/runs.mjs explain --run <id> --reason <texto>)`,
+    )
   }
   return problems
 }

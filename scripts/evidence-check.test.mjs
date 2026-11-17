@@ -1,8 +1,13 @@
 // Pruebas de evidence-check.mjs: validate recibe todo lo que lee de git y del disco, así que se prueba sin git.
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { linesAfterMarker, validate } from './evidence-check.mjs'
-import { COMMIT_SUBJECT, MARKER } from './lib/evidence.mjs'
+import { COMMIT_SUBJECT, MARKER, evidencePath, statusEntries } from './lib/evidence.mjs'
 
 const SHA = 'a'.repeat(40)
 const COMMIT = 'b'.repeat(40)
@@ -12,7 +17,7 @@ const TASK_JSON = '.coordinacion/evidencias/tareas/aaaaaaa.json'
 const MILESTONE_JSON = '.coordinacion/evidencias/H2C-aaaaaaa.json'
 const ESTADO = '.coordinacion/estado.md'
 
-const config = { areas: ['BACKEND', 'FRONTEND'], commands: { check: 'c', e2e: 'e', stress: 's' } }
+const config = { areas: ['BACKEND', 'FRONTEND'], commands: { check: 'c', e2e: 'e', stress: 's' }, e2eTriggers: ['apps/web/'] }
 const nullConfig = { ...config, commands: { check: 'c', e2e: null, stress: null } }
 
 const taskLine = `${TASK} DONE ${AT} aaaaaaa`
@@ -32,15 +37,41 @@ const milestoneEvidence = (over = {}) => ({
   ...over,
 })
 
-// Entorno por defecto: una línea DONE correcta. Cada prueba cambia lo que necesita.
-function run({ lines, evidence = {}, info, changed = ['.coordinacion/estado.md'], dirty = [], commit = COMMIT, cfg = config } = {}) {
-  const files = { [TASK_JSON]: taskEvidence(), [MILESTONE_JSON]: milestoneEvidence(), ...evidence }
+// Todo lo que lee `validate`, con valores coherentes por defecto: las evidencias de las líneas existen, están en
+// git tal como están en disco y la memoria está vacía. Cada prueba cambia lo que necesita.
+function validateWith({ lines, files, commits, infoOf, changedPaths, isAncestor = () => true, dirty = [], cfg = config, ...over }) {
+  const readRaw = p => (files[p] ? JSON.stringify(files[p]) + '\n' : null)
+  const evidenceFiles = statusEntries(lines, cfg.areas).map(e => evidencePath(e.label, e.kind, e.sha.slice(0, 7))).filter(f => files[f])
   return validate({
     config: cfg,
-    lines: lines ?? [taskLine],
+    lines,
+    allLines: [MARKER, ...lines],
     readEvidence: p => files[p] ?? null,
-    lineCommit: () => commit,
-    commitInfo: () => ({
+    lineCommit: commits,
+    commitInfo: infoOf,
+    changedPaths,
+    isAncestor,
+    dirtyPaths: dirty,
+    evidenceFiles,
+    addedEvidenceFiles: evidenceFiles,
+    readRaw,
+    evidenceAt: (c, f) => readRaw(f),
+    configAt: () => cfg,
+    estadoAt: () => MARKER + '\n',
+    codeOf: sha => `code-of-${sha}`,
+    records: [],
+    ...over,
+  })
+}
+
+// Entorno por defecto: una línea DONE correcta.
+function run({ lines, evidence = {}, info, changed = ['.coordinacion/estado.md'], dirty = [], commit = COMMIT, cfg = config, ...over } = {}) {
+  const files = { [TASK_JSON]: taskEvidence(), [MILESTONE_JSON]: milestoneEvidence(), ...evidence }
+  return validateWith({
+    lines: lines ?? [taskLine],
+    files,
+    commits: () => commit,
+    infoOf: () => ({
       subject: COMMIT_SUBJECT.task(TASK),
       files: [ESTADO, TASK_JSON],
       parents: [SHA],
@@ -48,8 +79,9 @@ function run({ lines, evidence = {}, info, changed = ['.coordinacion/estado.md']
       ...info,
     }),
     changedPaths: () => changed,
-    isAncestor: () => true,
-    dirtyPaths: dirty,
+    dirty,
+    cfg,
+    ...over,
   })
 }
 
@@ -205,17 +237,16 @@ const REOPEN_SHA = 'b'.repeat(40)
 const openEvidence = (over = {}) => ({ kind: 'open', milestone: 'H2C', sha: SHA, recordedAt: AT, offset: '+0100', ...over })
 const reopenEvidence = (over = {}) => ({ kind: 'reopen', milestone: 'H2C', sha: REOPEN_SHA, closedSha: SHA, recordedAt: AT, offset: '+0100', codePaths: ['src/a.js'], redRuns: [], ...over })
 
-function runOpen({ lines, evidence = {}, commits, infos, isAncestor = () => true }) {
-  const files = { [OPEN_JSON]: openEvidence(), [REOPEN_JSON]: reopenEvidence(), [MILESTONE_JSON]: milestoneEvidence(), ...evidence }
-  return validate({
-    config,
+function runOpen({ lines, evidence = {}, commits, infos, isAncestor = () => true, changed = () => [], ...over }) {
+  const files = { [OPEN_JSON]: openEvidence(), [REOPEN_JSON]: reopenEvidence(), [MILESTONE_JSON]: milestoneEvidence(), [TASK_JSON]: taskEvidence(), ...evidence }
+  return validateWith({
     lines,
-    readEvidence: p => files[p] ?? null,
-    lineCommit: line => commits[line] ?? null,
-    commitInfo: sha => ({ time: '2026-11-11T12:30:00+01:00', ...infos[sha] }),
-    changedPaths: () => [],
+    files,
+    commits: line => commits[line] ?? null,
+    infoOf: sha => ({ time: '2026-11-11T12:30:00+01:00', ...infos[sha] }),
+    changedPaths: changed,
     isAncestor,
-    dirtyPaths: [],
+    ...over,
   })
 }
 
@@ -297,4 +328,330 @@ test('rejects milestone lines whose commits are out of order', () => {
   assert.equal(errors.length, 1)
   assert.match(errors[0], /línea de hito fuera de orden/)
   assert.match(errors[0], /H2C CERRADO/)
+})
+
+// Evidencia huérfana, borrada o editada, y marcador.
+test('rejects evidence that names no line of estado.md', () => {
+  const extra = '.coordinacion/evidencias/H9-ddddddd.json'
+  const errors = run({ evidenceFiles: [TASK_JSON, extra], addedEvidenceFiles: [TASK_JSON, extra] })
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /evidencia sin línea/)
+  assert.match(errors[0], /H9-ddddddd\.json/)
+  // Su línea está encima del marcador (proyecto adoptado): sin error.
+  const above = 'H9 CERRADO 2026-11-01 10:00 ddddddd'
+  assert.deepEqual(run({ allLines: [above, MARKER, taskLine], evidenceFiles: [TASK_JSON, extra], addedEvidenceFiles: [TASK_JSON, extra] }), [])
+})
+
+test('rejects deleted evidence', () => {
+  const gone = '.coordinacion/evidencias/H9-ddddddd.json'
+  const errors = run({ addedEvidenceFiles: [TASK_JSON, gone] })
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /evidencia borrada/)
+  assert.match(errors[0], /H9-ddddddd\.json/)
+})
+
+test('rejects evidence that differs from the one its line’s commit wrote', () => {
+  const asked = []
+  const errors = run({
+    evidenceAt: (c, f) => (asked.push([c, f]), JSON.stringify(taskEvidence({ screens: true })) + '\n'),
+  })
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /modificada/)
+  assert.deepEqual(asked, [[COMMIT, TASK_JSON]])
+  // Borrada y vuelta a añadir editada: el commit de la línea manda, no el último alta.
+  const onDisk = JSON.stringify(taskEvidence()) + '\n'
+  const readded = run({ addedEvidenceFiles: [TASK_JSON, TASK_JSON], evidenceAt: c => (c === COMMIT ? '{"kind":"task"}\n' : onDisk) })
+  assert.equal(readded.length, 1)
+  assert.match(readded[0], /modificada/)
+  // Una línea sin commit propio no se compara.
+  assert.deepEqual(run({ commit: null, dirty: [TASK_JSON, ESTADO], evidenceAt: () => 'otra cosa' }), [])
+})
+
+test('rejects a marker that appears twice', () => {
+  assert.throws(() => linesAfterMarker([MARKER, taskLine, MARKER].join('\n')), /2 veces/)
+  assert.deepEqual(linesAfterMarker(['a', MARKER, taskLine].join('\n')), [taskLine])
+})
+
+test('rejects a status line added above the marker after the first opening line', () => {
+  const above = 'H3 CERRADO 2026-11-20 10:00 abcdef1'
+  const withoutIt = ['previo', MARKER, ''].join('\n')
+  const withIt = ['previo', above, MARKER, ''].join('\n')
+  const lines = [openLine]
+  const base = { lines, allLines: [above, MARKER, ...lines], commits: { [openLine]: 'o1' }, infos: { o1: { subject: 'docs: record h2c open', files: [ESTADO, OPEN_JSON], parents: [SHA] } } }
+  const errors = runOpen({ ...base, estadoAt: c => (c === 'o1' ? withoutIt : null) })
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /encima del marcador/)
+  assert.match(errors[0], /H3 CERRADO 2026-11-20 10:00 abcdef1/)
+  // La línea ya estaba encima del marcador cuando se abrió: sin error.
+  assert.deepEqual(runOpen({ ...base, estadoAt: () => withIt }), [])
+  // Sin ninguna línea ABIERTO/REABIERTO no rige.
+  assert.deepEqual(run({ allLines: [above, MARKER, taskLine], estadoAt: () => withoutIt }), [])
+  // La prosa que no es una línea bien formada no cuenta.
+  const prose = 'FRONTEND CERRADO 2026-11-20 10:00: texto'
+  assert.deepEqual(runOpen({ ...base, allLines: [prose, MARKER, ...lines], estadoAt: () => withoutIt }), [])
+  // Cuenta la primera apertura, también una REABIERTO.
+  const reopenBase = { lines: [reopenLine], allLines: [above, MARKER, reopenLine], commits: { [reopenLine]: 'o3' } }
+  assert.match(runOpen({ ...reopenBase, infos: {}, estadoAt: () => withoutIt }).join('\n'), /encima del marcador/)
+})
+
+test('recomputes screens with the config of the line’s commit, only after the first opening line', () => {
+  const taskInfo = { subject: COMMIT_SUBJECT.task(TASK), files: [ESTADO, TASK_JSON], parents: [SHA] }
+  const open1 = { subject: 'docs: record h2c open', files: [ESTADO, OPEN_JSON], parents: [SHA] }
+  const commits = { [openLine]: 'o1', [taskLine]: 'o5' }
+  const merge = 'd'.repeat(40)
+  const infos = { o1: open1, o5: taskInfo, [SHA]: { parents: [merge] } }
+  const base = { lines: [openLine, taskLine], commits, infos, changed: () => ['apps/web/a.tsx'] }
+  const errors = runOpen(base)
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /screens/)
+  // El trigger se añadió solo al cuadrilla.json actual: el del commit de la línea manda.
+  const asked = []
+  const today = { ...config, e2eTriggers: ['apps/web/', 'apps/api/'] }
+  assert.deepEqual(runOpen({ ...base, changed: () => ['apps/api/a.go'], cfg: today, configAt: c => (asked.push(c), { ...config }) }), [])
+  assert.deepEqual(asked, ['o5'])
+  // Sin cuadrilla.json válido en ese commit no se recalcula.
+  assert.deepEqual(runOpen({ ...base, configAt: () => null }), [])
+  // Se pregunta por el primer padre del merge de la evidencia.
+  const pairs = []
+  runOpen({ ...base, changed: (a, b) => (pairs.push([a, b]), []) })
+  assert.ok(pairs.some(([a, b]) => a === merge && b === SHA))
+  // Decide el commit, no la posición: un DONE cuyo commit desciende del de la primera apertura se recalcula aunque su
+  // línea esté delante de ella; uno cuyo commit es anterior a la apertura se escribió con otras reglas y no, esté donde esté.
+  const descends = runOpen({ ...base, lines: [taskLine, openLine] })
+  assert.equal(descends.length, 1)
+  assert.match(descends[0], /screens/)
+  const older = (a, b) => !(a === 'o1' && b === 'o5')
+  assert.deepEqual(runOpen({ ...base, lines: [taskLine, openLine], isAncestor: older }), [])
+  assert.deepEqual(runOpen({ ...base, isAncestor: older }), [])
+  // Sin ninguna apertura (proyecto 0.2.1) tampoco.
+  assert.deepEqual(run({ changed: ['apps/web/a.tsx'] }), [])
+  // Solo si el único padre del commit de la línea es el sha de la evidencia: con otro padre no se llama a git con él.
+  const odd = runOpen({ ...base, infos: { ...infos, o5: { ...taskInfo, parents: ['c'.repeat(40)] } }, changed: () => assert.fail('no debe llamarse') })
+  assert.equal(odd.length, 1)
+  assert.match(odd[0], /padre/)
+})
+
+// Código y rojos después de un cierre.
+const OPEN3_JSON = '.coordinacion/evidencias/H3-ABIERTO-ccccccc.json'
+const open3Line = `H3 ABIERTO ${AT} ccccccc`
+const closeInfo = { subject: COMMIT_SUBJECT.milestone('H2C'), files: [ESTADO, MILESTONE_JSON], parents: ['c'.repeat(40)] }
+const open1Info = { subject: 'docs: record h2c open', files: [ESTADO, OPEN_JSON], parents: [SHA] }
+const reopenInfo = { subject: 'docs: record h2c reopen', files: [ESTADO, REOPEN_JSON], parents: [REOPEN_SHA] }
+const open3Info = { subject: 'docs: record h3 open', files: [ESTADO, OPEN3_JSON], parents: ['c'.repeat(40)] }
+const open3Evidence = { [OPEN3_JSON]: { kind: 'open', milestone: 'H3', sha: 'c'.repeat(40), recordedAt: AT, offset: '+0100' } }
+const closeCommits = { [openLine]: 'o1', [milestoneLine]: 'o2', [reopenLine]: 'o3', [open3Line]: 'o4' }
+const closeInfos = { o1: open1Info, o2: closeInfo, o3: reopenInfo, o4: open3Info }
+const runClose = (lines, over = {}) => runOpen({ lines, commits: closeCommits, infos: closeInfos, evidence: { ...open3Evidence, ...over.evidence }, ...over })
+
+test('rejects code after a strict vigent close and accepts a reopen or the next opening', () => {
+  const codeUntil = end => (a, b) => (b === end ? ['src/a.js'] : [])
+  // Código hasta HEAD.
+  const toHead = runClose([openLine, milestoneLine], { changed: codeUntil('HEAD') })
+  assert.equal(toHead.length, 1)
+  assert.match(toHead[0], /hay código posterior al cierre/)
+  assert.match(toHead[0], /reopen-milestone/)
+  // Solo documentación.
+  assert.deepEqual(runClose([openLine, milestoneLine], { changed: (a, b) => (b === 'HEAD' ? ['docs/x.md'] : []) }), [])
+  // Un REABIERTO posterior: el cierre ya no es vigente.
+  assert.deepEqual(runClose([openLine, milestoneLine, reopenLine], { changed: codeUntil('HEAD') }), [])
+  // Código antes del siguiente ABIERTO de otro hito: error; después de él, no.
+  const before = runClose([openLine, milestoneLine, open3Line], { changed: codeUntil('o4') })
+  assert.equal(before.length, 1)
+  assert.match(before[0], /hay código posterior al cierre/)
+  assert.deepEqual(runClose([openLine, milestoneLine, open3Line], { changed: codeUntil('HEAD') }), [])
+  // Un cierre anterior a la primera apertura no se vigila.
+  assert.deepEqual(runClose([milestoneLine, open3Line], { changed: codeUntil('HEAD') }), [])
+})
+
+test('rejects an unexplained red with failures on a strict vigent close', () => {
+  const red = (over = {}) => ({ v: 1, id: 'r1', at: '2026-11-11T13:00:00.000Z', kind: 'check', sha: 'x', code: `code-of-${SHA}`, ok: false, dirty: false, failures: ['go:a:T'], unidentified: [], ...over })
+  const note = { v: 1, id: 'n1', at: '2026-11-11T13:05:00.000Z', kind: 'note', run: 'r1', reason: 'entorno' }
+  const errors = runClose([openLine, milestoneLine], { records: [red()] })
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /H2C CERRADO/)
+  assert.match(errors[0], /reopen-milestone/)
+  assert.match(errors[0], /runs\.mjs explain/)
+  assert.match(errors[0], /r1/)
+  // Explicado, sin pruebas identificadas, de otro código o sucio: nada.
+  assert.deepEqual(runClose([openLine, milestoneLine], { records: [red(), note] }), [])
+  assert.deepEqual(runClose([openLine, milestoneLine], { records: [red({ failures: [], unidentified: ['go:b'] })] }), [])
+  assert.deepEqual(runClose([openLine, milestoneLine], { records: [red({ code: 'otro' })] }), [])
+  // Cierre reabierto o anterior a la primera apertura: nada.
+  assert.deepEqual(runClose([openLine, milestoneLine, reopenLine], { records: [red()] }), [])
+  assert.deepEqual(runClose([milestoneLine, open3Line], { records: [red()] }), [])
+})
+
+// De punta a punta, sobre un repositorio git temporal con los scripts copiados a `.coordinacion/scripts/`.
+const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
+const gitEnv = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@example.com',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@example.com',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+}
+
+// Copia a `.coordinacion/scripts/` todos los `.mjs` de `scripts/` y `scripts/lib/` salvo los `*.test.mjs`.
+function copyScripts(coord) {
+  for (const sub of ['', 'lib']) {
+    fs.mkdirSync(path.join(coord, 'scripts', sub), { recursive: true })
+    for (const f of fs.readdirSync(path.join(scriptsDir, sub))) {
+      if (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) fs.copyFileSync(path.join(scriptsDir, sub, f), path.join(coord, 'scripts', sub, f))
+    }
+  }
+}
+
+function repo(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-evidence-check-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: gitEnv })
+  git('init', '-q', '-b', 'main')
+  const coord = path.join(dir, '.coordinacion')
+  copyScripts(coord)
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null }, e2eTriggers: [] }))
+  fs.writeFileSync(path.join(coord, 'estado.md'), `## H1\nprevio\n${MARKER}\n\n## Por dónde continuar\n1. x\n`)
+  git('add', '-A')
+  git('commit', '-q', '-m', 'chore: first')
+  return { dir, git }
+}
+
+const script = (dir, name, ...args) => spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts', `${name}.mjs`), ...args], { encoding: 'utf8', cwd: dir, env: gitEnv })
+
+test('end to end: a code commit after a close turns the check red until the milestone is reopened', t => {
+  const { dir, git } = repo(t)
+  assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
+  const closed = script(dir, 'close-milestone', '--milestone', 'H1')
+  assert.equal(closed.status, 0, closed.stdout + closed.stderr)
+  assert.equal(script(dir, 'evidence-check').status, 0)
+  fs.mkdirSync(path.join(dir, 'src'))
+  fs.writeFileSync(path.join(dir, 'src/a.js'), 'x')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'feat: code after the close')
+  const red = script(dir, 'evidence-check')
+  assert.equal(red.status, 1, red.stdout + red.stderr)
+  assert.match(red.stderr, /reopen-milestone/)
+  const reopened = script(dir, 'reopen-milestone', '--milestone', 'H1')
+  assert.equal(reopened.status, 0, reopened.stdout + reopened.stderr)
+  const green = script(dir, 'evidence-check')
+  assert.equal(green.status, 0, green.stdout + green.stderr)
+})
+
+// Reglas añadidas en la revisión.
+test('rejects an ABIERTO or REABIERTO line above the marker', () => {
+  const lines = [milestoneLine]
+  const commits = { [openLine]: 'o1', [milestoneLine]: 'o2' }
+  const infos = { o1: open1Info, o2: closeInfo }
+  // Marcador movido por debajo de la apertura, o de todas las líneas del hito.
+  for (const allLines of [[openLine, MARKER, milestoneLine], [openLine, milestoneLine, MARKER]]) {
+    const errors = runOpen({ lines: allLines.at(-1) === MARKER ? [] : lines, allLines, commits, infos })
+    assert.ok(errors.some(e => /ABIERTO encima del marcador/.test(e) && e.includes(openLine)), errors.join('\n'))
+  }
+  // Una apertura falsa y commiteada encima del marcador.
+  assert.match(runOpen({ lines: [milestoneLine], allLines: [reopenLine, MARKER, milestoneLine], commits, infos }).join('\n'), /REABIERTO encima del marcador/)
+  // La prosa que menciona ABIERTO no es una línea de estado.
+  assert.deepEqual(run({ allLines: ['H2C ABIERTO 2026-11-11 09:50: alcance', MARKER, taskLine] }), [])
+})
+
+test('the base of the above-the-marker rule is the first opening that has a commit', () => {
+  const above = 'H3 CERRADO 2026-11-20 10:00 abcdef1'
+  const withIt = ['previo', above, MARKER, ''].join('\n')
+  const withoutIt = ['previo', MARKER, ''].join('\n')
+  const lines = [openLine, open3Line]
+  const base = { lines, allLines: [above, MARKER, ...lines], infos: { o1: open1Info, o4: open3Info }, evidence: open3Evidence }
+  // Con dos aperturas manda la primera: ahí la línea aún no estaba encima.
+  const first = runOpen({ ...base, commits: { [openLine]: 'o1', [open3Line]: 'o4' }, estadoAt: c => (c === 'o1' ? withoutIt : withIt) })
+  assert.equal(first.length, 1)
+  assert.match(first[0], /encima del marcador/)
+  // Una apertura sin commitear puesta la primera no anula la regla.
+  const fake = runOpen({ ...base, lines: [open3Line, openLine], allLines: [above, MARKER, open3Line, openLine], commits: { [openLine]: 'o1' }, estadoAt: () => withoutIt })
+  assert.ok(fake.some(e => /encima del marcador/.test(e)), fake.join('\n'))
+  // Si estado.md no se puede leer en ese commit, falla en cerrado.
+  const unreadable = runOpen({ ...base, commits: { [openLine]: 'o1', [open3Line]: 'o4' }, estadoAt: () => null })
+  assert.equal(unreadable.length, 1)
+  assert.match(unreadable[0], /no se puede leer .*estado\.md/)
+})
+
+test('says how to fix evidence whose line is no longer recognised', () => {
+  const orphan = '.coordinacion/evidencias/tareas/eeeeeee.json'
+  const errors = run({ evidenceFiles: [TASK_JSON, orphan], addedEvidenceFiles: [TASK_JSON, orphan] })
+  assert.match(errors[0], /config\.areas/)
+})
+
+
+test('end to end: moving the marker below the opening lines does not switch the strict rules off', t => {
+  const { dir, git } = repo(t)
+  assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
+  assert.equal(script(dir, 'close-milestone', '--milestone', 'H1').status, 0)
+  fs.mkdirSync(path.join(dir, 'src'))
+  fs.writeFileSync(path.join(dir, 'src/a.js'), 'x')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'feat: code after the close')
+  assert.equal(script(dir, 'evidence-check').status, 1)
+  const file = path.join(dir, '.coordinacion/estado.md')
+  const moved = fs.readFileSync(file, 'utf8').split('\n').filter(l => l.trim() !== MARKER)
+  moved.splice(moved.findIndex(l => l.startsWith('## Por dónde continuar')), 0, MARKER)
+  fs.writeFileSync(file, moved.join('\n'))
+  git('add', '-A')
+  git('commit', '-q', '-m', 'docs: tidy estado')
+  const result = script(dir, 'evidence-check')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /encima del marcador/)
+})
+
+test('end to end: a green check prints nothing to stderr, and invalid memory lines only warn', t => {
+  const { dir } = repo(t)
+  assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
+  const clean = script(dir, 'evidence-check')
+  assert.equal(clean.status, 0, clean.stderr)
+  assert.equal(clean.stderr, '')
+  const memory = path.join(dir, '.git/cuadrilla/runs.jsonl')
+  fs.mkdirSync(path.dirname(memory), { recursive: true })
+  fs.writeFileSync(memory, '{"v":1,"id":"cortado\n')
+  const warned = script(dir, 'evidence-check')
+  assert.equal(warned.status, 0, warned.stderr)
+  assert.match(warned.stderr, /1 línea.*runs\.jsonl/)
+  assert.match(warned.stderr, /runs\.mjs status/)
+})
+
+test('end to end: moving a forged DONE above the first opening does not skip the screens recomputation', t => {
+  const { dir, git } = repo(t)
+  const coord = path.join(dir, '.coordinacion')
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null }, e2eTriggers: ['apps/web/'] }))
+  git('commit', '-q', '-am', 'chore: triggers')
+  assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
+  git('checkout', '-q', '-b', 'task')
+  fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'apps/web/a.tsx'), 'x')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'feat: screen')
+  git('checkout', '-q', 'main')
+  git('merge', '-q', '--no-ff', '-m', 'merge: h1 app task b1 screen', 'task')
+  // Un DONE hecho a mano con screens:false (task-done habría puesto true).
+  const sha = git('rev-parse', 'HEAD').trim()
+  const recordedAt = execFileSync('date', ['+%Y-%m-%d %H:%M'], { encoding: 'utf8' }).trim()
+  const offset = execFileSync('date', ['+%z'], { encoding: 'utf8' }).trim()
+  const file = `.coordinacion/evidencias/tareas/${sha.slice(0, 7)}.json`
+  fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true })
+  fs.writeFileSync(path.join(dir, file), JSON.stringify({ kind: 'task', task: 'APP TASK B1', sha, recordedAt, offset, screens: false, e2e: null }) + '\n')
+  const estado = path.join(coord, 'estado.md')
+  const line = `APP TASK B1 DONE ${recordedAt} ${sha.slice(0, 7)}`
+  const insertAt = (text, at) => {
+    const rows = text.split('\n').filter(l => l !== line)
+    rows.splice(at(rows), 0, line)
+    return rows.join('\n')
+  }
+  fs.writeFileSync(estado, insertAt(fs.readFileSync(estado, 'utf8'), rows => rows.findIndex(l => l.startsWith('## Por dónde continuar')) - 1))
+  git('add', '-A')
+  git('commit', '-q', '-m', 'docs: record app task b1 done')
+  const forged = script(dir, 'evidence-check')
+  assert.equal(forged.status, 1, forged.stdout + forged.stderr)
+  assert.match(forged.stderr, /screens/)
+  // La misma línea, justo debajo del marcador y encima de H1 ABIERTO.
+  fs.writeFileSync(estado, insertAt(fs.readFileSync(estado, 'utf8'), rows => rows.indexOf(MARKER) + 1))
+  git('commit', '-q', '-am', 'docs: tidy estado')
+  const moved = script(dir, 'evidence-check')
+  assert.equal(moved.status, 1, moved.stdout + moved.stderr)
+  assert.match(moved.stderr, /screens/)
 })

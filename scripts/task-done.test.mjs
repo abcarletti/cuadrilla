@@ -276,3 +276,42 @@ test('task-done runs its e2e without the make variables', t => {
   const result = spawnSync(process.execPath, [script, '--task', 'APP TASK B9'], { encoding: 'utf8', cwd: dir, env: { ...process.env, MAKEFLAGS: 'X=1', MAKELEVEL: '1' } })
   assert.equal(result.status, 0, result.stderr)
 })
+
+// Un merge que mueve un fichero fuera de un trigger, o que añade uno con tildes dentro de él, sigue siendo de pantallas:
+// task-done y evidence-check calculan las rutas del merge con la misma función (`-z --no-renames`).
+const scriptsDir = path.dirname(script)
+const withMarker = dir => {
+  fs.writeFileSync(path.join(dir, '.coordinacion/estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+}
+const sideThen = (git, dir, change, subject = 'merge: h1 app task b9 add the side') => {
+  git('checkout', '-q', '-b', 'side')
+  change()
+  git('add', '-A')
+  git(...c, 'commit', '-q', '-m', 'feat: side')
+  git('checkout', '-q', 'main')
+  git(...c, 'merge', '-q', '--no-ff', '-m', subject, 'side')
+}
+
+for (const [name, setup, change] of [
+  ['moves a file out of a trigger', dir => { fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true }); fs.writeFileSync(path.join(dir, 'apps/web/a.tsx'), 'contenido de la pantalla\n'.repeat(20)) }, dir => { fs.mkdirSync(path.join(dir, 'apps/other'), { recursive: true }); fs.renameSync(path.join(dir, 'apps/web/a.tsx'), path.join(dir, 'apps/other/a.tsx')) }],
+  ['adds a file with accents inside a trigger', () => {}, dir => { fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true }); fs.writeFileSync(path.join(dir, 'apps/web/configuración.tsx'), 'x') }],
+]) {
+  test(`a merge that ${name} is a screens task and passes evidence-check`, t => {
+    const { dir, git } = repo(t)
+    git('config', 'core.quotePath', 'true')
+    withMarker(dir)
+    setup(dir)
+    git('add', '-A')
+    git(...c, 'commit', '-q', '-m', 'chore: setup')
+    const opened = spawnSync(process.execPath, [path.join(scriptsDir, 'open-milestone.mjs'), '--milestone', 'H1'], { encoding: 'utf8', cwd: dir })
+    assert.equal(opened.status, 0, opened.stderr)
+    sideThen(git, dir, () => change(dir))
+    const result = runIn(dir, '--task', 'APP TASK B9')
+    assert.equal(result.status, 0, result.stderr)
+    const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
+    const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/tareas/${sha}.json`), 'utf8'))
+    assert.equal(evidence.screens, true)
+    const check = spawnSync(process.execPath, [path.join(scriptsDir, 'evidence-check.mjs')], { encoding: 'utf8', cwd: dir })
+    assert.equal(check.status, 0, check.stdout + check.stderr)
+  })
+}

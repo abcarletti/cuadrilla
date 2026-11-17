@@ -1,7 +1,7 @@
 // Pruebas de closes.mjs: cierres vigentes y código posterior al cierre, sin git (todo entra por parámetro).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { codeAfterCloseProblems, milestoneOrderProblems, vigentCloses } from './closes.mjs'
+import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, vigentCloses } from './closes.mjs'
 import { statusEntries } from './evidence.mjs'
 
 const AREAS = ['APP']
@@ -174,4 +174,36 @@ test('milestoneOrderProblems skips lines without a commit and compares with the 
   assert.match(bad[0], /H2 ABIERTO/)
   assert.match(bad[0], /«H1 ABIERTO /)
   assert.deepEqual(milestoneOrderProblems({ entries: [], ...orderOf({}) }), [])
+})
+
+test('redRunProblems lists the red runs of each strict vigent close only', () => {
+  const lines = [`H0 CERRADO ${at} 0000000`, `H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`, `H2 ABIERTO ${at} 3333333`, `H2 CERRADO ${at} 4444444`, `H2 REABIERTO ${at} 5555555`]
+  const entries = statusEntries(lines, AREAS)
+  const red = (id, code, over = {}) => ({ v: 1, id, at: '2026-11-17T11:00:00.000Z', kind: 'check', sha: 's', code, ok: false, dirty: false, failures: ['go:a:T'], unidentified: [], ...over })
+  const records = [
+    red('r0', 'code-0'), // cierre anterior a la primera apertura: no es estricto
+    red('r1', 'code-2'),
+    red('r1b', 'code-2', { failures: [] }), // sin pruebas identificadas: no cuenta
+    red('r1c', 'code-2', { dirty: true }), // árbol sucio: no cuenta
+    red('r2', 'code-4'), // cierre reabierto después: no es vigente
+    { v: 1, id: 'n1', at: '2026-11-17T11:05:00.000Z', kind: 'note', run: 'r1c', reason: 'x' },
+    red('r3', 'code-2'),
+    { v: 1, id: 'n2', at: '2026-11-17T11:06:00.000Z', kind: 'note', run: 'r3', reason: 'entorno' }, // explicado
+  ]
+  const asked = []
+  const problems = redRunProblems({
+    entries,
+    readEvidence: entry => ({ sha: entry.sha.repeat(6).slice(0, 40) }),
+    codeOf: sha => (asked.push(sha), `code-${sha[0]}`),
+    records,
+  })
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /H1 CERRADO/)
+  assert.match(problems[0], /r1\b/)
+  assert.doesNotMatch(problems[0], /r1b|r1c|r3|r0|r2/)
+  assert.match(problems[0], /reopen-milestone\.mjs --milestone H1/)
+  assert.match(problems[0], /runs\.mjs explain/)
+  assert.deepEqual(asked, ['2'.repeat(40)])
+  // Sin evidencia válida del cierre no se pregunta por su código (ya lo dice codeAfterCloseProblems).
+  assert.deepEqual(redRunProblems({ entries, readEvidence: () => null, codeOf: () => assert.fail('no debe llamarse'), records }), [])
 })

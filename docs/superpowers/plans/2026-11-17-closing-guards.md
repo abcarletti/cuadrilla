@@ -146,8 +146,12 @@ que se hizo distinto de su propuesta, al final.
     `evidence-check` (y con él el check del proyecto) falla hasta que se reabre el hito o se explica el rojo.
 13. **Evidencias.** Cada JSON de `.coordinacion/evidencias/` es la evidencia de una línea bien formada de
     `estado.md`; ninguno se borra; cada uno es idéntico al que escribió el commit de su línea; el marcador aparece una
-    vez y, desde la primera línea `ABIERTO`/`REABIERTO`, no aparecen líneas de estado nuevas encima de él; `screens`
-    se recalcula con el `cuadrilla.json` del commit de la línea; un `CERRADO` estricto exige evidencia v2, apertura
+    vez, ninguna línea `ABIERTO`/`REABIERTO` bien formada está encima de él (solo las escriben los scripts, debajo) y,
+    desde la primera línea `ABIERTO`/`REABIERTO` con commit, no aparecen líneas de estado nuevas encima de él; `screens`
+    se recalcula con el `cuadrilla.json` del commit de la línea, solo en los `DONE` cuyo commit desciende del de la
+    primera línea `ABIERTO`/`REABIERTO` con commit (como la decisión 9: los anteriores los escribió un `task-done` de otra
+    versión; decide el commit, no la posición de la línea en el fichero) y solo si el
+    único padre del commit de la línea es el `sha` de la evidencia; un `CERRADO` estricto exige evidencia v2, apertura
     previa, `code` y rama correctos, mínimo de verdes del `cuadrilla.json` de su commit y, si la memoria tiene
     registros anteriores al cierre, los ids que cita y, recalculado con esa memoria, que los verdes llegaban y no
     quedaban rojos sin explicar ni pruebas sin repetir. Las líneas de hito (`ABIERTO`, `REABIERTO`, `CERRADO`) de
