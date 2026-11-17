@@ -271,6 +271,15 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
   })
 }
 
+// Guarda la salida de una ejecución en rojo en `<memoria>/logs/<id>.log` y devuelve la ruta.
+export function writeRunLog(cwd, id, output) {
+  const logs = path.join(runsDir(cwd), 'logs')
+  fs.mkdirSync(logs, { recursive: true })
+  const file = path.join(logs, `${id}.log`)
+  fs.writeFileSync(file, output)
+  return file
+}
+
 // Ejecuta `command`, y salvo que se interrumpa o no llegue a ejecutarse (`closing.notRunExitCodes`) lo registra.
 // Una muerte por señal (SIGSEGV, SIGKILL…) no es una interrupción: `exitCode` ya vale 128 + señal y, si ese código
 // no está en `notRunExitCodes`, es un rojo como cualquier otro. Si el árbol o el código cambian mientras corre, la
@@ -302,9 +311,7 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
     if (seed && seed[1] !== undefined) record.seed = seed[1]
   }
   if (!ok) {
-    const logs = path.join(runsDir(cwd), 'logs')
-    fs.mkdirSync(logs, { recursive: true })
-    fs.writeFileSync(path.join(logs, `${record.id}.log`), output)
+    writeRunLog(cwd, record.id, output)
   }
   return { exitCode, seconds, output, record: appendRun(runsFile(cwd), record) }
 }

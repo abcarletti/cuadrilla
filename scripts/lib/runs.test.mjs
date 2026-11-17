@@ -26,6 +26,7 @@ import {
   unexplainedReds,
   unresolvedReds,
   workingState,
+  writeRunLog,
 } from './runs.mjs'
 
 const gitEnv = {
@@ -180,6 +181,15 @@ test('runsDir and runsFile point inside the git common dir, shared by every work
   assert.equal(runsDir(dir), path.join(dir, '.git', 'cuadrilla'))
   assert.equal(runsDir(other), path.join(dir, '.git', 'cuadrilla'))
   assert.equal(runsFile(other), path.join(dir, '.git', 'cuadrilla', 'runs.jsonl'))
+})
+
+test('writeRunLog writes the log of a red run under the shared memory directory and returns its path', t => {
+  const { dir, git } = repo(t)
+  const other = path.join(dir, 'wt')
+  git('worktree', 'add', '-q', '-b', 'feat/x', other)
+  const file = writeRunLog(other, 'abc-123', 'la salida\n')
+  assert.equal(file, path.join(dir, '.git', 'cuadrilla', 'logs', 'abc-123.log'))
+  assert.equal(fs.readFileSync(file, 'utf8'), 'la salida\n')
 })
 
 test('appendRun and readRuns round-trip and skip a corrupted line', t => {
