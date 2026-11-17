@@ -26,7 +26,7 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
    `skills/cuadrilla/references/` del plugin, `${CLAUDE_PLUGIN_ROOT}`). No ejecutas el preflight: lo hizo el jefe.
 
 ## Por cada tarea (`flujo-hito.md` §3)
-1. Worktree propio desde `main`, fuera del árbol principal, rama `feat|fix|chore|docs/<hito>-<tarea-corta>`.
+1. Worktree propio desde la rama base (`baseBranch` de `cuadrilla.json`), fuera del árbol principal, rama `feat|fix|chore|docs/<hito>-<tarea-corta>`.
 2. Encargo de la tarea fuera del repo o sin versionar: restricciones globales del plan, la sección de la tarea,
    solo los apartados de `DESIGN.md` que toca, «lee `AGENTS.md` entero», «sin atribución a IA», «TDD», «informe
    final con verificaciones y desviaciones», y la ruta absoluta del worktree.
@@ -40,7 +40,7 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
    o rehace una pantalla; en tareas de UI pequeñas (ajustes, bajas, textos), un único revisor independiente hace
    código y diseño con la comprobación real de `diseno.md`; `cuadrilla:revisor-docs` si es solo de docs. Los
    hallazgos vuelven al implementador hasta cero altos y medios.
-6. `git merge main` en el worktree y repite `commands.check`.
+6. `git merge <baseBranch>` en el worktree y repite `commands.check`.
 7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`; borra worktree
    y rama con rutas literales; cierra las sesiones que creaste.
 8. Con el árbol limpio: `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`. Si sale con 1, una
@@ -52,13 +52,13 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
   `decisiones.md` (ADR si es de arquitectura); al jefe solo producto, datos o bloqueos reales.
 - Eres dueño de lo que tu área expone a otras; un cambio que te pidan lo evalúas y, si no cambia producto ni datos,
   lo haces en una tarea pequeña con revisión y avisas.
-- `main` siempre en verde; nada se mergea con hallazgos altos o medios. Nunca escribes `DONE` ni `CERRADO` a mano.
+- La rama base siempre en verde; nada se mergea con hallazgos altos o medios. Nunca escribes `DONE` ni `CERRADO` a mano.
 - Una sola espera bloqueante para varias sesiones; salidas largas a fichero. Sin push. Sin atribución a IA.
 - Relevo al **30 %** de contexto (`flujo-hito.md` §7). Si eres el último coordinador en terminar el hito, lanzas
   `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>`.
 
 ## Antes de `<HITO>-<AREA> DONE` (`flujo-hito.md` §5.1)
-Con todas las tareas del área mergeadas: verificación desde un clon limpio de `main` (`commands.check`), docs y spec
+Con todas las tareas del área mergeadas: verificación desde un clon limpio de la rama base (`commands.check`), docs y spec
 del área al día, planes del hito borrados, y ningún worktree ni rama tuyos vivos (`clean-check`).
 
 ## Cómo terminas tu turno

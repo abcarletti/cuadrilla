@@ -76,7 +76,8 @@ montaje: pregunta.
 
 ### 5. Montaje (tras el visto bueno)
 
-1. Rama por defecto: `git symbolic-ref --short refs/remotes/origin/HEAD` sin el `origin/`; si falla, `main`.
+1. Rama por defecto: `git symbolic-ref --short refs/remotes/origin/HEAD` sin el `origin/`; si falla, la del árbol
+   principal (`git -C <árbol principal> branch --show-current`).
    Worktree desde ella: `git worktree add ../<repo>-worktrees/chore-cuadrilla-init -b chore/cuadrilla-init <rama>`, o el
    comando de worktrees del modo (fichero de modo del paso 2). Todo el montaje ocurre ahí; el árbol principal y las
    ramas abiertas no se tocan.
@@ -90,7 +91,9 @@ montaje: pregunta.
    técnicas del informe), `arquitectura.md`, `negocio.md`, `pendientes.md` (lo que el diagnóstico aplaza),
    `flujo-agentes.md` (áreas y su alcance) y `briefs/LEEME.md` más los añadidos propios del proyecto, si los hay.
 4. **`cuadrilla.json`** según `diagnostico.md` §8: `cuadrillaVersion` = `version` de
-   `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`; comandos que no existan aún, `null`.
+   `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`; `baseBranch` = la rama por defecto del paso 1;
+   `keepBranches` = las ramas abiertas apuntadas en `estado.md` como trabajo en curso; comandos que no existan aún,
+   `null`.
 5. **`AGENTS.md`** como fuente única. Si no existe, desde la plantilla; si existe, se completa con las secciones de
    la plantilla que le falten, sin pisar lo que dice. Lo propio del proyecto que hoy esté en `CLAUDE.md` (u otros
    ficheros de agentes) se mueve a `AGENTS.md` antes; nada se pierde. Después `CLAUDE.md` queda en una sola línea:
@@ -128,5 +131,5 @@ H0 con `/cuadrilla:siguiente`.
 | «No hay e2e: pongo `npm run e2e` y ya lo harán» | `null` y tarea del H0; nunca un comando que no existe. |
 | «`DESIGN.md` lo escribo yo, es rápido» | Con la skill `impeccable`, en el montaje. |
 | «Ya hay un `.coordinacion/` propio: lo sustituyo por las plantillas» | Adopción: se completa sin pisar (`diagnostico.md` §10 bis). |
-| «Recojo esa rama a medias en el montaje» | Ramas y worktrees abiertos se apuntan en `estado.md` y no se tocan. |
+| «Recojo esa rama a medias en el montaje» | Ramas y worktrees abiertos se apuntan en `estado.md` y en `keepBranches`, y no se tocan. |
 | «Ha contestado las preguntas: monto y mergeo» | Montar y mergear piden visto bueno explícito, cada uno el suyo. |

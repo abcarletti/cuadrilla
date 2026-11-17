@@ -27,16 +27,16 @@ const config = {
   e2eTriggers: [],
 }
 
-function repo(t, commands = {}) {
+function repo(t, commands = {}, extra = {}, branch = 'main') {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-close-milestone-')))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: gitEnv })
-  git('init', '-q', '-b', 'main')
+  git('init', '-q', '-b', branch)
   const coord = path.join(dir, '.coordinacion')
   fs.mkdirSync(path.join(coord, 'scripts', 'lib'), { recursive: true })
   for (const f of ['close-milestone.mjs', 'clean-check.mjs', 'evidence-check.mjs']) fs.copyFileSync(path.join(scriptsDir, f), path.join(coord, 'scripts', f))
   for (const f of ['config.mjs', 'evidence.mjs']) fs.copyFileSync(path.join(scriptsDir, 'lib', f), path.join(coord, 'scripts', 'lib', f))
-  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, commands: { ...config.commands, ...commands } }))
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra, commands: { ...config.commands, ...commands } }))
   fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
@@ -75,6 +75,16 @@ test('stops at clean-check when an orphan branch remains, writing nothing', t =>
   const result = runIn(dir, '--milestone', 'H1')
   assert.equal(result.status, 1, result.stderr)
   assert.equal(git('log', '--format=%s').trim(), 'chore: first')
+})
+
+test('respects baseBranch and keepBranches: closes on develop with a kept owner branch and worktree', t => {
+  const { dir, git } = repo(t, {}, { baseBranch: 'develop', keepBranches: ['feat/*', 'release'] }, 'develop')
+  git('branch', 'release')
+  git('worktree', 'add', '-q', '-b', 'feat/owner', path.join(os.tmpdir(), path.basename(dir) + '-owner-wt'))
+  t.after(() => fs.rmSync(path.join(os.tmpdir(), path.basename(dir) + '-owner-wt'), { recursive: true, force: true }))
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(git('log', '-1', '--format=%s').trim(), 'docs: record h1 close evidence')
 })
 
 test('with e2e and stress null it records pending H0 and the status line says so', t => {

@@ -10,7 +10,7 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 
 | Fichero | Qué contiene | Quién lo actualiza y cuándo |
 |---|---|---|
-| `cuadrilla.json` | Configuración de cuadrilla del proyecto: áreas, comandos y rutas que disparan el e2e | `/cuadrilla:init`; el jefe si cambian áreas o comandos |
+| `cuadrilla.json` | Configuración de cuadrilla del proyecto: áreas, rama base, ramas que se conservan, comandos y rutas que disparan el e2e | `/cuadrilla:init`; el jefe si cambian áreas o comandos |
 | `estado.md` | Hitos hechos, hito en curso con sus tareas, bloqueos, último merge y **«## Por dónde continuar»**. Debajo del marcador `<!-- evidencia obligatoria desde aquí -->` solo escriben los scripts | Coordinadores en cada merge (vía `task-done`); el jefe al abrir y cerrar hitos |
 | `decisiones.md` | Registro cronológico de decisiones de producto y datos (propietario) y técnicas relevantes (jefe y coordinadores), con el porqué | Quien decide, en el momento |
 | `negocio.md` | Glosario del dominio y reglas de negocio vigentes, resumidas para operar | El jefe al cerrar cada hito; cualquiera que descubra una regla que falta |
@@ -39,6 +39,10 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 
 - `areas`: una por coordinador, en mayúsculas (`^[A-Z][A-Z0-9-]*$`). Son las de `<ÁREA> TASK <id>` y
   `<HITO>-<ÁREA> DONE`; un área que no esté aquí la rechaza `task-done`.
+- `baseBranch`: la rama de la que salen los worktrees de las tareas y a la que se mergean (`main` si falta).
+- `keepBranches`: ramas del propietario que no son de la cuadrilla y que `clean-check` (y con él `close-milestone`)
+  no cuenta como sobrantes, ni a ellas ni a sus worktrees. Cada entrada es un nombre exacto (`develop`) o un prefijo
+  terminado en `*` (`feat/*`); `[]` si no hay.
 - `commands.check`: el check único del proyecto (lint, typecheck, test, `evidence-check` y, si hay UI web, el detector
   de impeccable). Obligatorio.
 - `commands.e2e` y `commands.stress`: cadena o `null`. `null` = infraestructura pendiente del H0: el cierre queda
@@ -54,7 +58,7 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 | `node .coordinacion/scripts/task-done.mjs --task "<ÁREA> TASK <id>"` | Justo tras el merge `--no-ff`: e2e si toca rutas de `e2eTriggers`, evidencia y línea `DONE` con hash y hora reales. `<ÁREA> HOTFIX <id>` para correcciones fuera de plan |
 | `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Árbol limpio, `clean-check`, check, e2e y stress; solo si todo pasa, evidencia y línea `CERRADO` |
 | `node .coordinacion/scripts/evidence-check.mjs` | Enganchado al check del proyecto: rechaza un `DONE` o `CERRADO` sin evidencia ni commit del script |
-| `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Worktrees y ramas sobrantes; nunca borra nada |
+| `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Worktrees y ramas sobrantes (fuera de `baseBranch`, `keepBranches` y los `--allow`); nunca borra nada |
 
 Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto. La guarda es fricción y trazabilidad,
 no una firma: lo que se pueda falsear a mano lo vigila la revisión.

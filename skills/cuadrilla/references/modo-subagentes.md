@@ -26,7 +26,7 @@ jefe (sesión principal) ─ Agent tool ─> coordinador (cuadrilla:coordinador)
 ## Worktrees
 El coordinador crea cada worktree con git y pasa su **ruta absoluta** en el encargo; el agente trabaja solo ahí:
 ```
-git worktree add <ruta-absoluta-worktree> -b <rama> main
+git worktree add <ruta-absoluta-worktree> -b <rama> <baseBranch>
 git worktree remove <ruta-absoluta-worktree> && git branch -d <rama>
 ```
 El encargo del implementador y de cada revisor dice: «Trabaja solo en `<ruta-absoluta-worktree>`; no toques el

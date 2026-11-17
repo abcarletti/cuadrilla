@@ -21,7 +21,7 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 1. `AGENTS.md` del proyecto entero; carga las skills de su sección «Stack de cuadrilla» (las de stack móvil traen
    cómo se arranca en simulador).
 2. `PRODUCT.md` y `DESIGN.md` enteros.
-3. El encargo de la tarea y el diff de la rama frente a `main`.
+3. El encargo de la tarea y el diff de la rama frente a la rama base (`baseBranch` de `cuadrilla.json`).
 4. De la skill `cuadrilla`: `references/diseno.md` y `references/revision.md` (en `skills/cuadrilla/references/`
    del plugin, `${CLAUDE_PLUGIN_ROOT}`).
 5. Invoca las skills `impeccable` y `web-design-guidelines` antes de mirar nada.

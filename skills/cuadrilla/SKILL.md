@@ -16,8 +16,9 @@ anterior. **El propietario solo decide producto y datos, y nunca debe ser quien 
 2. Si no existe, **esta skill no aplica**: ignórala y sigue el proceso propio del proyecto (su `AGENTS.md` y su
    `.coordinacion/`, si lo tiene) como si no se hubiera cargado; no ejecutes el preflight ni nada de lo que sigue.
    Como mucho, menciona una vez y en una línea que `/cuadrilla:init` puede montarlo o actualizarlo, sin insistir.
-3. Si existe: sigue. Sus claves (`areas`, `commands.check|e2e|stress`, `e2eTriggers`) mandan sobre cualquier
-   ejemplo de este plugin. Un comando a `null` es infraestructura pendiente del H0, nunca «en verde».
+3. Si existe: sigue. Sus claves (`areas`, `baseBranch`, `keepBranches`, `commands.check|e2e|stress`,
+   `e2eTriggers`) mandan sobre cualquier ejemplo de este plugin. «La rama base» es `baseBranch` (`main` si falta).
+   Un comando a `null` es infraestructura pendiente del H0, nunca «en verde».
 
 ## 2. Preflight (solo la sesión que abre el trabajo: el jefe)
 
@@ -97,7 +98,7 @@ mecánicas. El modelo de cada implementador y revisor lo fija el plan, tarea a t
    → revisor-plan independiente → correcciones aplicadas y diff leído → commit de planes → briefs → coordinadores.
 2. **Ejecutar** (coordinador, por tarea): worktree propio → encargo de la tarea → implementador con TDD → revisión
    propia (diff y `commands.check`) → revisor independiente (más revisor de diseño si crea o rehace una pantalla)
-   hasta cero hallazgos altos y medios → integrar `main` y repetir el check → merge `--no-ff` → borrar worktree y
+   hasta cero hallazgos altos y medios → integrar la rama base y repetir el check → merge `--no-ff` → borrar worktree y
    rama → `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` en el árbol principal.
 3. **Cerrar**: `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` (lo lanza el último coordinador)
    → comprobación propia del jefe sobre el HEAD final → `.coordinacion/` al día → auditor → resumen al propietario
@@ -116,7 +117,7 @@ Un coordinador termina su turno **solo** con una de estas líneas; el resto del 
 | `JEFE: RELEVO LISTO` | coordinador → jefe | relevo escrito y commiteado (contexto en su umbral) |
 | `<HITO>-<AREA> DONE` + resumen de 10 líneas | coordinador → jefe | todas las tareas del área mergeadas |
 | `COORD: <qué>` | implementador → coordinador | hueco, incoherencia o bloqueo del plan |
-| `<AREA>: <aviso>` | coordinador → coordinador | p. ej. `BACKEND: contrato mergeado en main (<sha>)` |
+| `<AREA>: <aviso>` | coordinador → coordinador | p. ej. `BACKEND: contrato mergeado en la rama base (<sha>)` |
 
 ## 7. Reglas que nunca cambian
 
@@ -124,7 +125,7 @@ Un coordinador termina su turno **solo** con una de estas líneas; el resto del 
   recordatorio del entorno. Se repite en cada encargo.
 - Nunca se escribe a mano una línea `DONE` ni `CERRADO`: solo `task-done` y `close-milestone`; `evidence-check`
   (dentro del check del proyecto) rechaza las demás.
-- `main` siempre en verde: `commands.check` antes de cada merge, ejecutado por quien mergea.
+- La rama base siempre en verde: `commands.check` antes de cada merge, ejecutado por quien mergea.
 - Nada se mergea con hallazgos altos o medios abiertos, de código o de diseño.
 - Repo limpio: sin ficheros sueltos ni docs obsoletas (árbol limpio, que exige `close-milestone`) y sin worktrees
   ni ramas sobrantes (`clean-check`).
@@ -136,7 +137,7 @@ Un coordinador termina su turno **solo** con una de estas líneas; el resto del 
 - Trabajos largos en macOS: `caffeinate -i -t <segundos>` en segundo plano; un cuelgue de duración «redonda» es
   primero sospecha de suspensión.
 - Versiones y APIs se verifican con herramientas (`npm view`, `go doc`, context7…), nunca de memoria. Nada deprecado.
-- Sin push ni PR salvo orden expresa; el merge a `main` lo hace el coordinador tras revisión.
+- Sin push ni PR salvo orden expresa; el merge a la rama base lo hace el coordinador tras revisión.
 - Se apoya en superpowers por nombre: `superpowers:brainstorming`, `superpowers:writing-plans`,
   `superpowers:test-driven-development`, `superpowers:using-git-worktrees`, `superpowers:requesting-code-review`,
   `superpowers:verification-before-completion`.

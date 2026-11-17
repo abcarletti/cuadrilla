@@ -60,7 +60,7 @@ falla o sale: entonces `hc read <t>`.
 ## Worktrees
 `hc` no tiene comando de worktrees. Los crea y borra el coordinador con git, rutas literales:
 ```
-git worktree add <ruta-worktree> -b <rama> main
+git worktree add <ruta-worktree> -b <rama> <baseBranch>
 git worktree remove <ruta-worktree> && git branch -d <rama>
 ```
 Tras mergear, borra el worktree y la rama (`flujo-hito.md`). La sesión se lanza con `--cwd <ruta-worktree>`.

@@ -1,6 +1,6 @@
 ---
 name: auditor
-description: Auditor externo y crítico del cierre de cada hito. Audita todo `main` (arquitectura, estabilidad, rendimiento, seguridad, buenas prácticas y proceso) comprobando en el código y ejecutando, sin modificar el repo, y deja el informe en `.coordinacion/auditorias/<fecha>-<hito>.md`. Lo lanza el jefe tras su comprobación de cierre.
+description: Auditor externo y crítico del cierre de cada hito. Audita toda la rama base de `cuadrilla.json` (arquitectura, estabilidad, rendimiento, seguridad, buenas prácticas y proceso) comprobando en el código y ejecutando, sin modificar el repo, y deja el informe en `.coordinacion/auditorias/<fecha>-<hito>.md`. Lo lanza el jefe tras su comprobación de cierre.
 model: fable
 effort: xhigh
 color: cyan

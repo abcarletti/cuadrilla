@@ -8,8 +8,8 @@
   guarda mecánica o punto de la checklist), no solo el fallo.
 - **Jefe** (`cuadrilla:jefe`, sesión principal): encarga la spec y los planes del hito, revisa el plan con un
   revisor independiente, escribe los briefs, lanza y supervisa coordinadores, relaciona áreas, comprueba por sí
-  mismo `main` tras cada merge relevante (tests, migraciones, diffs de dependencias), mantiene `.coordinacion/`,
-  cierra el hito y resume al propietario. No implementa tareas del plan.
+  mismo la rama base (`baseBranch`) tras cada merge relevante (tests, migraciones, diffs de dependencias), mantiene
+  `.coordinacion/`, cierra el hito y resume al propietario. No implementa tareas del plan.
 - **Planificador** (`cuadrilla:planificador`): escribe el plan cerrado del hito, uno por área que vaya a tener
   coordinador, con interfaces explícitas entre áreas. Usa `superpowers:writing-plans`. Verifica con herramientas
   cada API y versión que cite y mide la huella de dependencias en un módulo de prueba. Después aplica en el sitio
@@ -73,10 +73,10 @@ ventana de uso.
 | Rol | Lee |
 |---|---|
 | Jefe al abrir hito | `.coordinacion/` entero, `AGENTS.md`, la spec del hito, la última auditoría |
-| Planificador y revisor de planes | `AGENTS.md`, `.coordinacion/` (estado, decisiones, arquitectura, negocio), spec del hito, código de `main` |
+| Planificador y revisor de planes | `AGENTS.md`, `.coordinacion/` (estado, decisiones, arquitectura, negocio), spec del hito, código de la rama base |
 | Coordinador | `AGENTS.md` entero, su brief, su plan, las secciones de la spec que cita el brief |
 | Implementador | `AGENTS.md` entero y su encargo de tarea (no el plan entero) |
 | Revisores | `AGENTS.md`, el encargo de la tarea, el diff; diseño: además `PRODUCT.md` y `DESIGN.md` |
-| Auditor | `.coordinacion/`, `AGENTS.md`, spec, ADR, y todo `main` |
+| Auditor | `.coordinacion/`, `AGENTS.md`, spec, ADR, y toda la rama base |
 
 Todos cargan además las skills de stack que declare el `AGENTS.md` del proyecto (sección «Stack de cuadrilla»).

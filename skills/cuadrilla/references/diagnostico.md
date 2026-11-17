@@ -24,8 +24,9 @@ agentes o de producto (el resumen de las primeras líneas engaña: las contradic
 4. **Comandos y guardas**: scripts de los manifiestos y del `Makefile`, configuración de lint (`eslint.config.*`,
    `biome.json`, `.golangci.yml`), de tests (`vitest.config.*`, `jest.config.*`, `playwright.config.*`), CI
    (`.github/workflows/`, `.gitlab-ci.yml`), hooks (`.husky/`, `lefthook.yml`).
-5. **Historia y trabajo vivo**: `git log --oneline -30`, `git branch -a`, `git worktree list`, `git status --short`.
-   Ramas y worktrees abiertos son trabajo en curso: se apuntan, no se tocan.
+5. **Historia y trabajo vivo**: `git log --oneline -30`, `git branch -a`, `git worktree list`, `git status --short`,
+   y la rama por defecto (`git symbolic-ref --short refs/remotes/origin/HEAD` sin el `origin/`; si falla, la del
+   árbol principal). Ramas y worktrees abiertos son trabajo en curso: se apuntan, no se tocan.
 6. **Código, por muestreo**: estructura de primer nivel de cada app o paquete y las dependencias que de verdad se
    importan. Sirve para contrastar lo que dicen los docs, no para auditar el código.
 
@@ -143,7 +144,7 @@ Qué sobra, dónde vive y qué se propone (mover a ... / borrar).
 
 ## Propuesta, fichero a fichero
 | Fichero | Acción (crear, reescribir, reducir, mover, borrar) | Contenido en una línea |
-Incluye `.coordinacion/*`, `cuadrilla.json` (áreas, comandos), `AGENTS.md`, `CLAUDE.md`, `PRODUCT.md`, `DESIGN.md`,
+Incluye `.coordinacion/*`, `cuadrilla.json` (áreas, rama base, ramas que se conservan, comandos), `AGENTS.md`, `CLAUDE.md`, `PRODUCT.md`, `DESIGN.md`,
 `.coordinacion/briefs/`, `.coordinacion/scripts/` y el plan del H0 con su lista de piezas.
 
 ## Decisiones técnicas tomadas
@@ -166,6 +167,13 @@ La plantilla trae valores de ejemplo válidos que `init` sustituye siempre por l
 - `cuadrillaVersion`: la `version` de `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` con la que se copian los
   scripts. El modo actualización la compara con la del plugin.
 - `areas`: las de §6.
+- `baseBranch`: la rama por defecto que encontró §1.5 (de ella salen los worktrees de las tareas y a ella se mergea).
+- `keepBranches`: las ramas locales abiertas que encontró §1.5 (las que `estado.md` apunta como trabajo en curso),
+  cada una por su nombre exacto; si el propietario usa un patrón propio para sus ramas (p. ej. `feat/*`, `release/*`)
+  que no sigue la convención de la cuadrilla, el prefijo con `*`. `[]` si no hay ninguna. Sin esto, `clean-check` y
+  `close-milestone` las contarían como sobrantes y ningún hito podría cerrarse. Las ramas de la cuadrilla siguen
+  `feat|fix|chore|docs/<hito>-<tarea-corta>`: si el propietario usa ese mismo patrón, se apuntan las suyas por nombre
+  exacto, nunca el prefijo, para que una rama de tarea olvidada siga saliendo como sobrante.
 - `commands.check`: el check único **si existe y pasa hoy**. Si no existe, el comando que más se acerque y exista
   (p. ej. `turbo check-types && turbo test`) y el H0 lo convierte en el check único; nunca un comando inventado.
   El diagnóstico no lo ejecuta (solo lee) y el informe lo dice; el montaje lo ejecuta antes de fijarlo y, si falla,
@@ -197,7 +205,8 @@ Cuando ya existe `.coordinacion/cuadrilla.json`:
 2. Pasa `node .coordinacion/scripts/evidence-check.mjs`: falla si `cuadrilla.json` no es válido o si hay un `DONE`
    o `CERRADO` sin evidencia; cualquiera de las dos cosas entra en el informe.
 3. Repite el diagnóstico completo (§1-§6) sobre lo que hay ahora: plantillas nuevas que falten, incongruencias
-   nuevas, piezas del H0 que ya existen y siguen a `null` en `cuadrilla.json`.
+   nuevas, piezas del H0 que ya existen y siguen a `null` en `cuadrilla.json`, y claves de `cuadrilla.json` que la
+   versión nueva añade y faltan (p. ej. `baseBranch` y `keepBranches`, que se fijan como en §8).
 4. Informe con el mismo formato, más una sección «Versiones» (plugin, proyecto, scripts que cambian). Se para y
    espera el visto bueno igual que en el montaje.
 5. **Aplicar**, tras el visto bueno, en el worktree y la rama `chore/cuadrilla-update` (desde la rama por defecto,

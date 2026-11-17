@@ -24,8 +24,13 @@ function root(t, config) {
   return dir
 }
 
-test('loadConfig reads a valid file', t => {
-  assert.deepEqual(loadConfig(root(t, valid)), valid)
+test('loadConfig reads a valid file and defaults baseBranch to main and keepBranches to []', t => {
+  assert.deepEqual(loadConfig(root(t, valid)), { ...valid, baseBranch: 'main', keepBranches: [] })
+})
+
+test('loadConfig keeps baseBranch and keepBranches when present', t => {
+  const config = { ...valid, baseBranch: 'develop', keepBranches: ['release', 'feat/*'] }
+  assert.deepEqual(loadConfig(root(t, config)), config)
 })
 
 test('loadConfig without the file tells to run /cuadrilla:init', t => {
@@ -50,6 +55,16 @@ test('loadConfig rejects every invalid shape', t => {
     { ...valid, commands: undefined },
     { ...valid, e2eTriggers: 'apps/' },
     { ...valid, e2eTriggers: [1] },
+    { ...valid, baseBranch: '' },
+    { ...valid, baseBranch: 3 },
+    { ...valid, baseBranch: 'dev elop' },
+    { ...valid, baseBranch: 'feat/*' },
+    { ...valid, keepBranches: 'feat/*' },
+    { ...valid, keepBranches: [''] },
+    { ...valid, keepBranches: [1] },
+    { ...valid, keepBranches: ['*'] },
+    { ...valid, keepBranches: ['feat/*/x'] },
+    { ...valid, keepBranches: ['a b'] },
   ]
   for (const config of bad) assert.throws(() => loadConfig(root(t, config)), /cuadrilla\.json/, JSON.stringify(config))
 })

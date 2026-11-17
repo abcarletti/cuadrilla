@@ -7,7 +7,7 @@
 //
 // Pasos (se para en el primero que falla y no escribe nada):
 //   1. HITO cumple /^H\d+[A-Z]?$/.   2. Configuración válida.   3. Corre en el árbol principal.   4. Árbol limpio.
-//   5. clean-check.   6. Guarda sha = HEAD.   7. commands.check.   8. commands.e2e.   9. commands.stress.
+//   5. clean-check (respeta baseBranch y keepBranches).   6. Guarda sha = HEAD.   7. commands.check.   8. commands.e2e.   9. commands.stress.
 // Cada comando se lanza con `sh -c`, hereda la salida y la copia a un búfer para analizarla.
 // Códigos de salida: 0 bien, 1 falló una comprobación, 2 uso, configuración, árbol equivocado o sucio.
 import { execFileSync, spawn } from 'node:child_process'

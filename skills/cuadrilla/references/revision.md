@@ -52,7 +52,7 @@ la letra. Comprueba **con herramientas, no de memoria**:
 1. Que cada función, tipo u opción de librería citada existe y no está deprecada en la versión fijada (módulo
    temporal en el scratchpad; `go doc`, `npm view` con la fecha de publicación, context7).
 2. Huella de dependencias medida y si alguna sobra o tiene una alternativa mucho más ligera.
-3. Coherencia entre los planes de las áreas y con el código real de `main` (nombres, firmas, rutas).
+3. Coherencia entre los planes de las áreas y con el código real de la rama base (nombres, firmas, rutas).
 4. Ciclos de dependencias y violaciones de las reglas de módulos del `AGENTS.md` y `arquitectura.md`.
 5. Seguridad: sesiones, CSRF, tokens, aislamiento, enumeración, límites de frecuencia, secretos en logs o colas.
 6. Huecos respecto a lo que la spec exige para el hito.
@@ -66,7 +66,7 @@ decisiones que el jefe dé sobre las opciones abiertas y una pasada final de coh
 
 ## Auditor de cierre de hito
 Arquitecto externo y crítico que no participó en la construcción y no se fía de la documentación ni de los commits:
-lo comprueba en el código y ejecutándolo. Audita todo `main` al cierre contra lo que se pretendía (spec, ADR,
+lo comprueba en el código y ejecutándolo. Audita toda la rama base al cierre contra lo que se pretendía (spec, ADR,
 `.coordinacion/`), no contra sus gustos.
 - Por orden: **arquitectura** (límites, acoplamientos que dolerán en los hitos siguientes, sobreingeniería),
   **estabilidad** (tests intermitentes: repetir el check y los tests varias veces; concurrencia; medidas de

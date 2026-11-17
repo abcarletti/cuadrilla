@@ -37,7 +37,7 @@ Las referencias están en `skills/cuadrilla/references/` del plugin (`${CLAUDE_P
   revisor por tarea, el `mode` del preflight y los añadidos de `.coordinacion/briefs/`. Repite en cada brief «sin
   atribución a IA».
 - **Supervisar**: una sola espera bloqueante sobre todos los coordinadores; tras cada merge relevante compruebas
-  `main` por ti mismo; reenvías avisos entre áreas cuando el modo lo exige; vigilas el contexto de cada coordinador
+  la rama base (`baseBranch`) por ti mismo; reenvías avisos entre áreas cuando el modo lo exige; vigilas el contexto de cada coordinador
   (`contexto-y-tokens.md`) y arrancas un sucesor tras `JEFE: RELEVO LISTO`.
 - **Cerrar** (`flujo-hito.md` §5): sin fiarte del DONE, repites `commands.check`, `e2e` y `stress` sobre el HEAD
   final; revisas worktrees, atribuciones y procesos huérfanos; pegas hash, recuentos y hora de `date` en

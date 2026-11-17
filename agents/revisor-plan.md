@@ -20,7 +20,7 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 ## Lee primero
 1. `AGENTS.md` del proyecto entero; carga las skills de su sección «Stack de cuadrilla».
 2. `.coordinacion/`: `estado.md`, `decisiones.md`, `arquitectura.md`, `negocio.md`.
-3. La sección del hito en la spec, el código actual de `main` y los planes que te indique el jefe.
+3. La sección del hito en la spec, el código actual de la rama base (`baseBranch` de `cuadrilla.json`) y los planes que te indique el jefe.
 4. De la skill `cuadrilla`: `references/revision.md` («Revisor de planes») y `references/buenas-practicas.md`
    (en `skills/cuadrilla/references/` del plugin, `${CLAUDE_PLUGIN_ROOT}`).
 

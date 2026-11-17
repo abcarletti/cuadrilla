@@ -40,7 +40,7 @@ en segundo plano por hijo, y atiende al primero que vuelva (`contexto-y-tokens.m
 herdr agent list
 herdr agent get <nombre>
 herdr agent read <nombre> --source recent-unwrapped --lines <N>
-herdr agent prompt <nombre> "<mensaje>"      # p. ej. «BACKEND: contrato mergeado en main (<sha>)»
+herdr agent prompt <nombre> "<mensaje>"      # p. ej. «BACKEND: contrato mergeado en la rama base (<sha>)»
 herdr agent send-keys <nombre> esc
 ```
 Los hijos informan **terminando su turno** con la línea del protocolo (`SKILL.md` §6): el padre la lee con
@@ -49,7 +49,7 @@ Los hijos informan **terminando su turno** con la línea del protocolo (`SKILL.m
 
 ## Worktrees
 ```
-herdr worktree create --cwd <repo> --branch <rama> --base main --path <ruta-worktree> --no-focus
+herdr worktree create --cwd <repo> --branch <rama> --base <baseBranch> --path <ruta-worktree> --no-focus
 herdr worktree remove <ruta-worktree> && git branch -d <rama>
 ```
 (`git worktree add` y `git worktree remove` sirven igual.) Tras mergear, se borran worktree y rama.

@@ -1,20 +1,29 @@
-// Guarda de limpieza: falla si quedan worktrees o ramas locales (distintas de `main`) que no estén permitidos.
-// NUNCA borra nada: solo informa.
+// Guarda de limpieza: falla si quedan worktrees o ramas locales que no estén permitidos. Se permiten la rama base
+// (`baseBranch` de `.coordinacion/cuadrilla.json`, `main` si falta), las ramas de `keepBranches` (nombre exacto o
+// prefijo terminado en `*`) con sus worktrees, y los worktrees de `--allow`. NUNCA borra nada: solo informa.
 //
 // Uso: node .coordinacion/scripts/clean-check.mjs [--allow <ruta>]...
-// Sin sobrantes imprime `limpio` y sale con 0; si los hay, imprime uno por línea y sale con 1; 2 si el uso es incorrecto.
-// Una rama con checkout en un worktree permitido también queda permitida.
+// Sin sobrantes imprime `limpio` y sale con 0; si los hay, imprime uno por línea y sale con 1; 2 si el uso o la
+// configuración son incorrectos. Una rama con checkout en un worktree permitido también queda permitida.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
+
+// ¿`branch` está en `keepBranches`? Cada entrada es un nombre exacto o un prefijo terminado en `*`.
+export function isKept(branch, keepBranches) {
+  return keepBranches.some(k => (k.endsWith('*') ? branch.startsWith(k.slice(0, -1)) : branch === k))
+}
 
 // → string[] con una línea por hallazgo; vacío si todo está limpio.
-//   worktrees: { path, branch }[] (el primero es el árbol principal); branches: ramas locales; allow: rutas permitidas.
-export function findOrphans({ mainPath, worktrees, branches, allow }) {
+//   worktrees: { path, branch }[] (el primero es el árbol principal); branches: ramas locales; allow: rutas permitidas;
+//   baseBranch y keepBranches: los de la configuración.
+export function findOrphans({ mainPath, worktrees, branches, allow, baseBranch, keepBranches }) {
   const main = path.resolve(mainPath)
   const allowed = allow.map(p => path.resolve(p))
-  const okBranches = new Set(['main'])
+  const okBranches = new Set([baseBranch])
+  const ok = b => okBranches.has(b) || isKept(b, keepBranches)
   const out = []
 
   for (const w of worktrees) {
@@ -24,12 +33,13 @@ export function findOrphans({ mainPath, worktrees, branches, allow }) {
       if (w.branch) okBranches.add(w.branch)
       continue
     }
+    if (w.branch && isKept(w.branch, keepBranches)) continue
     out.push(`worktree huérfano: ${w.path}`)
   }
 
   const orphanBranches = new Set()
   for (const b of [...worktrees.map(w => w.branch), ...branches]) {
-    if (b && !okBranches.has(b)) orphanBranches.add(b)
+    if (b && !ok(b)) orphanBranches.add(b)
   }
   for (const b of orphanBranches) out.push(`rama huérfana: ${b}`)
   return out
@@ -66,11 +76,18 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   try {
     const { allow } = parseArgs(process.argv.slice(2))
     const worktrees = listWorktrees()
+    const mainPath = worktrees[0].path
+    // Sin `cuadrilla.json` (proyecto sin cuadrilla) valen los valores por defecto.
+    const { baseBranch, keepBranches } = fs.existsSync(path.join(mainPath, CONFIG_FILE))
+      ? loadConfig(mainPath)
+      : { baseBranch: 'main', keepBranches: [] }
     const orphans = findOrphans({
-      mainPath: worktrees[0].path,
+      mainPath,
       worktrees,
       branches: git('for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads').split('\n').filter(Boolean),
       allow,
+      baseBranch,
+      keepBranches,
     })
     if (orphans.length === 0) {
       console.log('limpio')

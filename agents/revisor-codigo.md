@@ -19,7 +19,7 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 ## Lee primero
 1. `AGENTS.md` del proyecto entero (sus convenciones son el punto 8 de la checklist); carga las skills de su
    sección «Stack de cuadrilla».
-2. El encargo de la tarea y el diff completo de la rama frente a `main`, en el worktree que te indiquen.
+2. El encargo de la tarea y el diff completo de la rama frente a la rama base (`baseBranch` de `cuadrilla.json`), en el worktree que te indiquen.
 3. De la skill `cuadrilla`: `references/revision.md` y `references/buenas-practicas.md` (en
    `skills/cuadrilla/references/` del plugin, `${CLAUDE_PLUGIN_ROOT}`).
 

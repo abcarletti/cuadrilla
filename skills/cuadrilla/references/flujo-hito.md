@@ -40,12 +40,12 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    `modo-<mode>.md` para lanzar y esperar a implementadores y revisores, que no lanzan a nadie) y los añadidos de
    `.coordinacion/briefs/`.
 7. Lanzar los coordinadores y apuntar el hito en curso en `estado.md`.
-8. Mientras trabajan: el jefe espera sin consumir (una sola espera bloqueante), comprueba por sí mismo `main` tras
+8. Mientras trabajan: el jefe espera sin consumir (una sola espera bloqueante), comprueba por sí mismo la rama base tras
    cada merge relevante y traslada al propietario solo producto, datos y hallazgos que le afecten. Vigila el
    contexto de cada coordinador (`contexto-y-tokens.md`).
 
 ## 3. Ejecutar (coordinador, por tarea)
-1. Worktree propio desde `main` (`superpowers:using-git-worktrees` o el comando del modo), fuera del árbol
+1. Worktree propio desde la rama base (`baseBranch`; `superpowers:using-git-worktrees` o el comando del modo), fuera del árbol
    principal, con rama `feat|fix|chore|docs/<hito>-<tarea-corta>`.
 2. Encargo de la tarea (fuera del repo o sin versionar): restricciones globales del plan, la sección de la tarea,
    solo los apartados de `DESIGN.md` que toca, «lee `AGENTS.md` entero», «sin atribución a IA», «TDD», «informe
@@ -55,7 +55,7 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
 4. Revisión propia del coordinador: diff completo, `commands.check` en el worktree, commits sin atribución.
 5. Revisor independiente (sesión nueva) con la checklist; revisor de diseño si crea o rehace una pantalla. Los
    hallazgos vuelven al implementador hasta que no quede ninguno alto ni medio.
-6. Integrar `main` en el worktree (`git merge main`) y repetir `commands.check`.
+6. Integrar la rama base en el worktree (`git merge <baseBranch>`) y repetir `commands.check`.
 7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`; borrar worktree
    y rama (`git worktree remove`, `git branch -d`); cerrar las sesiones que creó.
 8. Justo después, con el árbol limpio: `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`.

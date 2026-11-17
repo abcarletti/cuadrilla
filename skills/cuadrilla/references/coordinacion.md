@@ -41,6 +41,8 @@ contexto previo, siga exactamente donde se quedó la anterior.
   "version": 1,
   "cuadrillaVersion": "0.1.0",
   "areas": ["BACKEND", "FRONTEND"],
+  "baseBranch": "main",
+  "keepBranches": ["develop", "feat/*"],
   "commands": { "check": "npm run check", "e2e": "npm run e2e", "stress": null },
   "e2eTriggers": ["app/", "db/migrations/"]
 }
@@ -48,6 +50,12 @@ contexto previo, siga exactamente donde se quedó la anterior.
 
 - `areas`: una por coordinador; mayúsculas que empiezan por letra (`^[A-Z][A-Z0-9-]*$`). Son las que aparecen en
   `<AREA> TASK <id>` y en `<HITO>-<AREA> DONE`. Un área que no esté aquí la rechaza `task-done`.
+- `baseBranch`: rama de la que salen los worktrees de las tareas, la que se integra antes de mergear y a la que se
+  mergea (`main` si falta). Donde la metodología dice «la rama base», es esta.
+- `keepBranches`: ramas del propietario ajenas a la cuadrilla (trabajo en curso que `init` encontró, `develop`, ramas
+  `feat/*` propias…) que `clean-check` y `close-milestone` no cuentan como sobrantes, ni a ellas ni a sus worktrees.
+  Cada entrada es un nombre exacto o un prefijo terminado en `*`; `[]` si no hay. Las ramas de las tareas de la
+  cuadrilla nunca van aquí: se borran al mergear.
 - `commands.check`: el check único del proyecto (lint, typecheck, test, `evidence-check` y, si hay UI web, el
   detector de impeccable). Obligatorio.
 - `commands.e2e` y `commands.stress`: cadena o `null`. `null` = infraestructura pendiente del H0: la evidencia
@@ -61,7 +69,7 @@ contexto previo, siga exactamente donde se quedó la anterior.
 | `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` | Justo tras el merge `--no-ff`: e2e si toca triggers, evidencia y línea `DONE` con hash y hora reales. `<AREA> HOTFIX <id>` para correcciones fuera de plan |
 | `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Árbol limpio, `clean-check`, check, e2e y stress; solo si todo pasa, evidencia y línea `CERRADO` |
 | `node .coordinacion/scripts/evidence-check.mjs` | Enganchado al check del proyecto: rechaza un `DONE` o `CERRADO` sin evidencia ni commit del script |
-| `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Worktrees y ramas sobrantes; nunca borra nada |
+| `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Worktrees y ramas sobrantes (fuera de `baseBranch`, `keepBranches` y los `--allow`); nunca borra nada |
 
 Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto (p. ej. un segundo `task-done` sobre
 el mismo merge). La guarda es fricción y trazabilidad, no una firma: lo que se pueda falsear a mano lo vigila la

@@ -10,7 +10,13 @@ function invalid(message) {
 
 const isCommand = value => typeof value === 'string' && value.trim() !== ''
 
-// Devuelve la configuración validada de `repoRoot`; lanza un Error con mensaje en español si falta o no cumple.
+// Nombre de rama: no vacío, sin espacios ni `*`.
+const isBranch = value => typeof value === 'string' && /^[^\s*]+$/.test(value)
+// Rama que se conserva: un nombre exacto o un prefijo terminado en `*` (`feat/*`); un `*` solo lo dejaría pasar todo.
+const isKeptBranch = value => isBranch(value) || (typeof value === 'string' && /^[^\s*]+\*$/.test(value))
+
+// Devuelve la configuración validada de `repoRoot`, con `baseBranch` ("main") y `keepBranches` ([]) por defecto
+// si faltan; lanza un Error con mensaje en español si falta el fichero o no cumple.
 export function loadConfig(repoRoot) {
   const file = path.join(repoRoot, CONFIG_FILE)
   if (!fs.existsSync(file)) throw new Error('falta .coordinacion/cuadrilla.json: ejecuta /cuadrilla:init')
@@ -33,5 +39,9 @@ export function loadConfig(repoRoot) {
     if (commands[key] !== null && !isCommand(commands[key])) throw invalid(`commands.${key} debe ser una cadena no vacía o null`)
   }
   if (!Array.isArray(config.e2eTriggers) || !config.e2eTriggers.every(p => typeof p === 'string')) throw invalid('e2eTriggers debe ser una lista de cadenas')
-  return config
+  if (config.baseBranch !== undefined && !isBranch(config.baseBranch)) throw invalid('baseBranch debe ser un nombre de rama sin espacios ni *')
+  if (config.keepBranches !== undefined && (!Array.isArray(config.keepBranches) || !config.keepBranches.every(isKeptBranch))) {
+    throw invalid('keepBranches debe ser una lista de nombres de rama exactos o prefijos terminados en * (feat/*)')
+  }
+  return { ...config, baseBranch: config.baseBranch ?? 'main', keepBranches: config.keepBranches ?? [] }
 }

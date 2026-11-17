@@ -86,7 +86,8 @@ El revisor devuelve los hallazgos ordenados por gravedad. Nada se mergea con hal
 ## Git
 - Commits en inglés, Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`, y `merge:` para los merges `--no-ff` que hace el coordinador).
 - NUNCA añadir al modelo de IA como coautor ni ninguna línea de atribución («Co-Authored-By: Claude», «Generated with ...»). Regla del propietario, sin excepciones.
-- No hacer push ni crear PRs salvo que lo pida el coordinador. El merge a `main` lo hace el coordinador tras revisión.
+- No hacer push ni crear PRs salvo orden expresa del propietario. El merge a la rama base (`baseBranch` de
+  `.coordinacion/cuadrilla.json`) lo hace el coordinador tras revisión.
 - Tras mergear: borrar la rama y el worktree (`git worktree remove` y `git branch -d`).
 
 ## Repositorio limpio
