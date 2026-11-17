@@ -38,7 +38,11 @@ export const REPEAT_KEYS = ['go', 'js', 'node', 'playwright']
 // Completa y valida `closing`: un objeto parcial se rellena clave a clave.
 function validateClosing(closing) {
   if (closing !== undefined && !isPlainObject(closing)) throw invalid('closing debe ser un objeto')
-  const merged = { ...CLOSING_DEFAULTS, ...closing }
+  for (const key of Object.keys(closing ?? {})) {
+    if (!(key in CLOSING_DEFAULTS)) throw invalid(`closing.${key} no existe (solo ${Object.keys(CLOSING_DEFAULTS).join(', ')})`)
+  }
+  // Copia propia de las listas y objetos por defecto: nadie puede cambiárselos al resto del proceso.
+  const merged = { ...structuredClone(CLOSING_DEFAULTS), ...closing }
   for (const key of ['minGreenRuns', 'stressSuites', 'repeatTimes', 'maxRepeatIds']) {
     if (!isPositiveInt(merged[key])) throw invalid(`closing.${key} debe ser un entero mayor o igual que 1`)
   }
@@ -49,6 +53,9 @@ function validateClosing(closing) {
     let ok = false
     if (typeof merged.seedPattern === 'string') {
       try {
+        // Primero compila tal cual (es la expresión que se usará); luego, con una alternativa vacía añadida,
+        // coincide siempre y deja contar los grupos.
+        new RegExp(merged.seedPattern, 'm')
         ok = new RegExp(`${merged.seedPattern}|`, 'm').exec('').length > 1
       } catch {
         ok = false

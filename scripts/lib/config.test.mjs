@@ -152,3 +152,23 @@ test('loadConfig defaults tests.expectedSkips and rejects a non-positive count',
   ]
   for (const config of bad) assert.throws(() => loadConfig(root(t, config)), /tests/, JSON.stringify(config))
 })
+
+test('loadConfig rejects an unknown closing key instead of silently ignoring a typo', t => {
+  assert.throws(() => loadConfig(root(t, { ...valid, closing: { forbidenEnv: ['E2E_ARGS'] } })), /no válido.*forbidenEnv/)
+})
+
+test('loadConfig rejects a seedPattern that does not compile on its own, even if it does with an alternative appended', t => {
+  assert.throws(() => loadConfig(root(t, { ...valid, closing: { seedPattern: '(\\d+)||\\' } })), /no válido/)
+  assert.deepEqual(loadConfig(root(t, { ...valid, closing: { seedPattern: '^semilla: (\\d+)$' } })).closing.seedPattern, '^semilla: (\\d+)$')
+})
+
+test('loadConfig gives every config its own copy of the closing defaults', t => {
+  const first = loadConfig(root(t, valid))
+  first.closing.envFiles.push('.env.local')
+  first.closing.notRunExitCodes.push(1)
+  first.closing.versions.extra = 'x'
+  const second = loadConfig(root(t, valid))
+  assert.deepEqual(second.closing.envFiles, ['.env'])
+  assert.deepEqual(second.closing.notRunExitCodes, [129, 130, 143])
+  assert.deepEqual(second.closing.versions, { node: 'node --version', git: 'git --version' })
+})
