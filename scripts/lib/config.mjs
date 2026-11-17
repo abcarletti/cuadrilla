@@ -15,17 +15,74 @@ const isBranch = value => typeof value === 'string' && /^[^\s*]+$/.test(value)
 // Rama que se conserva: un nombre exacto o un prefijo terminado en `*` (`feat/*`); un `*` solo lo dejaría pasar todo.
 const isKeptBranch = value => isBranch(value) || (typeof value === 'string' && /^[^\s*]+\*$/.test(value))
 
-// Devuelve la configuración validada de `repoRoot`, con `baseBranch` ("main") y `keepBranches` ([]) por defecto
-// si faltan; lanza un Error con mensaje en español si falta el fichero o no cumple.
-export function loadConfig(repoRoot) {
-  const file = path.join(repoRoot, CONFIG_FILE)
-  if (!fs.existsSync(file)) throw new Error('falta .coordinacion/cuadrilla.json: ejecuta /cuadrilla:init')
-  let config
-  try {
-    config = JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch (error) {
-    throw new Error(`${CONFIG_FILE} no es JSON válido: ${error.message}`)
+const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+const isPositiveInt = value => Number.isInteger(value) && value >= 1
+const isEnvName = value => typeof value === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value)
+// Ruta relativa al repositorio: sin `/` inicial, sin segmentos `..`.
+const isRelativePath = value => typeof value === 'string' && value !== '' && !value.startsWith('/') && !value.split('/').includes('..')
+
+export const CLOSING_DEFAULTS = {
+  minGreenRuns: 30,
+  stressSuites: 1,
+  repeatTimes: 50,
+  maxRepeatIds: 10,
+  notRunExitCodes: [129, 130, 143],
+  seedPattern: null,
+  forbiddenEnv: [],
+  recordEnv: [],
+  envFiles: ['.env'],
+  versions: { node: 'node --version', git: 'git --version' },
+}
+export const REPEAT_KEYS = ['go', 'js', 'node', 'playwright']
+
+// Completa y valida `closing`: un objeto parcial se rellena clave a clave.
+function validateClosing(closing) {
+  if (closing !== undefined && !isPlainObject(closing)) throw invalid('closing debe ser un objeto')
+  const merged = { ...CLOSING_DEFAULTS, ...closing }
+  for (const key of ['minGreenRuns', 'stressSuites', 'repeatTimes', 'maxRepeatIds']) {
+    if (!isPositiveInt(merged[key])) throw invalid(`closing.${key} debe ser un entero mayor o igual que 1`)
   }
+  if (!Array.isArray(merged.notRunExitCodes) || !merged.notRunExitCodes.every(n => Number.isInteger(n) && n >= 1 && n <= 255)) {
+    throw invalid('closing.notRunExitCodes debe ser una lista de enteros de 1 a 255')
+  }
+  if (merged.seedPattern !== null) {
+    let ok = false
+    if (typeof merged.seedPattern === 'string') {
+      try {
+        ok = new RegExp(`${merged.seedPattern}|`, 'm').exec('').length > 1
+      } catch {
+        ok = false
+      }
+    }
+    if (!ok) throw invalid('closing.seedPattern debe ser null o una expresión regular válida con al menos un grupo')
+  }
+  for (const key of ['forbiddenEnv', 'recordEnv']) {
+    if (!Array.isArray(merged[key]) || !merged[key].every(isEnvName)) throw invalid(`closing.${key} debe ser una lista de nombres de variable de entorno (A-Z, a-z, 0-9, _)`)
+  }
+  if (!Array.isArray(merged.envFiles) || !merged.envFiles.every(isRelativePath)) {
+    throw invalid('closing.envFiles debe ser una lista de rutas relativas sin .. ni / inicial')
+  }
+  if (!isPlainObject(merged.versions) || !Object.entries(merged.versions).every(([k, v]) => /^[a-z0-9-]+$/.test(k) && isCommand(v))) {
+    throw invalid('closing.versions debe ser un objeto de nombres (a-z, 0-9, -) a comandos no vacíos')
+  }
+  return merged
+}
+
+function validateRepeat(repeat) {
+  if (repeat !== undefined && !isPlainObject(repeat)) throw invalid('repeat debe ser un objeto')
+  for (const key of Object.keys(repeat ?? {})) {
+    if (!REPEAT_KEYS.includes(key)) throw invalid(`repeat.${key} no existe (solo ${REPEAT_KEYS.join(', ')})`)
+  }
+  const merged = { go: null, js: null, node: null, playwright: null, ...repeat }
+  for (const key of REPEAT_KEYS) {
+    if (merged[key] !== null && !isCommand(merged[key])) throw invalid(`repeat.${key} debe ser una cadena no vacía o null`)
+  }
+  return merged
+}
+
+// Devuelve la configuración validada de un objeto ya leído, con `baseBranch` ("main"), `keepBranches` ([]),
+// `closing` y `repeat` por defecto si faltan; lanza un Error con mensaje en español si no cumple.
+export function validateConfig(config) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) throw invalid('debe ser un objeto')
   if (config.version !== 1) throw invalid('version debe ser 1')
   if (typeof config.cuadrillaVersion !== 'string' || config.cuadrillaVersion === '') throw invalid('cuadrillaVersion debe ser una cadena')
@@ -43,5 +100,25 @@ export function loadConfig(repoRoot) {
   if (config.keepBranches !== undefined && (!Array.isArray(config.keepBranches) || !config.keepBranches.every(isKeptBranch))) {
     throw invalid('keepBranches debe ser una lista de nombres de rama exactos o prefijos terminados en * (feat/*)')
   }
-  return { ...config, baseBranch: config.baseBranch ?? 'main', keepBranches: config.keepBranches ?? [] }
+  return {
+    ...config,
+    baseBranch: config.baseBranch ?? 'main',
+    keepBranches: config.keepBranches ?? [],
+    closing: validateClosing(config.closing),
+    repeat: validateRepeat(config.repeat),
+  }
+}
+
+// Lee `.coordinacion/cuadrilla.json` de `repoRoot` y lo valida con `validateConfig`; lanza un Error con mensaje
+// en español si falta el fichero o no cumple.
+export function loadConfig(repoRoot) {
+  const file = path.join(repoRoot, CONFIG_FILE)
+  if (!fs.existsSync(file)) throw new Error('falta .coordinacion/cuadrilla.json: ejecuta /cuadrilla:init')
+  let config
+  try {
+    config = JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch (error) {
+    throw new Error(`${CONFIG_FILE} no es JSON válido: ${error.message}`)
+  }
+  return validateConfig(config)
 }

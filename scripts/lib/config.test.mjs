@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { loadConfig } from './config.mjs'
+import { loadConfig, validateConfig } from './config.mjs'
 
 const valid = {
   version: 1,
@@ -24,13 +24,73 @@ function root(t, config) {
   return dir
 }
 
+const closingDefaults = {
+  minGreenRuns: 30,
+  stressSuites: 1,
+  repeatTimes: 50,
+  maxRepeatIds: 10,
+  notRunExitCodes: [129, 130, 143],
+  seedPattern: null,
+  forbiddenEnv: [],
+  recordEnv: [],
+  envFiles: ['.env'],
+  versions: { node: 'node --version', git: 'git --version' },
+}
+const repeatDefaults = { go: null, js: null, node: null, playwright: null }
+const defaults = { baseBranch: 'main', keepBranches: [], closing: closingDefaults, repeat: repeatDefaults }
+
 test('loadConfig reads a valid file and defaults baseBranch to main and keepBranches to []', t => {
-  assert.deepEqual(loadConfig(root(t, valid)), { ...valid, baseBranch: 'main', keepBranches: [] })
+  assert.deepEqual(loadConfig(root(t, valid)), { ...valid, ...defaults })
+})
+
+test('loadConfig fills closing and repeat defaults', t => {
+  const config = loadConfig(root(t, valid))
+  assert.deepEqual(config.closing, closingDefaults)
+  assert.deepEqual(config.repeat, repeatDefaults)
+})
+
+test('loadConfig merges a partial closing', t => {
+  const config = loadConfig(root(t, { ...valid, closing: { minGreenRuns: 5 }, repeat: { go: 'go test -run {test} {pkg}' } }))
+  assert.deepEqual(config.closing, { ...closingDefaults, minGreenRuns: 5 })
+  assert.deepEqual(config.repeat, { ...repeatDefaults, go: 'go test -run {test} {pkg}' })
+})
+
+test('validateConfig validates an object without reading the disk', () => {
+  assert.deepEqual(validateConfig(valid), { ...valid, ...defaults })
+  assert.throws(() => validateConfig({ ...valid, version: 2 }), /cuadrilla\.json no válido: version debe ser 1/)
+})
+
+test('loadConfig rejects invalid closing and repeat values', t => {
+  const bad = [
+    { minGreenRuns: 0 },
+    { stressSuites: 0 },
+    { repeatTimes: 1.5 },
+    { maxRepeatIds: 0 },
+    { notRunExitCodes: [300] },
+    { notRunExitCodes: [0] },
+    { notRunExitCodes: 'x' },
+    { seedPattern: '\\d+' },
+    { seedPattern: '(' },
+    { seedPattern: 3 },
+    { forbiddenEnv: ['A-B'] },
+    { forbiddenEnv: 'A' },
+    { recordEnv: ['1A'] },
+    { envFiles: ['../x'] },
+    { envFiles: ['/etc/x'] },
+    { versions: { Node: 'x' } },
+    { versions: { node: '' } },
+  ]
+  for (const closing of bad) assert.throws(() => loadConfig(root(t, { ...valid, closing })), /no válido/, JSON.stringify(closing))
+  for (const repeat of [{ py: 'x' }, { go: '' }, { go: 3 }]) {
+    assert.throws(() => loadConfig(root(t, { ...valid, repeat })), /no válido/, JSON.stringify(repeat))
+  }
+  assert.throws(() => loadConfig(root(t, { ...valid, closing: [] })), /no válido/)
+  assert.throws(() => loadConfig(root(t, { ...valid, repeat: 'x' })), /no válido/)
 })
 
 test('loadConfig keeps baseBranch and keepBranches when present', t => {
   const config = { ...valid, baseBranch: 'develop', keepBranches: ['release', 'feat/*'] }
-  assert.deepEqual(loadConfig(root(t, config)), config)
+  assert.deepEqual(loadConfig(root(t, config)), { ...config, closing: closingDefaults, repeat: repeatDefaults })
 })
 
 test('loadConfig without the file tells to run /cuadrilla:init', t => {
