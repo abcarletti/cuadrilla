@@ -187,6 +187,14 @@ test('does not record a run that was interrupted or did not run, and exits with 
   assert.deepEqual(records(dir), [])
 })
 
+// La señal va al proceso de repeat.mjs (el padre del shell): el hijo muriendo solo por una señal es un rojo, no una interrupción.
+test('does not record a run interrupted by a signal even when notRunExitCodes is empty', t => {
+  const { dir } = repo(t, { closing: { repeatTimes: 3, notRunExitCodes: [] } })
+  const result = repeatIn(dir, ['--id', 'custom:sigint', '--command', 'kill -INT $PPID; sleep 5', '--times', '2'])
+  assert.equal(result.status, 130, result.stdout + result.stderr)
+  assert.deepEqual(records(dir), [])
+})
+
 test('refuses a node id whose file does not exist from the root, unless given --command', t => {
   const { dir } = repo(t)
   const missing = repeatIn(dir, ['--id', 'node:sub/x.test.mjs'])
