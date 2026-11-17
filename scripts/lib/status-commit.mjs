@@ -1,9 +1,12 @@
-// Lo que comparten open-milestone, reopen-milestone y evidence-check: el árbol principal, la rama y la limpieza,
-// las líneas de estado.md, la evidencia de una línea y el commit propio que escribe línea y evidencia.
+// Lo que comparten open-milestone, reopen-milestone, close-milestone y evidence-check: el árbol principal, la rama y la
+// limpieza, las líneas de estado.md, la evidencia de una línea y el commit propio que escribe línea y evidencia.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { ESTADO, checkEvidence, evidencePath, insertStatusLine, isCodePath, linesAfterMarker, statusEntries } from './evidence.mjs'
+import { loadConfig } from './config.mjs'
+import { milestoneOrderProblems } from './closes.mjs'
+import { ESTADO, checkEvidence, evidencePath, insertStatusLine, isCodePath, linesAfterMarker, openMilestones, stamp, statusEntries } from './evidence.mjs'
+import { isAncestor } from './runs.mjs'
 
 export function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8' }).trim()
@@ -101,4 +104,48 @@ export function writeStatusCommit({ top, config, line, evidenceFile, evidence, s
     } catch {}
     fail(1, `no se pudo crear el commit «${subject}»; se deshacen estado.md y la evidencia: ${String(error.message).split('\n')[0]}`)
   }
+}
+
+// Preámbulo de los scripts de hito (open, reopen y close): `--milestone <HITO>` como único argumento, árbol principal
+// (se hace `chdir` a él), configuración válida, árbol limpio, rama base y líneas de estado. Sale con 2 si algo no
+// cuadra. Devuelve `{ milestone, top, config, entries }`.
+export function startMilestoneScript(name, argv) {
+  if (argv.length !== 2 || argv[0] !== '--milestone') fail(2, `uso: ${name}.mjs --milestone <HITO>`)
+  const milestone = argv[1]
+  if (!/^H\d+[A-Z]?$/.test(milestone)) fail(2, `${name}: «${milestone}» no es un hito válido (H2C, H3…)`)
+  const top = mainTreeTop(name)
+  process.chdir(top)
+  let config
+  try {
+    config = loadConfig(top)
+  } catch (error) {
+    fail(2, `${name}: ${error.message}`)
+  }
+  requireClean(name)
+  requireBaseBranch(config, name)
+  return { milestone, top, config, entries: readEntries(top, config) }
+}
+
+// Sale con 1 si las líneas de hito no siguen el orden de sus commits (decisión 13).
+export function requireMilestoneOrder(name, entries) {
+  const disorder = milestoneOrderProblems({ entries, lineCommit, isAncestor: (a, b) => isAncestor(a, b) })
+  if (disorder.length > 0) fail(1, `${name}: las líneas de hito no siguen el orden de sus commits; no se escribe nada:\n${disorder.join('\n')}`)
+}
+
+// Final de los scripts de hito: escribe `<HITO> <kind>[ nota] <hora> <sha7>` y su evidencia en un commit propio y lo
+// cuenta. `sha` es HEAD si no se da; `evidenceOf({ sha, recordedAt, offset })` construye la evidencia con la hora real.
+// Devuelve `{ line, evidenceFile }`.
+export function writeMilestoneLine({ name, top, config, milestone, kind, sha = git('rev-parse', 'HEAD'), note = '', evidenceOf, subject }) {
+  const { recordedAt, offset } = stamp()
+  const line = `${milestone} ${kind}${note} ${recordedAt} ${sha.slice(0, 7)}`
+  const evidenceFile = evidencePath(milestone, kind, sha.slice(0, 7))
+  writeStatusCommit({ top, config, line, evidenceFile, evidence: evidenceOf({ sha, recordedAt, offset }), subject })
+  console.log(`${name}: ${line} (${evidenceFile})`)
+  return { line, evidenceFile }
+}
+
+// Avisa en una línea de los hitos que siguen abiertos (menos `except`).
+export function printOtherOpenMilestones(name, entries, except = null) {
+  const others = openMilestones(entries).filter(label => label !== except)
+  if (others.length > 0) console.log(`${name}: otros hitos abiertos: ${others.join(', ')}`)
 }

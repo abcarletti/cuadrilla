@@ -8,34 +8,15 @@
 // Códigos de salida: 0 bien, 1 hay código posterior a un cierre o las líneas de hito no siguen el orden de sus commits, 2 uso, configuración, árbol, rama o estado del hito.
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { loadConfig } from './lib/config.mjs'
-import { codeAfterCloseProblems, milestoneOrderProblems } from './lib/closes.mjs'
-import { COMMIT_SUBJECT, evidencePath, milestoneState, openMilestones, stamp } from './lib/evidence.mjs'
-import { isAncestor } from './lib/runs.mjs'
-import { codePathsBetween, fail, git, lineCommit, mainTreeTop, readEntries, readEvidenceOf, requireBaseBranch, requireClean, writeStatusCommit } from './lib/status-commit.mjs'
+import { codeAfterCloseProblems } from './lib/closes.mjs'
+import { COMMIT_SUBJECT, milestoneState } from './lib/evidence.mjs'
+import { codePathsBetween, fail, lineCommit, printOtherOpenMilestones, readEvidenceOf, requireMilestoneOrder, startMilestoneScript, writeMilestoneLine } from './lib/status-commit.mjs'
 
 const NAME = 'open-milestone'
-const USAGE = `uso: ${NAME}.mjs --milestone <HITO>`
 
 function main() {
-  const argv = process.argv.slice(2)
-  if (argv.length !== 2 || argv[0] !== '--milestone') fail(2, USAGE)
-  const milestone = argv[1]
-  if (!/^H\d+[A-Z]?$/.test(milestone)) fail(2, `${NAME}: «${milestone}» no es un hito válido (H2C, H3…)`)
-
-  const top = mainTreeTop(NAME)
-  process.chdir(top)
-  let config
-  try {
-    config = loadConfig(top)
-  } catch (error) {
-    fail(2, `${NAME}: ${error.message}`)
-  }
-  requireClean(NAME)
-  requireBaseBranch(config, NAME)
-  const entries = readEntries(top, config)
-  const disorder = milestoneOrderProblems({ entries, lineCommit, isAncestor: (a, b) => isAncestor(a, b) })
-  if (disorder.length > 0) fail(1, `${NAME}: las líneas de hito no siguen el orden de sus commits; no se escribe nada:\n${disorder.join('\n')}`)
+  const { milestone, top, config, entries } = startMilestoneScript(NAME, process.argv.slice(2))
+  requireMilestoneOrder(NAME, entries)
   const state = milestoneState(entries, milestone)
   if (state === 'ABIERTO' || state === 'REABIERTO') fail(2, `${NAME}: ${milestone} ya está abierto`)
   if (state === 'CERRADO') fail(2, `${NAME}: ${milestone} está cerrado; para volver a trabajar en él: reopen-milestone`)
@@ -48,15 +29,16 @@ function main() {
   })
   if (problems.length > 0) fail(1, `${NAME}: hay código posterior a un cierre; no se escribe nada:\n${problems.join('\n')}`)
 
-  const sha = git('rev-parse', 'HEAD')
-  const { recordedAt, offset } = stamp()
-  const line = `${milestone} ABIERTO ${recordedAt} ${sha.slice(0, 7)}`
-  const evidenceFile = evidencePath(milestone, 'ABIERTO', sha.slice(0, 7))
-  const evidence = { kind: 'open', milestone, sha, recordedAt, offset }
-  writeStatusCommit({ top, config, line, evidenceFile, evidence, subject: COMMIT_SUBJECT.open(milestone) })
-  console.log(`${NAME}: ${line} (${evidenceFile})`)
-  const others = openMilestones(entries)
-  if (others.length > 0) console.log(`${NAME}: otros hitos abiertos: ${others.join(', ')}`)
+  writeMilestoneLine({
+    name: NAME,
+    top,
+    config,
+    milestone,
+    kind: 'ABIERTO',
+    evidenceOf: ({ sha, recordedAt, offset }) => ({ kind: 'open', milestone, sha, recordedAt, offset }),
+    subject: COMMIT_SUBJECT.open(milestone),
+  })
+  printOtherOpenMilestones(NAME, entries)
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()
