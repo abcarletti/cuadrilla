@@ -45,18 +45,24 @@ export function findOrphans({ mainPath, worktrees, branches, allow, baseBranch, 
   return out
 }
 
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+const git = (...args) => gitIn(undefined, ...args)
 
-function listWorktrees() {
+// Worktrees del repositorio de `cwd` (el directorio actual por defecto): { path, branch }[], el primero es el árbol
+// principal. Se omite el que git marca como `prunable` (o cuyo directorio ya no existe): se borró a mano sin
+// `git worktree remove` y ya no hay nada vivo que vigilar; su rama, si queda, la sigue listando `for-each-ref`.
+export function listWorktrees(cwd = process.cwd()) {
   const list = []
-  for (const block of git('worktree', 'list', '--porcelain').split('\n\n')) {
+  for (const block of gitIn(cwd, 'worktree', 'list', '--porcelain').split('\n\n')) {
     let wtPath = null
     let branch = null
+    let prunable = false
     for (const line of block.split('\n')) {
       if (line.startsWith('worktree ')) wtPath = line.slice('worktree '.length)
       else if (line.startsWith('branch ')) branch = line.slice('branch '.length).replace(/^refs\/heads\//, '')
+      else if (line === 'prunable' || line.startsWith('prunable ')) prunable = true
     }
-    if (wtPath) list.push({ path: wtPath, branch })
+    if (wtPath && !prunable && fs.existsSync(wtPath)) list.push({ path: wtPath, branch })
   }
   return list
 }

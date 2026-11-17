@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isKept } from './clean-check.mjs'
+import { isKept, listWorktrees } from './clean-check.mjs'
 import { loadConfig } from './lib/config.mjs'
 import { runsDir } from './lib/runs.mjs'
 
@@ -23,20 +23,8 @@ const SEND_TIMEOUT_MS = 60_000
 
 const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
 
-// Ruta del worktree de cada rama (`refs/heads/<rama>` → ruta) según `git worktree list --porcelain`.
-function worktreesByBranch(cwd) {
-  const byBranch = new Map()
-  for (const block of git(cwd, ['worktree', 'list', '--porcelain']).split('\n\n')) {
-    let wtPath = null
-    let name = null
-    for (const line of block.split('\n')) {
-      if (line.startsWith('worktree ')) wtPath = line.slice('worktree '.length)
-      else if (line.startsWith('branch ')) name = line.slice('branch '.length).replace(/^refs\/heads\//, '')
-    }
-    if (wtPath && name) byBranch.set(name, wtPath)
-  }
-  return byBranch
-}
+// Ruta del worktree vivo de cada rama (un worktree borrado a mano no cuenta: `listWorktrees` lo omite).
+const worktreesByBranch = cwd => new Map(listWorktrees(cwd).filter(w => w.branch).map(w => [w.branch, w.path]))
 
 // Última entrada del reflog de la rama en ms, o 0 si no hay (`<rama>@{<unix>}`).
 function reflogActivity(cwd, name) {
@@ -54,8 +42,10 @@ function isMerged(cwd, sha, baseBranch) {
   try {
     execFileSync('git', ['merge-base', '--is-ancestor', sha, baseBranch], { cwd, stdio: 'ignore' })
     return true
-  } catch {
-    return false
+  } catch (error) {
+    // 1 = no es ancestro; cualquier otro código (128: la rama base no existe) es un error, no «sin merge».
+    if (error.status === 1) return false
+    throw new Error(`no se pudo comprobar el merge de ${sha} en ${baseBranch}: ${error.message.split('\n')[0]}`)
   }
 }
 
@@ -174,12 +164,39 @@ function send(command, args) {
   }
 }
 
+const localBranchExists = (cwd, name) => {
+  try {
+    execFileSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], { cwd, stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Bucle de pasadas. → Promise del código de salida: 1 si una pasada devuelve true (hay algo que avisar), 0 tras una
+// pasada con `once`. Si la primera pasada falla, rechaza (el uso o el estado son incorrectos); si falla una posterior,
+// `onError` lo dice y se sigue vigilando: una guarda no debe apagarse por un fallo pasajero.
+export async function runLoop(pass, { once, everyMs, onError }) {
+  for (let first = true; ; first = false) {
+    try {
+      if (pass()) return 1
+    } catch (error) {
+      if (first) throw error
+      onError(error)
+    }
+    if (once) return 0
+    await new Promise(resolve => setTimeout(resolve, everyMs))
+  }
+}
+
 // Una pasada: → true si algún consumidor `--exit-on-stale` tiene algo que avisar.
 function pass(cwd, config, opts, stateFile) {
   const now = Date.now()
+  for (const name of opts.branches) if (!localBranchExists(cwd, name)) console.error(`heartbeat: --branch ${name} no existe entre las ramas locales`)
   const stale = staleBranches(listBranches(cwd, config, opts.branches), { now, staleMs: config.heartbeat.staleMinutes * MINUTE })
   const state = readState(stateFile)
   const repeatMs = config.heartbeat.repeatMinutes * MINUTE
+  const noticed = {}
   let exit = false
   const consumers = [
     ...opts.hc.map(t => ({ id: `hc:${t}`, deliver: message => send('hc', ['send', t, message]) })),
@@ -192,9 +209,13 @@ function pass(cwd, config, opts, stateFile) {
     const due = dueBranches(stale, { notified: state, now, repeatMs, consumer: consumer.id })
     if (due.length === 0) continue
     // Un envío que falla no se anota: la pasada siguiente lo vuelve a intentar.
-    if (consumer.deliver(heartbeatMessage(due, now))) for (const b of due) state[noticeKey(consumer.id, b)] = now
+    if (consumer.deliver(heartbeatMessage(due, now))) for (const b of due) noticed[noticeKey(consumer.id, b)] = now
   }
-  writeState(stateFile, state)
+  // Se vuelve a leer el estado justo antes de escribir, para no pisar los avisos que otro latido haya anotado mientras
+  // tanto, y se descartan los avisos de hace `repeatMs` o más: `dueBranches` los trata igual que si no existieran.
+  const merged = { ...readState(stateFile), ...noticed }
+  for (const [key, at] of Object.entries(merged)) if (now - at >= repeatMs) delete merged[key]
+  writeState(stateFile, merged)
   return exit
 }
 
@@ -204,16 +225,12 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
     const cwd = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim()
     const config = loadConfig(cwd)
     const stateFile = path.join(runsDir(cwd), 'heartbeat.json')
-    const step = () => {
-      if (pass(cwd, config, opts, stateFile)) {
-        process.exitCode = 1
-        return
-      }
-      if (opts.once) return
-      setTimeout(step, config.heartbeat.everyMinutes * MINUTE)
-    }
     for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0))
-    step()
+    process.exitCode = await runLoop(() => pass(cwd, config, opts, stateFile), {
+      once: opts.once,
+      everyMs: config.heartbeat.everyMinutes * MINUTE,
+      onError: error => console.error(`heartbeat: la pasada falló, sigo vigilando: ${error.message}`),
+    })
   } catch (error) {
     console.error(`heartbeat: ${error.message}`)
     process.exitCode = 2

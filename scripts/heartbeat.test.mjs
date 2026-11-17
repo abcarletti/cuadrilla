@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { dueBranches, heartbeatMessage, listBranches, staleBranches } from './heartbeat.mjs'
+import { dueBranches, heartbeatMessage, listBranches, runLoop, staleBranches } from './heartbeat.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const gitEnv = {
@@ -65,7 +65,8 @@ function repo(t, { extra = {}, branches = {}, fakeHc = 'exit 0', fakeHerdr = 'ex
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
   const log = path.join(bin, 'calls.log')
   for (const [name, body] of [['hc', fakeHc], ['herdr', fakeHerdr]]) {
-    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> "${log}"\n${body}\n`, { mode: 0o755 })
+    const script = typeof body === 'function' ? body(dir) : body
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> "${log}"\n${script}\n`, { mode: 0o755 })
   }
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [])
   const run = (...args) =>
@@ -289,4 +290,82 @@ test('without --once it keeps running after the first pass and SIGTERM exits wit
   assert.equal(child.exitCode, null, 'el proceso debe seguir vivo tras la primera pasada')
   child.kill('SIGTERM')
   assert.deepEqual(await closed, { code: 0, signal: null })
+})
+
+test('a merged branch whose worktree directory was deleted by hand is not reported as having a live worktree', t => {
+  const { dir, run, calls, git } = repo(t, { branches: { 'merged/c': { minutes: 30, merged: true } } })
+  const wt = path.join(path.dirname(dir), `${path.basename(dir)}-wt`)
+  t.after(() => fs.rmSync(wt, { recursive: true, force: true }))
+  git('worktree', 'add', '-q', wt, 'merged/c')
+  fs.rmSync(wt, { recursive: true, force: true })
+  const result = run('--hc', 'coord', '--once')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(calls(), [])
+  assert.equal(listBranches(dir, { baseBranch: 'main', keepBranches: [] })[0].worktree, null)
+})
+
+test('runLoop exits 1 on the first notice, 0 after one pass with --once, and keeps watching after a later pass fails', async () => {
+  const outcomes = [false, new Error('git murió'), false, true]
+  const errors = []
+  let calls = 0
+  const pass = () => {
+    const outcome = outcomes[calls++]
+    if (outcome instanceof Error) throw outcome
+    return outcome
+  }
+  assert.equal(await runLoop(pass, { once: false, everyMs: 5, onError: e => errors.push(e.message) }), 1)
+  assert.equal(calls, 4)
+  assert.deepEqual(errors, ['git murió'])
+  calls = 3
+  assert.equal(await runLoop(pass, { once: true, everyMs: 5, onError: () => assert.fail('no debe llamarse') }), 1)
+  assert.equal(await runLoop(() => false, { once: true, everyMs: 5, onError: () => {} }), 0)
+})
+
+test('runLoop rejects when the first pass fails, even with --once', async () => {
+  const boom = () => {
+    throw new Error('primera')
+  }
+  await assert.rejects(runLoop(boom, { once: false, everyMs: 5, onError: () => assert.fail('no debe llamarse') }), /primera/)
+  await assert.rejects(runLoop(boom, { once: true, everyMs: 5, onError: () => assert.fail('no debe llamarse') }), /primera/)
+})
+
+test('a baseBranch that does not exist is an error, not "everything is unmerged"', t => {
+  const { dir, run, calls } = repo(t, { extra: { baseBranch: 'trunk' }, branches: { 'merged/b': { minutes: 30, merged: true } } })
+  assert.throws(() => listBranches(dir, { baseBranch: 'trunk', keepBranches: [] }))
+  const result = run('--hc', 'coord', '--once')
+  assert.equal(result.status, 2)
+  assert.match(result.stderr, /heartbeat:/)
+  assert.deepEqual(calls(), [])
+})
+
+test('--branch with a branch that does not exist says so in stderr and keeps watching the others', t => {
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  const result = run('--branch', 'feat/x', '--branch', 'feat/nope', '--hc', 'coord', '--once')
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stderr, /--branch feat\/nope no existe/)
+  assert.doesNotMatch(result.stderr, /feat\/x no existe/)
+  assert.equal(calls().length, 1)
+})
+
+test('a pass keeps the notices another process wrote to heartbeat.json meanwhile', t => {
+  const { dir, run } = repo(t, {
+    branches: { 'feat/x': { minutes: 30 } },
+    fakeHc: d => `mkdir -p "${d}/.git/cuadrilla" && printf '{"herdr:otro:feat/y@abc": 99999999999999}' > "${d}/.git/cuadrilla/heartbeat.json"`,
+  })
+  assert.equal(run('--hc', 'coord', '--once').status, 0)
+  const state = JSON.parse(fs.readFileSync(path.join(dir, '.git', 'cuadrilla', 'heartbeat.json'), 'utf8'))
+  assert.equal(state['herdr:otro:feat/y@abc'], 99999999999999)
+  assert.equal(Object.keys(state).filter(k => k.startsWith('hc:coord:feat/x@')).length, 1)
+})
+
+test('a pass drops the notices older than repeatMinutes from heartbeat.json', t => {
+  const { dir, run } = repo(t, { branches: { 'feat/x': { minutes: 30 } } })
+  const file = path.join(dir, '.git', 'cuadrilla', 'heartbeat.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const now = Date.now()
+  fs.writeFileSync(file, JSON.stringify({ 'hc:viejo:a@1': now - 31 * MIN, 'hc:reciente:b@2': now - 5 * MIN }))
+  assert.equal(run('--hc', 'coord', '--once').status, 0)
+  const keys = Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')))
+  assert.ok(!keys.includes('hc:viejo:a@1'), keys.join())
+  assert.ok(keys.includes('hc:reciente:b@2'), keys.join())
 })
