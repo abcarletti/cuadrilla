@@ -42,11 +42,14 @@ ciegas.
 
 ## Latido
 El jefe lanza, en segundo plano (Bash con `run_in_background`), **un solo** proceso con un `--herdr` por coordinador
-(`flujo-hito.md` §2.8 y §10); el mensaje `LATIDO: …` llega a cada coordinador con `herdr agent prompt`, y cada uno
-atiende solo las ramas de los worktrees que creó él:
+y otro para él mismo (`flujo-hito.md` §2.8 y §10); el mensaje `LATIDO: …` llega a cada uno con `herdr agent prompt`, y
+cada coordinador atiende solo las ramas de los worktrees que creó él:
 ```
-node .coordinacion/scripts/heartbeat.mjs --herdr <coordinador-1> --herdr <coordinador-2>
+node .coordinacion/scripts/heartbeat.mjs --herdr <coordinador-1> --herdr <coordinador-2> --herdr <jefe>
 ```
+`<jefe>` es el nombre con que la sesión del jefe aparece en `herdr agent list`: así le llegan los avisos de las ramas
+que no atiende ningún coordinador (recibe también los de las demás y solo atiende las que nadie atiende). Si el jefe no
+figura en esa lista, no hay destino para él: lo que cubre esas ramas es el plazo de su propia espera.
 Si un coordinador se releva o se añade otro, se para el proceso (`TaskStop` sobre su tarea en segundo plano) y se
 relanza con la lista al día. Al cerrar el hito, se para igual.
 

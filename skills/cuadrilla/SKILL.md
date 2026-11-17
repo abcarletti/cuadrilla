@@ -107,7 +107,8 @@ diseño ni tras una revisión opus `xhigh`). Detalle en `references/roles.md` y 
    `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` (las ramas de las tareas salen **después** de la
    línea `ABIERTO`) → latido → briefs → coordinadores.
 2. **Ejecutar** (coordinador, por tarea): worktree propio → encargo de la tarea → implementador con TDD → revisión
-   propia (diff y `node .coordinacion/scripts/run.mjs check`, que ejecuta `commands.check` y lo registra) → revisor independiente (más revisor de diseño si crea o rehace una pantalla)
+   propia (diff y `node .coordinacion/scripts/run.mjs check`, que ejecuta `commands.check` y lo registra) →
+   revisor independiente (más revisor de diseño si crea o rehace una pantalla)
    hasta cero hallazgos altos y medios → integrar la rama base y repetir el check → merge `--no-ff` con asunto
    `merge: <hito> <área> task <id> <título>` (minúsculas salvo el título) → borrar worktree y rama →
    `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` en el árbol principal.
@@ -144,7 +145,8 @@ Un coordinador termina su turno **solo** con una de estas líneas; el resto del 
   ejecuciones y que el cierre exige saldado; nunca se arregla relanzando.
 - **Toda espera lleva plazo** (`heartbeat.staleMinutes`, 20 min) en los tres modos; al vencer se miran las sesiones
   vivas y el último commit de cada rama, y un mensaje `LATIDO:` se atiende igual.
-- La rama base siempre en verde: `commands.check` antes de cada merge, ejecutado por quien mergea.
+- La rama base siempre en verde: `node .coordinacion/scripts/run.mjs check` (ejecuta `commands.check` y lo registra)
+  antes de cada merge, ejecutado por quien mergea.
 - Nada se mergea con hallazgos altos o medios abiertos, de código o de diseño.
 - Repo limpio: sin ficheros sueltos ni docs obsoletas (árbol limpio, que exige `close-milestone`) y sin worktrees
   ni ramas sobrantes (`clean-check`).

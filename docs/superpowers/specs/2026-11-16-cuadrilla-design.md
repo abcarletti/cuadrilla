@@ -221,7 +221,8 @@ Guardas mecánicas portables en `scripts/` (Node `.mjs` sin dependencias, con te
 propietario ajenas a la cuadrilla, por nombre exacto o prefijo terminado en `*`, que las guardas no cuentan como
 sobrantes; `[]` si no hay). Desde 0.3.0 añade cuatro claves opcionales, con valores por defecto que no rompen un
 proyecto 0.2.1 (`version` del esquema sigue en `1`): `closing` (`minGreenRuns` 30, `stressSuites`, `repeatTimes` 50,
-`maxRepeatIds` 10, `notRunExitCodes` 129, 130 y 143, `forbiddenEnv`, `recordEnv`, `envFiles`, `versions`), `repeat`
+`maxRepeatIds` 10, `notRunExitCodes` 129, 130 y 143, `seedPattern` (`null`), `forbiddenEnv`, `recordEnv`, `envFiles`,
+`versions`), `repeat`
 (plantillas `go`, `js`, `node` y `playwright` para repetir una prueba), `tests` (`expectedSkips`) y `heartbeat`
 (`everyMinutes` 10, `staleMinutes` 20, `repeatMinutes` 30).
 - `task-done`: escribe la línea `DONE` de `estado.md` con hash y hora reales y su evidencia. Solo acepta como HEAD

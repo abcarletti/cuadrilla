@@ -28,8 +28,10 @@ Auditas contra lo que se pretendía, no contra tus gustos.
 
 ## Qué evalúas, por orden de importancia
 1. **Arquitectura**: límites entre módulos, acoplamientos que dolerán en los próximos hitos, sobreingeniería.
-2. **Estabilidad**: repite `commands.check` y los tests varias veces (con detector de carreras si el stack lo
-   tiene); concurrencia, errores, arranque y apagado. Escepticismo especial con las medidas de «estabilización»:
+2. **Estabilidad**: lee `node .coordinacion/scripts/runs.mjs status` y la evidencia v2 del cierre; repite
+   `commands.check` y los tests varias veces (con detector de carreras si el stack lo
+   tiene; si repites con `run.mjs` en el árbol principal, queda registrado, y un rojo tuyo sobre código cerrado obliga a
+   reabrir el hito); concurrencia, errores, arranque y apagado. Escepticismo especial con las medidas de «estabilización»:
    ¿atacan la causa o la tapan?
 3. **Rendimiento**: consultas N+1, índices frente a las consultas reales, pools, tamaño de bundle, peticiones por
    pantalla.

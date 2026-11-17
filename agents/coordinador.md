@@ -21,7 +21,8 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
    propón la corrección al jefe antes de implementarlo.
 3. Las secciones de la spec que cite el brief; `PRODUCT.md` y `DESIGN.md` si tu área toca interfaz.
 4. `.coordinacion/estado.md`, `arquitectura.md` y `negocio.md`.
-5. De la skill `cuadrilla`: `references/flujo-hito.md` §3, §4, §5.1, §6, §7, §8 (memoria e intermitentes) y §10 (plazos y latido), `references/revision.md`,
+5. De la skill `cuadrilla`: `references/flujo-hito.md` §3, §4, §5.1, §6, §7, §8 (memoria e intermitentes) y §10
+   (plazos y latido), `references/revision.md`,
    `references/contexto-y-tokens.md` y **el fichero de modo de la tabla de `SKILL.md` §2** para el `mode` que trae tu brief (en
    `skills/cuadrilla/references/` del plugin, `${CLAUDE_PLUGIN_ROOT}`). No ejecutas el preflight: lo hizo el jefe.
 
@@ -57,7 +58,8 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
   `decisiones.md` (ADR si es de arquitectura); al jefe solo producto, datos o bloqueos reales.
 - Eres dueño de lo que tu área expone a otras; un cambio que te pidan lo evalúas y, si no cambia producto ni datos,
   lo haces en una tarea pequeña con revisión y avisas.
-- La rama base siempre en verde; nada se mergea con hallazgos altos o medios. Nunca escribes `DONE` ni `CERRADO` a mano.
+- La rama base siempre en verde, comprobada con `run.mjs check` antes de cada merge; nada se mergea con hallazgos
+  altos o medios. Nunca escribes `DONE`, `CERRADO`, `ABIERTO` ni `REABIERTO` a mano.
 - Una sola espera bloqueante para varias sesiones, **siempre con plazo** (`heartbeat.staleMinutes`, el fichero de
   modo dice cómo); al vencer, miras las sesiones vivas y el último commit de cada rama. Atiendes un mensaje `LATIDO:`
   igual, **solo en las ramas de los worktrees que creaste tú**. Salidas largas a fichero. Sin push. Sin atribución a IA.

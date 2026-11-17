@@ -85,13 +85,16 @@ Lee el resultado real antes de resumirlo; nunca lo deduzcas de lo esperado. `hc`
 falla o sale: entonces `hc read <t>`.
 
 ## Latido
-El jefe lanza **un solo latido** al abrir el hito (`flujo-hito.md` §2.8 y §10), con un `--hc` por coordinador, y sin
-etiquetas de Herdr: no es una sesión de agente y no debe salir en la ventana:
+El jefe lanza **un solo latido** al abrir el hito (`flujo-hito.md` §2.8 y §10), con un `--hc` por coordinador y otro
+para él mismo, y sin etiquetas de Herdr: no es una sesión de agente y no debe salir en la ventana:
 ```
-hc run --bg --no-notify --outlive-parent --name <hito>-latido --cwd <árbol principal> node .coordinacion/scripts/heartbeat.mjs --hc <nombre-del-coordinador>
+hc run --bg --no-notify --outlive-parent --name <hito>-latido --cwd <árbol principal> node .coordinacion/scripts/heartbeat.mjs --hc <nombre-del-coordinador> --hc "$HC_TERMINAL_ID"
 ```
 - Repite `--hc <nombre>` por cada coordinador vivo. El mensaje `LATIDO: …` le llega a esa sesión como un `hc send`, y
   cada coordinador atiende solo las ramas de los worktrees que creó él.
+- `--hc "$HC_TERMINAL_ID"` (comillas dobles: la shell del jefe lo expande al lanzar) hace al jefe un destino más: así
+  le llegan los avisos de las ramas que no atiende ningún coordinador. Recibe también los de las ramas de los
+  coordinadores; solo atiende las que nadie atiende.
 - `--no-notify` evita que sus salidas se escriban en el padre, y `--outlive-parent` lo mantiene si el jefe se relee.
 - Si un coordinador se releva o se añade otro, se relanza el latido con la lista al día (`hc kill <hito>-latido` y
   `hc run` otra vez).

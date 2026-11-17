@@ -68,7 +68,7 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    hallazgos vuelven al implementador hasta que no quede ninguno alto ni medio. Si todos los hallazgos a confirmar
    son mecánicos, la confirmación va con haiku `medium` (`revision.md`).
 6. Integrar la rama base en el worktree (`git merge <baseBranch>`) y repetir el check con `run.mjs check`. Mismas
-   reglas: un rojo no se relanza hasta que salga verde; se corrige o se explica.
+   reglas: un rojo no se arregla relanzando; se corrige con su causa o se explica.
 7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`, todo en
    minúsculas salvo el título (`merge: h2 backend task b9 add the invoice export`; `hotfix` en lugar de `task` para
    un `HOTFIX`). `task-done` rechaza un merge cuyo asunto no contenga `<área> task <id>` de su tarea, para no
@@ -213,5 +213,7 @@ avanza, lee su salida y lo reencarga, lo interrumpe o lo escala (`JEFE: BLOQUEAD
 `heartbeat.staleMinutes`, con la ruta de su worktree, y avisa con un mensaje `LATIDO: <rama> sin actividad desde hace
 <n> min (…)`. No repite la misma rama y commit al mismo consumidor antes de `heartbeat.repeatMinutes` (30). Un
 mensaje `LATIDO:` se atiende como un plazo vencido: **cada coordinador atiende solo las ramas de los worktrees que
-creó él**; el jefe, las que nadie atiende. El jefe lanza el latido al abrir el hito (§2.8) y lo para al cerrarlo
+creó él**; el jefe, las que nadie atiende (la de un `fix/` suyo, la de un coordinador ya terminado o relevado). Por eso
+en los modos `hc` y `herdr` el jefe es un destino más del latido y recibe también todos los avisos; en modo
+subagentes lo cubre su propio latido `--as jefe`. El jefe lanza el latido al abrir el hito (§2.8) y lo para al cerrarlo
 (§5.7). Cómo se lanza y se para, en el fichero de cada modo.
