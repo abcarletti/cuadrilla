@@ -175,6 +175,12 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     const closedAt = typeof evidence.closedAt === 'string' ? Date.parse(evidence.closedAt) : Number.NaN
     if (Number.isNaN(closedAt)) return problem('falta closedAt en la evidencia v2 o no es una fecha válida: no se sabe hasta dónde leyó el cierre la memoria')
     if (!Number.isNaN(recorded) && closedAt >= recorded + 60_000) return problem(`closedAt (${evidence.closedAt}) es posterior a la hora de la línea (${evidence.recordedAt})`)
+    // Un closedAt anterior a la apertura dejaría la memoria vacía y apagaría la comprobación: un cierre legítimo lo toma
+    // después de abrir, y la apertura va truncada al minuto.
+    const openingEvidence = readEvidence(opening)
+    const since = openingEvidence && typeof openingEvidence.recordedAt === 'string' && typeof openingEvidence.offset === 'string' ? instant(openingEvidence.recordedAt, openingEvidence.offset) : null
+    if (since === null || Number.isNaN(since.getTime())) return problem(`falta la evidencia de ${opening.line} o no tiene hora válida: no se puede acotar lo que leyó el cierre ni qué rojos quedaban sin saldar`)
+    if (closedAt < since.getTime()) return problem(`closedAt (${evidence.closedAt}) es anterior a la apertura del hito (${opening.line})`)
     // `<=`: el último registro del propio cierre puede compartir el milisegundo con `closedAt`.
     const before = records.filter(r => Date.parse(r.at) <= closedAt)
     if (before.length === 0) {
@@ -204,24 +210,18 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
     const unexplained = unexplainedReds(before, evidence.code)
     if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)
-    const openingEvidence = readEvidence(opening)
-    const since = openingEvidence && typeof openingEvidence.recordedAt === 'string' && typeof openingEvidence.offset === 'string' ? instant(openingEvidence.recordedAt, openingEvidence.offset) : null
-    if (since === null || Number.isNaN(since.getTime())) {
-      problem(`falta la evidencia de ${opening.line} o no tiene hora válida: no se puede comprobar qué rojos quedaban sin saldar`)
-    } else {
-      const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor })
-      for (const { run, missing, block, flaky } of unresolved) {
-        if (block) {
-          // Un commit podado ya no se puede comparar: es una nota, no un cierre en rojo para siempre.
-          const settlers = before.filter(r => r.kind === 'check' && r.ok === true && !r.dirty && r.command === cfg.commands.check && r.code !== run.code && Date.parse(r.at) > Date.parse(run.at))
-          if (!commitExists(run.sha) || settlers.some(r => !commitExists(r.sha))) {
-            notes.push(`la rotura en bloque ${run.id} de ${entry.line} no se puede comprobar: ya no existe su commit o el de un check que pudo saldarla`)
-            continue
-          }
-          mismatches.push(`${run.id} (${run.kind}): rotura en bloque sin saldar`)
-        } else {
-          mismatches.push(`${run.id} (${run.kind}): ${flaky ? 'intermitente sin pruebas identificadas sin explicar' : `pruebas sin repetir: ${missing.join(', ')}`}`)
+    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor })
+    for (const { run, missing, block, flaky } of unresolved) {
+      if (block) {
+        // Un commit podado ya no se puede comparar: es una nota, no un cierre en rojo para siempre.
+        const settlers = before.filter(r => r.kind === 'check' && r.ok === true && !r.dirty && r.command === cfg.commands.check && r.code !== run.code && Date.parse(r.at) > Date.parse(run.at))
+        if (!commitExists(run.sha) || settlers.some(r => !commitExists(r.sha))) {
+          notes.push(`la rotura en bloque ${run.id} de ${entry.line} no se puede comprobar: ya no existe su commit o el de un check que pudo saldarla`)
+          continue
         }
+        mismatches.push(`${run.id} (${run.kind}): rotura en bloque sin saldar`)
+      } else {
+        mismatches.push(`${run.id} (${run.kind}): ${flaky ? 'intermitente sin pruebas identificadas sin explicar' : `pruebas sin repetir: ${missing.join(', ')}`}`)
       }
     }
     if (mismatches.length > 0) problem(`lo que afirma la evidencia de ${entry.line} no cuadra con la memoria: ${mismatches.join('; ')}`)

@@ -463,3 +463,31 @@ test('a block failure whose commit no longer exists leaves a note instead of a p
   assert.deepEqual(goneGreen.problems, [])
   assert.equal(goneGreen.notes.length, 1)
 })
+
+// Memoria con registros anteriores a la apertura (10:00Z) y un rojo por repetir desde ella.
+const openingMemory = () => [
+  run('old', { at: '2026-11-17T09:00:00.000Z', code: 'code-9' }),
+  run('owed', { at: '2026-11-17T10:05:00.000Z', ok: false, code: 'code-1', sha: SHA_OF(1), failures: ['node:t.test.mjs'] }),
+  ...goodRecords(),
+]
+
+test('a closedAt earlier than the opening is a problem and not a close without records', () => {
+  const records = openingMemory()
+  // Con el closedAt real, el cierre inventado (cita un run que no existe, rojo por repetir) da errores.
+  assert.ok(strict({ records, evidence: { check: { exitCode: 0, seconds: 1, runId: 'inventado' } } }).problems.length >= 1)
+  // Con closedAt en el pasado, antes de la apertura: un problema y sin nota.
+  const forged = strict({ records, evidence: { closedAt: '2000-01-01T00:00:00.000Z', check: { exitCode: 0, seconds: 1, runId: 'inventado' } } })
+  assert.match(forged.problems.join('\n'), /closedAt.*anterior a la apertura/)
+  assert.deepEqual(forged.notes, [])
+  // Una apertura sin evidencia legible no deja fijar la cota: es un problema.
+  assert.match(strict({ records, openEvidence: null }).problems.join('\n'), /falta la evidencia de H1 ABIERTO/)
+})
+
+test('a closedAt equal to the opening does not see the runs the close cites', () => {
+  const records = openingMemory()
+  const atOpening = strict({ records, evidence: { closedAt: '2026-11-17T10:00:00.000Z' } })
+  assert.match(atOpening.problems.join('\n'), /el cierre cita la ejecución c1/)
+  assert.doesNotMatch(atOpening.problems.join('\n'), /anterior a la apertura/)
+  // Un cierre legítimo sigue pasando: closedAt posterior a la apertura aunque la línea vaya truncada al minuto.
+  assert.deepEqual(strict({ records }).problems.filter(p => /closedAt/.test(p)), [])
+})
