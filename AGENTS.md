@@ -1,7 +1,7 @@
 # AGENTS.md — reglas para trabajar en el plugin cuadrilla
 
 ## Qué es
-`cuadrilla` es un plugin de Claude Code (a nivel de usuario, con marketplace local) que empaqueta una metodología
+`cuadrilla` es un plugin de Claude Code (privado, a nivel de usuario) que empaqueta una metodología
 de trabajo con varios agentes: jefe, coordinadores, implementadores y revisores, con un cerebro compartido en
 `.coordinacion/` dentro de cada proyecto. El diseño está en `docs/superpowers/specs/2026-11-16-cuadrilla-design.md`.
 
@@ -31,26 +31,14 @@ npm test
 claude plugin validate ./ --strict
 ```
 
-## Instalación
-```
-claude plugin marketplace add ~/Proyectos/cuadrilla
-claude plugin install cuadrilla@cuadrilla --scope user
-```
+## Instalación y publicación
+Repo privado en GitHub (`abcarletti/cuadrilla`) que hace a la vez de plugin y de marketplace. Cómo instalarlo, con
+credenciales de git, y cómo publicar un cambio está en el `README.md`; no se duplica aquí.
 
-## Publicar un cambio
-
-El plugin se instala desde este repositorio como marketplace local, así que un cambio no llega a los proyectos hasta
-que se publica:
-
-1. Sube `version` en `.claude-plugin/plugin.json` siguiendo semver: parche para correcciones, menor para algo nuevo
-   compatible, mayor si cambia algo que los proyectos ya montados deban adaptar (p. ej. `cuadrilla.json`).
-2. Con `npm test` y `claude plugin validate ./ --strict` en verde, commit en `main`.
-3. `claude plugin marketplace update cuadrilla` (relee el marketplace local).
-4. `claude plugin update cuadrilla@cuadrilla` (instala la versión nueva).
-5. Reinicia la sesión de Claude Code: el plugin actualizado no se carga hasta entonces.
-
-En cada proyecto, `/cuadrilla:init` en modo actualización compara su `cuadrillaVersion` con la `version` del plugin y
-propone copiar las guardas que cambian y las claves nuevas de `cuadrilla.json`.
+En la máquina de desarrollo el marketplace es esta copia local, y Claude Code carga el plugin **en el sitio**, sin
+cachearlo: lo que haya en el árbol principal es lo que usan todas las sesiones al arrancar. Por eso el trabajo se hace
+en un worktree y solo llega a `main` revisado y con `npm test` y `claude plugin validate ./ --strict` en verde.
+Cada publicación sube `version` (semver) en `.claude-plugin/plugin.json` y se empuja a GitHub.
 
 ## Limitaciones
 - El preflight no ve si un plugin instalado está deshabilitado (`enabledPlugins`): la puerta solo comprueba que esté
