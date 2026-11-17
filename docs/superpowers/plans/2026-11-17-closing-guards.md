@@ -129,9 +129,12 @@ que se hizo distinto de su propuesta, al final.
    evidencia v2 (un proyecto que actualiza a mitad de hito no queda en rojo). Reabrir un cierre antiguo es una
    decisión explícita del proyecto (`reopen-milestone`).
 10. **Código posterior al cierre.** Para cada `CERRADO` vigente y estricto, no puede entrar código entre su `sha` y
-    el commit de la siguiente línea `ABIERTO` (o `HEAD`), ni en la rama base ni en una rama de tarea. Las
-    correcciones tras una auditoría van en el hito siguiente, abierto antes de crear sus ramas, o se reabre el
-    cerrado.
+    el final de su tramo, ni en la rama base ni en una rama de tarea. El tramo acaba en el commit de la primera
+    línea `ABIERTO` o `REABIERTO` posterior de **otro** hito (o en `HEAD` si no hay ninguna); y si al escribir el
+    cierre ya había otro hito abierto (la última línea anterior de ese hito es `ABIERTO` o `REABIERTO`), acaba en el
+    commit del propio cierre: el trabajo de un hito abierto no es código posterior al cierre de otro. Lo que haya
+    entre la evidencia y el commit del cierre ya lo vigila `evidence-check`. Las correcciones tras una auditoría van
+    en el hito siguiente, abierto antes de crear sus ramas, o se reabre el cerrado.
 11. **Variables y versiones.** Una variable de `closing.forbiddenEnv` está «presente» si tiene un valor no vacío en
     el entorno o en un fichero de `closing.envFiles`; entonces `close-milestone`, `run.mjs` y `repeat.mjs` salen con
     2 sin ejecutar nada. Sus comandos corren sin `MAKEFLAGS`, `MFLAGS`, `MAKEOVERRIDES` ni `MAKELEVEL` (con GNU
@@ -459,11 +462,14 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (cambia qué líneas de esta
   - `export function milestoneState(entries, milestone): 'ABIERTO'|'REABIERTO'|'CERRADO'|null` (la última de las tres para ese hito).
   - `export function openingEntry(entries, milestone): object|null` (la última `ABIERTO`/`REABIERTO` del hito si su estado es abierto).
 - Produces (`lib/closes.mjs`):
-  - `export function vigentCloses(entries): { entry, nextOpen: object|null, strict: boolean }[]` (decisiones 8 y 9:
-    `strict` si hay una primera línea `ABIERTO`/`REABIERTO` y el `CERRADO` va después).
+  - `export function vigentCloses(entries): { entry, nextOpen: object|null, overlapped: boolean, strict: boolean }[]`
+    (decisiones 8, 9 y 10: `strict` si hay una primera línea `ABIERTO`/`REABIERTO` y el `CERRADO` va después;
+    `nextOpen` es la primera línea `ABIERTO`/`REABIERTO` de otro hito posterior al cierre; `overlapped` si al
+    escribirse el cierre había otro hito abierto).
   - `export function codeAfterCloseProblems({ entries, readEvidence, lineCommit, codePathsBetween }): string[]`
-    (decisión 10: para cada cierre vigente y `strict`,
-    `codePathsBetween(evidence.sha, nextOpen ? (lineCommit(nextOpen.line) ?? 'HEAD') : 'HEAD')`; si no está vacío,
+    (decisión 10: para cada cierre vigente y `strict`, con `end = overlapped ? entry : nextOpen`,
+    `codePathsBetween(evidence.sha, end ? (lineCommit(end.line) ?? 'HEAD') : 'HEAD')`; si falta la evidencia o su
+    `sha` no es de 40 hexadecimales que empiece por el de la línea, es un problema y no se llama a git; si no está vacío,
     un problema con la línea, hasta 10 rutas, «y N más» y la orden
     `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H#>`).
 - Produces (`lib/status-commit.mjs`):
