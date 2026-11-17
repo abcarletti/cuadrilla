@@ -100,6 +100,109 @@ test('rejects retries in runner configs', t => {
   assert.match(r.stdout, /reintentos activados/)
 })
 
+const PER_TEST = 'reintentos por prueba o por describe'
+const perTest = code => retryProblems('src/a.test.ts', code)
+
+test('rejects per-describe retries in Playwright (any key order, one or several lines)', () => {
+  for (const code of [
+    "test.describe.configure({ retries: 2 })",
+    "describe.configure({ retries: 2 })",
+    "test.describe.configure({ mode: 'parallel', retries: 2 })",
+    "test.describe.configure({ retries: 2, mode: 'serial' })",
+    "test.describe.configure({\n  mode: 'serial',\n  retries: process.env.CI ? 2 : 0,\n})",
+    "test.describe.configure({ use: { locale: 'es' }, retries: 1 })",
+  ]) {
+    const problems = perTest(code)
+    assert.equal(problems.length, 1, code)
+    assert.match(problems[0], new RegExp(`^src/a\\.test\\.ts: ${PER_TEST}: esconden intermitentes \\(quítalos\\)$`), code)
+  }
+})
+
+test('rejects test.info().retry and testInfo.retry in Playwright', () => {
+  assert.equal(perTest("test('x', async ({ page }) => { if (test.info().retry > 0) await page.reload() })").length, 1)
+  assert.equal(perTest("test('x', async ({ page }, testInfo) => { if (testInfo.retry) await page.reload() })").length, 1)
+})
+
+test('rejects a Vitest retry option as the second or third argument, with modifiers', () => {
+  for (const code of [
+    "it('x', { retry: 2 }, () => {})",
+    "it('x', () => {}, { retry: 2 })",
+    "test('x', { retry: 2 }, () => {})",
+    "describe('x', { retry: 2 }, () => {})",
+    "suite('x', { retry: 2 }, () => {})",
+    "it.concurrent('x', { retry: 2 }, () => {})",
+    "it.sequential('x', () => {}, { retry: 2 })",
+    "it.skip('x', { retry: 2 }, () => {})",
+    "describe.concurrent('x', { retry: 3 }, () => {})",
+    "it.each([1, 2])('x %i', { retry: 2 }, () => {})",
+    "it.each([[1, 2]])('x (%i)', () => {}, { retry: 2 })",
+    "it.skipIf(isCI)('x', { retry: 2 }, () => {})",
+    "it('x', { timeout: 1000, retry: process.env.CI ? 2 : 0 }, () => {})",
+    "it('x', async () => {\n  await foo({ a: 1 }, 'b, c')\n}, {\n  retry: 2,\n})",
+    "it('x', () => { const s = `a ${f(')')} b` }, { retry: 2 })",
+    "it('x', () => { /* ) */ foo() // )\n}, { retry: 2 })",
+    "it.each`a|b\n${1}|${2}`('x', { retry: 2 }, () => {})",
+  ]) assert.equal(perTest(code).length, 1, code)
+})
+
+test('terminates on unclosed input without throwing', () => {
+  assert.equal(perTest("it('x', f, { retry: 2 }").length, 1) // llamada sin cerrar
+  assert.deepEqual(perTest("it('x, { retry: 2 }, f)"), []) // cadena sin cerrar
+})
+
+test('a test file without the word retry is not scanned and returns []', () => {
+  assert.deepEqual(perTest("it('x', () => {})\ntest.describe.configure({ mode: 'serial' })"), [])
+  const nasty = '// it (\n'.repeat(20000) + "it('a test (x', () => {})\n".repeat(5000)
+  const start = Date.now()
+  assert.deepEqual(perTest(nasty), [])
+  assert.ok(Date.now() - start < 1000, 'no debe tardar')
+})
+
+test('rejects Vitest .retry(N)', () => {
+  assert.equal(perTest("it.retry(2)('x', () => {})").length, 1)
+  assert.equal(perTest("it('x', () => {}).retry(n)").length, 1)
+})
+
+test('one problem per file even with several uses', () => {
+  assert.equal(perTest("it('a', { retry: 2 }, f)\ntest.describe.configure({ retries: 1 })\nit.retry(3)('b', f)").length, 1)
+})
+
+test('does not flag zero retries or retries that belong to something else', () => {
+  for (const code of [
+    "test.describe.configure({ retries: 0 })",
+    "test.describe.configure({ mode: 'serial', retries: 0 })",
+    "test.describe.configure({ mode: 'serial' })",
+    "test.describe.configure({ timeout: 5000 })",
+    "it('x', { retry: 0 }, () => {})",
+    "it('x', () => {}, { retry: 0 })",
+    "it.retry(0)('x', () => {})",
+    "it('x', () => { const c = createClient({ retry: 3 }); c.get() })",
+    "it('x', async () => { await fetchWithRetry(url, { retries: 2 }) })",
+    "it('x', () => fetchWithRetry(url, { retries: 2 }))",
+    "const c = createClient({ retry: 3 })\nit('x', () => { c.get() })",
+    "it('retry: 3 in a title', () => {})",
+    "it('x', { meta: { retry: 3 } }, () => {})",
+    "test('x', async ({ page }, testInfo) => { console.log(testInfo.retryCount, testInfo.retrying) })",
+    "test('x', async () => { const r = test.info().project.retries; log(testInfo.project.retries) })",
+  ]) assert.deepEqual(perTest(code), [], code)
+})
+
+test('per-test retries are only looked for in JS/TS test files', () => {
+  assert.deepEqual(retryProblems('src/a.ts', "it('x', { retry: 2 }, () => {})"), [])
+  assert.deepEqual(retryProblems('a_test.go', "it('x', { retry: 2 }, () => {})"), [])
+  assert.deepEqual(retryProblems('.coordinacion/scripts/a.test.mjs', "it('x', { retry: 2 }, () => {})"), [])
+  assert.equal(retryProblems('e2e/__tests__/a.ts', "it('x', { retry: 2 }, () => {})").length, 1)
+})
+
+test('fails the script on per-test retries and names the file', t => {
+  const { dir } = repo(t, { 'a.test.ts': "it('x', { retry: 2 }, () => {})\n", 'b.spec.ts': "test.describe.configure({ retries: 1 })\n", 'c.test.ts': "it('x', () => {})\n" })
+  const r = runIn(dir)
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /a\.test\.ts: reintentos por prueba o por describe/)
+  assert.match(r.stdout, /b\.spec\.ts: reintentos por prueba o por describe/)
+  assert.doesNotMatch(r.stdout, /c\.test\.ts/)
+})
+
 test('fails on an unexpected skip and passes once it is listed', t => {
   const { dir } = repo(t, { 'a.test.js': "it.skip('x', () => {})\n" })
   const r = runIn(dir)

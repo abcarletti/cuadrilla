@@ -240,7 +240,7 @@ por pieza que falte, con su área:
 1. Check único que encadena lint, typecheck, tests, `node .coordinacion/scripts/evidence-check.mjs`,
    `node .coordinacion/scripts/skip-check.mjs` y, si hay UI web, `npx impeccable detect <dirs>`; al terminar,
    `commands.check` apunta a él. Con las plantillas `repeat` que falten y `retries: 0` en Playwright y en Vitest (un
-   reintento esconde un intermitente: `skip-check` lo rechaza).
+   reintento esconde un intermitente: `skip-check` lo rechaza, también por prueba o por `describe`).
 2. Lint de deprecados del stack.
 3. Control de dependencias.
 4. e2e con su comando, y `commands.e2e` y `e2eTriggers` actualizados. `commands.e2e` prueba el build de producción,

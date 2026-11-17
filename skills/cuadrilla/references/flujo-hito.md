@@ -172,7 +172,7 @@ ejecución en verde.
   está en verde**: el rojo sigue en la memoria. Un verde con un recuento `N flaky` de Playwright (falló y pasó al
   reintentar) se registra en rojo, con `flaky`, y `run.mjs` sale con 1; una prueba con `test.fail()` que falla como
   se espera no es un intermitente. Vitest no deja rastro de sus reintentos: por eso `retry: 0` es obligatorio en su
-  configuración y `skip-check` rechaza otro valor.
+  configuración y `skip-check` rechaza otro valor, también los reintentos por prueba o por `describe`.
 - **Cómo se salda un rojo.** Sobre el código del cierre: cualquier rojo sin explicar impide cerrar; o fue del entorno
   y se explica, o es un intermitente y se corrige con código nuevo. Sobre código anterior, desde la apertura del
   hito: un rojo sin pruebas identificadas (lint, tipos, compilación) no se cuenta, porque se corrigió cambiando el
