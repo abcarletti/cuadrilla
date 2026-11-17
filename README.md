@@ -272,8 +272,8 @@ worktree. Si Herdr está instalado pero la sesión no corre dentro, el jefe te a
 | `planificador` | Opus | xhigh | Plan cerrado por área |
 | `revisor-plan` | Opus | xhigh | Revisa el plan antes de ejecutarlo |
 | `coordinador` | Opus | high | Lleva un área tarea a tarea |
-| `implementador` | Sonnet | high | Ejecuta una tarea al pie de la letra (el plan puede pedir otro modelo) |
-| `revisor-codigo` | Sonnet | high | Revisión de cada tarea (Opus xhigh si toca seguridad, esquema o contrato) |
+| `implementador` | Sonnet · Haiku · Opus | high · medium · high | Ejecuta una tarea al pie de la letra. El plan fija el modelo por tarea: Haiku para lo puramente mecánico (renombrados, textos, configuración copiada del plan), Opus para la tarea que fija un patrón nuevo |
+| `revisor-codigo` | Sonnet · Opus | high · xhigh | Revisión de cada tarea; Opus si toca seguridad, esquema, permisos, sesión o contrato |
 | `revisor-diseno` | Opus | high | Revisión estricta de diseño en navegador o simulador |
 | `revisor-docs` | Sonnet | medium | Que lo escrito siga siendo cierto |
 | `auditor` | Fable | xhigh | Auditoría externa de cada cierre |
