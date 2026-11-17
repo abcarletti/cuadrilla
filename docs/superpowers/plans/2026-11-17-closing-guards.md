@@ -918,8 +918,8 @@ Implementador: sonnet `high`. Revisor: opus `xhigh` (es la guarda que firma el c
     `passes === times` y `times >= 1`. La rama no se comprueba aquí (la de hoy no es la del cierre; lo hace
     `strictCloseProblems` con la configuración del commit del cierre). La evidencia sin `v` sigue con las reglas de hoy.
   - `lib/closes.mjs`: `export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists }): { problems: string[], notes: string[] }`
-    («antes del cierre» es `at <= evidence.closedAt`; `closedAt` ausente, no válido o a un minuto o más de `instante(recordedAt, offset)`
-    es un problema, y una hora que no es un instante también: nunca «memoria sin registros»; `<=` porque el último registro
+    («antes del cierre» es `at <= evidence.closedAt`; `closedAt` ausente, no válido, a un minuto o más de `instante(recordedAt, offset)`
+    o anterior al instante de la apertura de ese hito es un problema, y una hora que no es un instante también: nunca «memoria sin registros»; `<=` porque el último registro
     del propio cierre puede compartir el milisegundo)
     (decisión 13, para cada `CERRADO` estricto: `evidence.v === 2` (si no: `cierre posterior a la primera apertura
     sin evidencia v2 (¿escrito a mano?)`); una línea `ABIERTO` o `REABIERTO` del mismo hito entre su `CERRADO`
