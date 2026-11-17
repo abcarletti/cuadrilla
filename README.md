@@ -6,7 +6,7 @@
 
 Tú decides el producto. La cuadrilla planifica, construye, revisa y audita.
 
-![versión](https://img.shields.io/badge/versión-0.3.0-2f6f4f)
+![versión](https://img.shields.io/badge/versión-0.3.1-2f6f4f)
 ![claude code](https://img.shields.io/badge/Claude_Code-plugin-d97757)
 ![node](https://img.shields.io/badge/node-%E2%89%A5%2022-3c873a)
 ![privado](https://img.shields.io/badge/repo-privado-555)
@@ -133,7 +133,7 @@ y estado del latido), compartida por todos los worktrees y sin versionar.
 ```json
 {
   "version": 1,
-  "cuadrillaVersion": "0.3.0",
+  "cuadrillaVersion": "0.3.1",
   "areas": ["BACKEND", "FRONTEND"],
   "baseBranch": "main",
   "keepBranches": ["develop", "release/*"],
