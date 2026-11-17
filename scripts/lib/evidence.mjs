@@ -10,7 +10,7 @@ export function isCodePath(p) {
 }
 
 // Rutas de `git status --porcelain -z`: «XY ruta\0»; en renombrados y copias sigue un campo aparte con la ruta antigua.
-// Con `{ old: true }` esa ruta antigua también se devuelve; por defecto se salta.
+// Por defecto esa ruta antigua también se devuelve; con `{ old: false }` se salta (es `parsePorcelain`).
 export function porcelainPaths(output, { old = true } = {}) {
   const fields = output.split('\0')
   const paths = []
