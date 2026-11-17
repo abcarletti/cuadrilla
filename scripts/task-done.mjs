@@ -21,6 +21,7 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, parseE2E, stamp, touchesE2E } from './lib/evidence.mjs'
+import { changedPaths } from './lib/status-commit.mjs'
 import { cleanEnv, forbiddenEnvProblems, readEnvFiles, runAndRecord } from './lib/runs.mjs'
 
 const USAGE = 'uso: task-done.mjs --task "BACKEND TASK B9"'
@@ -76,7 +77,8 @@ async function main() {
   }
 
   const sha = git('rev-parse', 'HEAD')
-  const paths = git('diff', '--name-only', 'HEAD^1', 'HEAD').split('\n').filter(Boolean)
+  // Las mismas rutas que recalcula evidence-check (`-z --no-renames`): un movimiento cuenta las dos rutas y las tildes no se entrecomillan.
+  const paths = changedPaths('HEAD^1', 'HEAD')
   const screens = touchesE2E(paths, config.e2eTriggers)
   let e2e = null
   if (screens && config.commands.e2e === null) {
