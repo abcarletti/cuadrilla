@@ -33,6 +33,7 @@ export const CLOSING_DEFAULTS = {
   envFiles: ['.env'],
   versions: { node: 'node --version', git: 'git --version' },
 }
+export const HEARTBEAT_DEFAULTS = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
 export const REPEAT_KEYS = ['go', 'js', 'node', 'playwright']
 
 // Completa y valida `closing`: un objeto parcial se rellena clave a clave.
@@ -75,6 +76,19 @@ function validateClosing(closing) {
   return merged
 }
 
+// Completa y valida `heartbeat`: un objeto parcial se rellena clave a clave; todos los valores son minutos enteros >= 1.
+function validateHeartbeat(heartbeat) {
+  if (heartbeat !== undefined && !isPlainObject(heartbeat)) throw invalid('heartbeat debe ser un objeto')
+  for (const key of Object.keys(heartbeat ?? {})) {
+    if (!Object.hasOwn(HEARTBEAT_DEFAULTS, key)) throw invalid(`heartbeat.${key} no existe (solo ${Object.keys(HEARTBEAT_DEFAULTS).join(', ')})`)
+  }
+  const merged = { ...structuredClone(HEARTBEAT_DEFAULTS), ...heartbeat }
+  for (const key of Object.keys(HEARTBEAT_DEFAULTS)) {
+    if (!isPositiveInt(merged[key])) throw invalid(`heartbeat.${key} debe ser un entero mayor o igual que 1`)
+  }
+  return merged
+}
+
 function validateRepeat(repeat) {
   if (repeat !== undefined && !isPlainObject(repeat)) throw invalid('repeat debe ser un objeto')
   for (const key of Object.keys(repeat ?? {})) {
@@ -101,7 +115,7 @@ function validateTests(tests) {
 }
 
 // Devuelve la configuración validada de un objeto ya leído, con `baseBranch` ("main"), `keepBranches` ([]),
-// `closing`, `repeat` y `tests` por defecto si faltan; lanza un Error con mensaje en español si no cumple.
+// `closing`, `repeat`, `tests` y `heartbeat` por defecto si faltan; lanza un Error con mensaje en español si no cumple.
 export function validateConfig(config) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) throw invalid('debe ser un objeto')
   if (config.version !== 1) throw invalid('version debe ser 1')
@@ -127,6 +141,7 @@ export function validateConfig(config) {
     closing: validateClosing(config.closing),
     repeat: validateRepeat(config.repeat),
     tests: validateTests(config.tests),
+    heartbeat: validateHeartbeat(config.heartbeat),
   }
 }
 
