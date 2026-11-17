@@ -1,0 +1,16 @@
+{
+  "name": "cuadrilla",
+  "owner": {
+    "name": "Angel Bolado Carletti"
+  },
+  "metadata": {
+    "description": "Marketplace local del plugin cuadrilla."
+  },
+  "plugins": [
+    {
+      "name": "cuadrilla",
+      "source": "./",
+      "description": "Metodología de agentes con jefe, coordinadores, implementadores y revisores, apoyada en un cerebro compartido en .coordinacion/."
+    }
+  ]
+}

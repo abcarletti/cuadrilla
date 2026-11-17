@@ -1,0 +1,214 @@
+// Pruebas de task-done.mjs: qué rutas obligan a pasar el e2e y qué rechaza antes de tocar nada.
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { touchesE2E } from './task-done.mjs'
+
+const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'task-done.mjs')
+
+const triggers = ['apps/web/', 'packages/ui/src/', 'apps/api/api/openapi.yaml']
+
+test('touchesE2E is false without matching paths or triggers', () => {
+  assert.equal(touchesE2E(['apps/api/internal/x.go'], triggers), false)
+  assert.equal(touchesE2E([], triggers), false)
+  assert.equal(touchesE2E(['apps/web/a.tsx'], []), false)
+})
+
+test('touchesE2E is true as soon as one path starts with a trigger', () => {
+  assert.equal(touchesE2E(['README.md', 'apps/web/src/a.tsx'], triggers), true)
+  assert.equal(touchesE2E(['apps/api/api/openapi.yaml'], triggers), true)
+})
+
+test('touchesE2E ignores look-alike prefixes', () => {
+  assert.equal(touchesE2E(['apps/webhook/x.go', 'packages/ui/package.json'], triggers), false)
+})
+
+function run(...args) {
+  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' })
+}
+
+test('rejects a missing or malformed --task with exit code 2', () => {
+  for (const args of [[], ['--task'], ['--task', 'B9'], ['--task', 'BACKEND TASK'], ['--task', 'APP TASK B9; rm'], ['--task', 'APP TASK B9', 'x']]) {
+    const result = run(...args)
+    assert.equal(result.status, 2, `args ${JSON.stringify(args)}: ${result.stderr}`)
+  }
+})
+
+// Repositorio temporal con un commit; todo lo que lanza task-done aquí se queda en el directorio temporal.
+const config = {
+  version: 1,
+  cuadrillaVersion: '0.1.0',
+  areas: ['APP', 'MOBILE'],
+  commands: { check: 'true', e2e: null, stress: null },
+  e2eTriggers: ['apps/web/'],
+}
+
+function repo(t, override = {}) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-task-done-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+  git('init', '-q', '-b', 'main')
+  fs.mkdirSync(path.join(dir, '.coordinacion'))
+  fs.writeFileSync(path.join(dir, '.coordinacion', 'cuadrilla.json'), JSON.stringify({ ...config, ...override }))
+  fs.writeFileSync(path.join(dir, '.coordinacion', 'estado.md'), '## H1\nlínea previa\n\n## Por dónde continuar\n1. x\n')
+  git('add', '-A')
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'chore: first')
+  return { dir, git }
+}
+
+function runIn(cwd, ...args) {
+  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', cwd })
+}
+
+test('refuses to run in a secondary worktree with exit code 2', t => {
+  const { dir, git } = repo(t)
+  const other = path.join(dir, 'wt')
+  git('worktree', 'add', '-q', '-b', 'x', other)
+  const result = runIn(other, '--task', 'APP TASK B9')
+  assert.equal(result.status, 2, result.stderr)
+  assert.match(result.stderr, /árbol principal/)
+})
+
+test('refuses a dirty tree with exit code 2', t => {
+  const { dir } = repo(t)
+  fs.writeFileSync(path.join(dir, 'loose.txt'), 'x')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 2, result.stderr)
+  assert.match(result.stderr, /no está limpio/)
+})
+
+test('refuses a HEAD that is not the merge of the task with exit code 2', t => {
+  const { dir } = repo(t)
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 2, result.stderr)
+  assert.match(result.stderr, /HEAD no es el merge de la tarea/)
+})
+
+test('refuses a two-parent HEAD whose subject does not start with merge:', t => {
+  const { dir, git } = repo(t)
+  const c = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
+  git('checkout', '-q', '-b', 'side')
+  git(...c, 'commit', '-q', '--allow-empty', '-m', 'feat: side')
+  git('checkout', '-q', 'main')
+  git(...c, 'merge', '-q', '--no-ff', '-m', 'feat: not a merge subject', 'side')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 2, result.stderr)
+  assert.match(result.stderr, /HEAD no es el merge de la tarea/)
+})
+
+const c = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
+
+// Deja HEAD como un merge `merge:` cuyo lado de la rama toca `file`; por defecto, el merge de APP TASK B9.
+function mergeTouching(git, dir, file, subject = 'merge: h1 app task b9 add the side') {
+  git('checkout', '-q', '-b', 'side')
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+  fs.writeFileSync(path.join(dir, file), 'x')
+  git('add', '-A')
+  git(...c, 'commit', '-q', '-m', 'feat: side')
+  git('checkout', '-q', 'main')
+  git(...c, 'merge', '-q', '--no-ff', '-m', subject, 'side')
+}
+
+test('refuses a merge: HEAD whose subject is not the merge of this task with exit code 2', t => {
+  const subjects = [
+    'merge: side',
+    'merge: h1 app task b10 another task',
+    'merge: h1 mobile task b9 same id in another area',
+    'merge: h1 app hotfix b9 a hotfix, not the task',
+    'merge: h1 APP TASK B9 uppercase',
+    'merge: h1 app task b9-2 a longer id',
+  ]
+  for (const subject of subjects) {
+    const { dir, git } = repo(t)
+    mergeTouching(git, dir, 'apps/api/x.go', subject)
+    const head = git('rev-parse', 'HEAD')
+    const result = runIn(dir, '--task', 'APP TASK B9')
+    assert.equal(result.status, 2, `${subject}: ${result.stderr}`)
+    assert.match(result.stderr, /no es el merge de «APP TASK B9»/, subject)
+    assert.equal(git('rev-parse', 'HEAD'), head, subject)
+  }
+})
+
+test('accepts the merge of a hotfix whose subject names it', t => {
+  const { dir, git } = repo(t)
+  mergeTouching(git, dir, 'apps/api/x.go', 'merge: h1 app hotfix b9 fix the side')
+  const result = runIn(dir, '--task', 'APP HOTFIX B9')
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8'), /^APP HOTFIX B9 DONE /m)
+})
+
+test('rejects an area that is not in config.areas with exit code 2', t => {
+  const { dir } = repo(t)
+  const result = runIn(dir, '--task', 'BACKEND TASK B9')
+  assert.equal(result.status, 2, result.stderr)
+  assert.match(result.stderr, /área/)
+})
+
+test('without cuadrilla.json it exits 2 pointing to /cuadrilla:init', t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-task-done-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main'])
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 2, result.stderr)
+  assert.match(result.stderr, /ejecuta \/cuadrilla:init/)
+})
+
+test('records a task without e2e triggers: evidence and status line in one commit', t => {
+  const { dir, git } = repo(t)
+  mergeTouching(git, dir, 'apps/api/x.go')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 0, result.stderr)
+  const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
+  const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/tareas/${sha}.json`), 'utf8'))
+  assert.equal(evidence.screens, false)
+  assert.equal(evidence.e2e, null)
+  assert.match(fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8'), new RegExp(`^APP TASK B9 DONE \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} ${sha}$`, 'm'))
+  assert.equal(git('log', '-1', '--format=%s').trim(), 'docs: record app task b9 done')
+  assert.equal(git('status', '--porcelain').trim(), '')
+})
+
+test('e2e null with triggering paths stores pending H0 and does not fail', t => {
+  const { dir, git } = repo(t)
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 0, result.stderr)
+  const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
+  const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/tareas/${sha}.json`), 'utf8'))
+  assert.equal(evidence.screens, true)
+  assert.deepEqual(evidence.e2e, { pending: 'H0' })
+})
+
+test('runs commands.e2e with sh -c and parses a Playwright summary', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo "  5 passed (1s)"', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 0, result.stderr)
+  const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
+  const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/tareas/${sha}.json`), 'utf8'))
+  assert.equal(evidence.e2e.exitCode, 0)
+  assert.equal(evidence.e2e.passed, 5)
+})
+
+test('a non-Playwright e2e runner stores only exitCode and seconds', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo ok', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 0, result.stderr)
+  const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
+  const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/tareas/${sha}.json`), 'utf8'))
+  assert.deepEqual(Object.keys(evidence.e2e).sort(), ['exitCode', 'seconds'])
+})
+
+test('a failing e2e exits 1 and writes nothing', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'exit 3', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 1, result.stderr)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(git('status', '--porcelain').trim(), '')
+})

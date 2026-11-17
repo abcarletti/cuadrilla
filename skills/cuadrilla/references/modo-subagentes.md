@@ -1,0 +1,52 @@
+# Modo subagentes (Agent tool)
+
+Se usa cuando el preflight devuelve `mode: subagents`: sin Herdr, o con él instalado y el propietario decidiendo
+seguir así. Mismos agentes, briefs, protocolo y revisiones que en los otros modos; cambia solo el transporte.
+
+## Fuera de Herdr con Herdr instalado
+Si `installed` del preflight no viene vacío, dilo en una línea y pregunta al propietario, sin recomendar ninguna
+opción: «Tienes Herdr instalado (`<binarios>`). ¿Sigo en modo subagentes o abres Herdr?». Hasta que responda, no
+lances nada. Si dice que abre Herdr, para y espera; si dice que sigue, continúa aquí.
+
+## Quién lanza a quién
+```
+jefe (sesión principal) ─ Agent tool ─> coordinador (cuadrilla:coordinador)
+                                          └─ Agent tool ─> implementador · revisor-codigo · revisor-diseno · revisor-docs
+```
+- El jefe es la sesión principal. Lanza `planificador`, `revisor-plan`, `auditor` y los `coordinador` con el Agent
+  tool, indicando `subagent_type: cuadrilla:<rol>` y el `model` de la tabla de `SKILL.md` §4. El esfuerzo lo fija el
+  frontmatter del agente. Cuando el plan fija para una tarea un modelo o esfuerzo distinto del frontmatter
+  (implementador haiku u opus, revisor opus `xhigh`), quien lanza los pasa como `model` y `effort` en la llamada al
+  Agent tool. Pon `mode: subagents` en el brief del coordinador.
+- El anidamiento está permitido por defecto, documentado hasta tres niveles por debajo de la sesión principal
+  (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` lo cambia): jefe → coordinador → implementador o revisor cabe justo. Solo `jefe` y `coordinador` tienen `Agent`; el resto no lanza a nadie.
+- Lanza en paralelo (varias llamadas en un mismo mensaje) lo que sea independiente; los coordinadores de áreas
+  distintas, a la vez.
+
+## Worktrees
+El coordinador crea cada worktree con git y pasa su **ruta absoluta** en el encargo; el agente trabaja solo ahí:
+```
+git worktree add <ruta-absoluta-worktree> -b <rama> <baseBranch>
+git worktree remove <ruta-absoluta-worktree> && git branch -d <rama>
+```
+El encargo del implementador y de cada revisor dice: «Trabaja solo en `<ruta-absoluta-worktree>`; no toques el
+árbol principal ni otro worktree». Tras mergear, el coordinador borra worktree y rama.
+
+## Esperar y leer
+No hay nada que sondear: el Agent tool devuelve el resultado del subagente al terminar, y las notificaciones de
+los lanzados en segundo plano llegan solas. No uses `sleep`. Mientras tanto, el padre trabaja en lo suyo.
+
+## Protocolo
+La **respuesta final** del subagente es la línea del protocolo (`SKILL.md` §6), en la primera línea y con lo largo
+en un fichero cuya ruta se da:
+- coordinador → jefe: `JEFE: <pregunta>`, `JEFE: BLOQUEADO <…>`, `JEFE: RELEVO LISTO`, `<HITO>-<AREA> DONE <resumen>`.
+- implementador → coordinador: `COORD: <qué>` ante un hueco, incoherencia o bloqueo; si no, su informe de tarea.
+- revisor → coordinador: ruta del informe y recuento de hallazgos por gravedad.
+
+Un subagente no puede recibir mensajes a mitad de turno de otro: entre coordinadores el aviso (`<AREA>: <aviso>`)
+pasa por el jefe, que lo reenvía en el brief o al relevar. Para continuar a un subagente con su contexto, el padre
+le responde con `SendMessage` en lugar de lanzar uno nuevo.
+
+## Relevo
+Un coordinador que llega a su umbral de contexto escribe el relevo, lo commitea y termina con
+`JEFE: RELEVO LISTO`; el jefe lanza un `coordinador` nuevo con el plan y esa sección (`flujo-hito.md` §7).

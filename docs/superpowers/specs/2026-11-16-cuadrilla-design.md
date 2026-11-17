@@ -1,6 +1,6 @@
 # cuadrilla — diseño
 
-Fecha: 2026-11-16. Estado: borrador para aprobación del propietario.
+Fecha: 2026-11-16. Estado: aprobado por el propietario el 2026-11-16.
 
 ## 1. Qué es y por qué
 
@@ -75,8 +75,9 @@ con la misma calidad que Tavertti, y "jefe, vamos con lo siguiente" funciona igu
    `verification-before-completion`) en lugar de duplicarlas.
 
 ### Decisiones del constructor (revisables por el propietario)
-- **Proyecto a mitad de trabajo**: init sale de `main` en su worktree y apunta en `estado.md` las ramas y worktrees
-  abiertos como trabajo en curso; no los toca.
+- **Proyecto a mitad de trabajo**: init sale de la rama por defecto en su worktree y apunta en `estado.md` las ramas
+  y worktrees abiertos como trabajo en curso; no los toca. Esa rama queda como `baseBranch` de `cuadrilla.json` y
+  las ramas abiertas, en `keepBranches`, para que las guardas no las cuenten como sobrantes (§10).
 - **Unidad de trabajo**: siempre hitos; las áreas y el número de coordinadores los decide el diagnóstico según el
   proyecto (una app sin backend tiene un solo coordinador). El protocolo `<HITO>-<AREA> DONE` usa las áreas reales.
 - **Convivencia**: la skill solo actúa donde existe `.coordinacion/cuadrilla.json`. Donde hay `.coordinacion/` sin
@@ -131,9 +132,11 @@ coordinadores, revisar una tarea) y la cargan todos los agentes del plugin. Cont
   el mismo commit, corto y verdadero, fechas absolutas, decisiones y no debates, qué se lee antes de cada tarea).
 - **Ciclo de hito**: abrir (leer todo, preguntar al propietario solo producto y datos y todo junto, plan cerrado sin
   «valorar» ni «o bien», versiones y APIs verificadas con herramientas, revisión independiente del plan, briefs,
-  lanzar coordinadores), ejecutar (worktree por tarea, TDD, encargo por tarea, revisor independiente, merge `--no-ff`,
-  registro de la tarea con evidencia), cerrar (guardas de cierre, comprobación propia del jefe, auditoría, parar y
-  esperar al propietario).
+  lanzar coordinadores), ejecutar (worktree por tarea desde la rama base, TDD, encargo por tarea, revisor
+  independiente, merge `--no-ff` con asunto `merge: <hito> <área> task <id> <título>`, registro de la tarea con
+  evidencia), cerrar (cada coordinador termina con `<HITO>-<AREA> DONE`; con todas las áreas en DONE, revisión de
+  diseño de toda la app y pasada de docs con sus tareas `fix/`; después el jefe lanza la guarda de cierre una sola
+  vez, hace su comprobación propia, lanza la auditoría, y para a esperar al propietario).
 - **Protocolo de mensajes**: `JEFE: <pregunta>`, `JEFE: BLOQUEADO <qué>`, `JEFE: RELEVO LISTO`, `<HITO>-<AREA> DONE`,
   `COORD: <qué>`, avisos entre coordinadores.
 - **Checklist de revisión** (la de `AGENTS.md` de Tavertti, generalizada): deprecados, huella de dependencias, código
@@ -141,7 +144,7 @@ coordinadores, revisar una tarea) y la cargan todos los agentes del plugin. Cont
   toca sesión o datos por usuario, conexiones dentro de transacciones.
 - **Contexto y tokens**: umbrales de relevo (coordinador 30 %, jefe `/clear` al cerrar hito, tareas que quepan en el
   55 %), salidas largas a fichero, una sola espera bloqueante, navegador con capturas a fichero.
-- **Reglas que nunca cambian**: sin atribución a IA, `main` en verde, repo limpio, decisiones apuntadas al momento,
+- **Reglas que nunca cambian**: sin atribución a IA, la rama base en verde, repo limpio, decisiones apuntadas al momento,
   mitigaciones con experimento en `pendientes.md`, horas reales, sin `rm -rf` con variables, `caffeinate -i -t` en
   trabajos largos en macOS.
 - **Modos de ejecución** (§11): el núcleo describe qué se hace; `modo-herdr.md` y `modo-subagentes.md`, cómo.
@@ -213,12 +216,19 @@ En `references/buenas-practicas.md`, válidas para cualquier herramienta:
 
 Guardas mecánicas portables en `scripts/` (Node `.mjs` sin dependencias, con tests `node --test`, portadas de
 `tavertti/scripts/`; Node está en todos los stacks del propietario), configuradas por proyecto en
-`.coordinacion/cuadrilla.json` (comandos de check, e2e y stress del proyecto):
-- `task-done`: escribe la línea `DONE` de `estado.md` con hash y hora reales y su evidencia.
-- `close-milestone`: árbol limpio, check, e2e y stress; si todo va en verde, evidencia y línea `CERRADO`. Un paso
-  sin comando configurado no pasa en silencio: queda en la evidencia como «pendiente de H0» y el cierre lo dice.
+`.coordinacion/cuadrilla.json`: áreas, comandos de check, e2e y stress del proyecto, rutas que disparan el e2e,
+`baseBranch` (la rama de la que salen las tareas y a la que se mergean; `main` si falta) y `keepBranches` (ramas del
+propietario ajenas a la cuadrilla, por nombre exacto o prefijo terminado en `*`, que las guardas no cuentan como
+sobrantes; `[]` si no hay).
+- `task-done`: escribe la línea `DONE` de `estado.md` con hash y hora reales y su evidencia. Solo acepta como HEAD
+  el merge de su propia tarea: el asunto debe contener `<área> task <id>` (o `hotfix`) en minúsculas.
+- `close-milestone`: árbol limpio, hito aún no cerrado, `clean-check`, check, e2e y stress; si todo va en verde,
+  evidencia y línea `CERRADO`. Un paso sin comando configurado no pasa en silencio: queda en la evidencia como
+  «pendiente de H0» y el cierre lo dice. Lo lanza el jefe, una sola vez, después de la revisión final de diseño y
+  de docs.
 - `evidence-check`: rechaza un `DONE` o `CERRADO` sin evidencia (se engancha al check del proyecto).
-- `clean-check`: worktrees, ramas y ficheros sueltos.
+- `clean-check`: worktrees y ramas sobrantes (todo lo que no sea `baseBranch`, `keepBranches` o un worktree
+  permitido); los ficheros sueltos los rechaza el árbol limpio que exigen `task-done` y `close-milestone`.
 El proyecto engancha `evidence-check` y el detector de impeccable a su comando de check (Makefile, script de
 `package.json` o lo que use).
 
@@ -261,7 +271,8 @@ describe para impeccable.
 
 ## 13. Diseño (estándar en todos los proyectos)
 
-- `PRODUCT.md` y `DESIGN.md` obligatorios; si `DESIGN.md` no cubre algo, se amplía primero.
+- `PRODUCT.md` siempre; `DESIGN.md` obligatorio cuando el proyecto tiene UI; si `DESIGN.md` no cubre algo, se
+  amplía primero.
 - Toda tarea de UI invoca `impeccable` (y `frontend-design`, más `shadcn` si el proyecto lo usa) al empezar.
 - Revisor estricto de diseño independiente en cada tarea que crea o rehace una pantalla; en tareas de UI pequeñas, un
   único revisor hace código y diseño. Juzga calidad real (jerarquía, densidad, ritmo, tipografía, estados vacío,

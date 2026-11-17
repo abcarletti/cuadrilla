@@ -1,0 +1,165 @@
+// Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { COMMIT_SUBJECT, MARKER, checkEvidence, evidencePath, insertStatusLine, instant, isStatusCandidate, parseE2E, statusLineRegex, stamp } from './evidence.mjs'
+
+const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
+const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
+const STATUS_LINE = statusLineRegex(config.areas)
+
+test('parseE2E reads passed and skipped and defaults the rest to 0', () => {
+  assert.deepEqual(parseE2E('  36 passed (1.9m)\n  4 skipped'), { passed: 36, skipped: 4, failed: 0, flaky: 0 })
+})
+
+test('parseE2E reads failed and flaky', () => {
+  assert.deepEqual(parseE2E('  1 failed\n  2 flaky\n  10 passed (1m)'), { passed: 10, skipped: 0, failed: 1, flaky: 2 })
+})
+
+test('parseE2E reads the summary behind the turbo prefix that make e2e prints', () => {
+  const out = '@x/web:e2e: \n@x/web:e2e:   4 skipped\n@x/web:e2e:   36 passed (2.0m)\n'
+  assert.deepEqual(parseE2E(out), { passed: 36, skipped: 4, failed: 0, flaky: 0 })
+})
+
+test('parseE2E ignores ANSI colours', () => {
+  assert.deepEqual(parseE2E('@x/web:e2e:   \u001b[32m12 passed\u001b[39m (1m)\n  \u001b[31m1 failed\u001b[39m'), { passed: 12, skipped: 0, failed: 1, flaky: 0 })
+})
+
+test('parseE2E of unrelated output is all zeros', () => {
+  assert.deepEqual(parseE2E('nothing here'), { passed: 0, skipped: 0, failed: 0, flaky: 0 })
+})
+
+test('instant applies the offset', () => {
+  assert.equal(instant('2026-11-11 12:00', '+0100').toISOString(), '2026-11-11T11:00:00.000Z')
+  assert.equal(instant('2026-11-11 12:00', '-0530').toISOString(), '2026-11-11T17:30:00.000Z')
+})
+
+test('stamp gives a local time and an offset', () => {
+  const s = stamp()
+  assert.match(s.recordedAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+  assert.match(s.offset, /^[+-]\d{4}$/)
+})
+
+test('insertStatusLine goes after the last non-empty line before the continue heading', () => {
+  const md = ['## H2C', 'a', 'b', '', '## Por dónde continuar', '1. x'].join('\n')
+  assert.equal(insertStatusLine(md, 'c'), ['## H2C', 'a', 'b', 'c', '', '## Por dónde continuar', '1. x'].join('\n'))
+})
+
+test('insertStatusLine throws without the heading', () => {
+  assert.throws(() => insertStatusLine('## H2C\na\n', 'c'), /Por dónde continuar/)
+})
+
+test('STATUS_LINE parses tasks and milestones and ignores prose', () => {
+  const task = STATUS_LINE.exec('APP TASK B9 DONE 2026-11-11 12:00 abcdef1')
+  assert.equal(task.groups.label, 'APP TASK B9')
+  assert.equal(task.groups.kind, 'DONE')
+  assert.equal(task.groups.sha, 'abcdef1')
+  assert.ok(STATUS_LINE.test('H2C CERRADO 2026-11-11 12:00 abcdef1'))
+  assert.ok(!STATUS_LINE.test('H2C CERRADO 2026-11-11 12:00 abcdef1: texto'))
+  assert.ok(!STATUS_LINE.test('Cuando una tarea llega a DONE se escribe aquí'))
+})
+
+test('constants', () => {
+  assert.equal(MARKER, '<!-- evidencia obligatoria desde aquí -->')
+  assert.equal(COMMIT_SUBJECT.task('APP TASK B9'), 'docs: record app task b9 done')
+  assert.equal(COMMIT_SUBJECT.milestone('H2C'), 'docs: record h2c close evidence')
+})
+
+test('checkEvidence is the single set of rules for a line and its evidence', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const ok = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: false, e2e: null }
+  assert.deepEqual(checkEvidence(line, ok, config), [])
+  assert.equal(checkEvidence(line, { ...ok, recordedAt: '2026-11-11 12:01' }, config).length, 1)
+  assert.equal(checkEvidence(line, { ...ok, screens: true }, config).length, 1)
+  const green = { exitCode: 0, seconds: 1, passed: 4, skipped: 0, failed: 0, flaky: 0 }
+  assert.deepEqual(checkEvidence(line, { ...ok, screens: true, e2e: green }, config), [])
+  assert.equal(checkEvidence(line, { ...ok, screens: true, e2e: { ...green, passed: 0 } }, config).length, 1)
+  assert.match(checkEvidence('basura', ok, config)[0], /mal formada/)
+})
+
+test('STATUS_LINE accepts any area, not only the Tavertti ones', () => {
+  assert.ok(STATUS_LINE.test('MOBILE HOTFIX F2 DONE 2026-11-11 12:00 abcdef1'))
+  assert.ok(isStatusCandidate('- MOBILE TASK M1 DONE y algo más', config.areas))
+  assert.ok(!isStatusCandidate('Cuando una tarea llega a DONE se escribe aquí', config.areas))
+})
+
+test('evidencePath separates tasks from milestones', () => {
+  assert.equal(evidencePath('APP TASK B9', 'DONE', 'abcdef1'), '.coordinacion/evidencias/tareas/abcdef1.json')
+  assert.equal(evidencePath('H2C', 'CERRADO', 'abcdef1'), '.coordinacion/evidencias/H2C-abcdef1.json')
+})
+
+test('checkEvidence accepts a pending e2e (H0) and non-Playwright results without counts', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const ok = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true }
+  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { pending: 'H0' } }, config), [])
+  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { exitCode: 0, seconds: 3 } }, config), [])
+  assert.equal(checkEvidence(line, { ...ok, e2e: { exitCode: 1, seconds: 3 } }, config).length, 1)
+})
+
+test('checkEvidence for a milestone needs check, e2e and stress in green or pending', () => {
+  const line = 'H2C CERRADO (pendiente de H0: e2e, stress) 2026-11-11 12:00 aaaaaaa'
+  const plain = 'H2C CERRADO 2026-11-11 12:00 aaaaaaa'
+  const ok = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0, seconds: 1 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' } }
+  assert.deepEqual(checkEvidence(line, ok, config), [])
+  assert.deepEqual(checkEvidence(plain, { ...ok, e2e: { exitCode: 0, seconds: 1 }, stress: { exitCode: 0, seconds: 1 } }, config), [])
+  assert.equal(checkEvidence(line, { ...ok, check: { exitCode: 1 } }, config).length, 1)
+  assert.equal(checkEvidence(plain, { ...ok, e2e: { exitCode: 0 }, stress: { exitCode: 2, seconds: 1 } }, config).length, 1)
+  assert.equal(checkEvidence('H2C CERRADO (pendiente de H0: stress) 2026-11-11 12:00 aaaaaaa', { ...ok, e2e: undefined }, config).length, 1)
+})
+
+test('a malformed line is a candidate and fails the strict match', () => {
+  assert.ok(isStatusCandidate('APP B9 DONE 2026-11-11 12:00 abcdef1', config.areas))
+  assert.ok(isStatusCandidate('* H2C DONE mal', config.areas))
+  assert.ok(!STATUS_LINE.test('APP B9 DONE 2026-11-11 12:00 abcdef1'))
+  assert.match(checkEvidence('APP B9 DONE 2026-11-11 12:00 abcdef1', {}, config)[0], /mal formada/)
+})
+
+test('an area outside the config is neither a candidate nor a valid DONE line', () => {
+  assert.ok(!isStatusCandidate('BACKEND TASK B9 DONE 2026-11-11 12:00 abcdef1', config.areas))
+  assert.ok(!statusLineRegex(config.areas).test('BACKEND TASK B9 DONE 2026-11-11 12:00 abcdef1'))
+  assert.match(checkEvidence('BACKEND TASK B9 DONE 2026-11-11 12:00 aaaaaaa', {}, config)[0], /mal formada/)
+})
+
+test('pending is accepted only when the command is null in the config', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const ok = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true, e2e: { pending: 'H0' } }
+  assert.deepEqual(checkEvidence(line, ok, config), [])
+  assert.equal(checkEvidence(line, ok, configured).length, 1)
+  const close = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0 }, e2e: { exitCode: 0 }, stress: { pending: 'H0' } }
+  assert.equal(checkEvidence('H2C CERRADO (pendiente de H0: stress) 2026-11-11 12:00 aaaaaaa', close, configured).length, 1)
+  assert.deepEqual(checkEvidence('H2C CERRADO (pendiente de H0: stress) 2026-11-11 12:00 aaaaaaa', close, { ...configured, commands: { ...configured.commands, stress: null } }), [])
+})
+
+test('a CERRADO line may carry the pending-H0 annotation, and only a CERRADO line', () => {
+  const re = statusLineRegex(config.areas)
+  for (const what of ['e2e', 'stress', 'e2e, stress']) {
+    const m = re.exec(`H2C CERRADO (pendiente de H0: ${what}) 2026-11-11 12:00 abcdef1`)
+    assert.ok(m, what)
+    assert.equal(m.groups.kind, 'CERRADO')
+    assert.equal(m.groups.at, '2026-11-11 12:00')
+    assert.equal(m.groups.sha, 'abcdef1')
+  }
+  for (const bad of [
+    'H2C CERRADO (pendiente de H0: stress, e2e) 2026-11-11 12:00 abcdef1',
+    'H2C CERRADO (pendiente de H0: check) 2026-11-11 12:00 abcdef1',
+    'H2C CERRADO (pendiente de H0: ) 2026-11-11 12:00 abcdef1',
+    'H2C CERRADO (pendiente de H0: e2e)  2026-11-11 12:00 abcdef1',
+    'APP TASK B9 DONE (pendiente de H0: e2e) 2026-11-11 12:00 abcdef1',
+  ]) {
+    assert.ok(!re.test(bad), bad)
+  }
+})
+
+test('the pending annotation must match the pending runs of the evidence', () => {
+  const ok = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' } }
+  const at = 'H2C CERRADO (pendiente de H0: %s) 2026-11-11 12:00 aaaaaaa'
+  assert.deepEqual(checkEvidence(at.replace('%s', 'e2e, stress'), ok, config), [])
+  assert.match(checkEvidence(at.replace('%s', 'e2e'), ok, config)[0], /pendiente/)
+  assert.match(checkEvidence(at.replace('%s', 'e2e, stress'), { ...ok, stress: { exitCode: 0, seconds: 1 } }, config)[0], /pendiente/)
+})
+
+test('a CERRADO with pending runs needs the annotation, and without pending runs it must not carry one', () => {
+  const ok = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' } }
+  assert.match(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa', ok, config)[0], /anotación/)
+  const green = { ...ok, e2e: { exitCode: 0 }, stress: { exitCode: 0 } }
+  assert.match(checkEvidence('H2C CERRADO (pendiente de H0: e2e) 2026-11-11 12:00 aaaaaaa', green, config)[0], /anotación/)
+})
