@@ -157,6 +157,11 @@ test('loadConfig rejects an unknown closing key instead of silently ignoring a t
   assert.throws(() => loadConfig(root(t, { ...valid, closing: { forbidenEnv: ['E2E_ARGS'] } })), /no válido.*forbidenEnv/)
 })
 
+test('loadConfig rejects an inherited name as a closing key', t => {
+  assert.throws(() => loadConfig(root(t, { ...valid, closing: JSON.parse('{"toString": 1}') })), /no válido.*toString/)
+  assert.throws(() => loadConfig(root(t, { ...valid, closing: JSON.parse('{"constructor": 2}') })), /no válido.*constructor/)
+})
+
 test('loadConfig rejects a seedPattern that does not compile on its own, even if it does with an alternative appended', t => {
   assert.throws(() => loadConfig(root(t, { ...valid, closing: { seedPattern: '(\\d+)||\\' } })), /no válido/)
   assert.deepEqual(loadConfig(root(t, { ...valid, closing: { seedPattern: '^semilla: (\\d+)$' } })).closing.seedPattern, '^semilla: (\\d+)$')

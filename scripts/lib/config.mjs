@@ -39,7 +39,7 @@ export const REPEAT_KEYS = ['go', 'js', 'node', 'playwright']
 function validateClosing(closing) {
   if (closing !== undefined && !isPlainObject(closing)) throw invalid('closing debe ser un objeto')
   for (const key of Object.keys(closing ?? {})) {
-    if (!(key in CLOSING_DEFAULTS)) throw invalid(`closing.${key} no existe (solo ${Object.keys(CLOSING_DEFAULTS).join(', ')})`)
+    if (!Object.hasOwn(CLOSING_DEFAULTS, key)) throw invalid(`closing.${key} no existe (solo ${Object.keys(CLOSING_DEFAULTS).join(', ')})`)
   }
   // Copia propia de las listas y objetos por defecto: nadie puede cambiárselos al resto del proceso.
   const merged = { ...structuredClone(CLOSING_DEFAULTS), ...closing }
