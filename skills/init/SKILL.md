@@ -85,7 +85,7 @@ montaje: pregunta.
    `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests (hoy `task-done`, `close-milestone`, `evidence-check`,
    `clean-check`, `run`, `runs`, `repeat`, `open-milestone`, `reopen-milestone`, `skip-check` y `heartbeat`). Nada más.
    Si el proyecto usa knip u otro detector de exports sin uso, añade su excepción (párrafo «Detector de exports o
-   ficheros sin uso» de `diagnostico.md` §8).
+   ficheros sin uso» de `diagnostico.md` §8; ojo: un `entry` propio de knip sustituye a sus entradas por defecto).
 3. **`.coordinacion/`** desde `${CLAUDE_PLUGIN_ROOT}/templates/coordinacion/`, sin dejar ningún `<<…>>`. Un fichero que
    ya exista (adopción) se completa con las secciones de la plantilla que le falten, sin reescribir lo que dice
    (`diagnostico.md` §10 bis); uno que no exista se crea: `README.md`,

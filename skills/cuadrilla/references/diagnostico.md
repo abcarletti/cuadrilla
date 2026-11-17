@@ -213,16 +213,21 @@ La plantilla trae valores de ejemplo válidos que `init` sustituye siempre por l
 - `heartbeat`: `everyMinutes` 10, `staleMinutes` 20 y `repeatMinutes` 30, salvo que el propietario pida otros.
 
 **Detector de exports o ficheros sin uso.** Si el proyecto usa knip (o un detector parecido de exports o ficheros sin
-uso), al montar se le añaden la excepción de exports para `.coordinacion/scripts/lib/*.mjs` y
-`.coordinacion/scripts/*.mjs` entre sus entradas. Razón: los tests de las guardas no se copian y son quienes usan
-esos exports de `lib/`; además, las guardas se lanzan con `node` y el detector no las ve como entradas. Ejemplo para
-knip (`knip.jsonc`):
+uso), al montar se le hacen dos ajustes: la excepción de exports (`ignoreIssues`) para
+`.coordinacion/scripts/lib/*.mjs`, y `.coordinacion/scripts/*.mjs` como entradas. Razón: los tests de las guardas no se
+copian y son quienes usan esos exports de `lib/`; además, las guardas se lanzan con `node` y el detector no las ve como
+entradas. Ojo con `entry`: en knip, un `entry` propio sustituye a las entradas por defecto, no se suma a ellas. Si el
+proyecto ya tiene `entry`, se añade `.coordinacion/scripts/*.mjs` a ese array. Si no lo tiene, al crearlo se conservan
+las entradas por defecto de knip (hoy `{index,cli,main}.*` y `src/{index,cli,main}.*`, ver
+https://knip.dev/explanations/entry-files) junto al patrón nuevo. Ejemplo para knip (`knip.jsonc`):
 
 ```jsonc
 // Las guardas de cuadrilla se copian del plugin sin sus tests, que son quienes usan esos exports de lib/.
 "ignoreIssues": { ".coordinacion/scripts/lib/*.mjs": ["exports"] },
-// y en las entradas del workspace raíz:
-"entry": [".coordinacion/scripts/*.mjs"]
+// y en las entradas del workspace raíz. Si el proyecto ya tiene "entry", añade solo el último patrón; si no, un
+// "entry" propio sustituye a los de por defecto de knip, así que se conservan junto al nuevo:
+"entry": ["{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}", "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+          ".coordinacion/scripts/*.mjs"]
 ```
 
 Con otro detector, lo equivalente.
@@ -259,21 +264,20 @@ Cuando ya existe `.coordinacion/cuadrilla.json`:
    que se fijan como en §8; un `cuadrilla.json` sin ellas sigue siendo válido, con los valores por defecto).
 4. Informe con el mismo formato, más una sección «Versiones» (plugin, proyecto, scripts que cambian). Se para y
    espera el visto bueno igual que en el montaje.
-5. **Aplicar**, tras el visto bueno, en el worktree y la rama `chore/cuadrilla-update` (desde la rama por defecto,
-   como el montaje): se vuelven a copiar las guardas que cambian (todos los `.mjs` de
-   `${CLAUDE_PLUGIN_ROOT}/scripts/` salvo `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests), se sube
-   `cuadrillaVersion`, se fijan las claves nuevas de `cuadrilla.json` (§8), se añaden solo las secciones de plantilla
-   que falten sin reescribir lo que hay, se añade, si falta, lo del párrafo «Detector de exports o ficheros sin
-   uso» de §8 (copiar guardas nuevas puede romper el detector igual), y se escribe un plan de H0 solo para las
-   piezas que sigan faltando. Commit
-   `chore: update cuadrilla to <versión>`, sin atribución a IA; merge `--no-ff` solo con el visto bueno del
-   propietario. Lo que describe las guardas es de cuadrilla, no del proyecto, y se **reemplaza** por lo de la
-   plantilla: el bloque «Guardas de cuadrilla» de `AGENTS.md` y, en `.coordinacion/README.md`, las filas de
-   `estado.md`, `evidencias/` y `cuadrilla.json`, la regla 7 y la tabla de guardas. Lo propio del proyecto en esos
-   ficheros no se toca; sin esto, un proyecto con scripts nuevos se quedaría con la documentación vieja. La
-   actualización puede tocar ficheros de la raíz (`AGENTS.md`), que cuentan como código: se hace con un hito
-   abierto. Si no lo hay y el último cierre ya es estricto (el proyecto ya usa `open-milestone`), el jefe
-   abre el siguiente con `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` antes de mergearla.
+5. **Aplicar**, tras el visto bueno, en el worktree y la rama `chore/cuadrilla-update` (desde la rama por defecto, como
+   el montaje): se vuelven a copiar las guardas que cambian (todos los `.mjs` de `${CLAUDE_PLUGIN_ROOT}/scripts/` salvo
+   `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests), se sube `cuadrillaVersion`, se fijan las claves nuevas de
+   `cuadrilla.json` (§8), se añaden solo las secciones de plantilla que falten sin reescribir lo que hay, se añade, si
+   falta, lo del párrafo «Detector de exports o ficheros sin uso» de §8, con su matiz sobre `entry` (copiar guardas
+   nuevas puede romper el detector igual), y se escribe un plan de H0 solo para las piezas que sigan faltando. Commit
+   `chore: update cuadrilla to <versión>`, sin atribución a IA; merge `--no-ff` solo con el visto bueno del propietario.
+   Lo que describe las guardas es de cuadrilla, no del proyecto, y se **reemplaza** por lo de la plantilla: el bloque
+   «Guardas de cuadrilla» de `AGENTS.md` y, en `.coordinacion/README.md`, las filas de `estado.md`, `evidencias/` y
+   `cuadrilla.json`, la regla 7 y la tabla de guardas. Lo propio del proyecto en esos ficheros no se toca; sin esto, un
+   proyecto con scripts nuevos se quedaría con la documentación vieja. La actualización puede tocar ficheros de la raíz
+   (`AGENTS.md`), que cuentan como código: se hace con un hito abierto. Si no lo hay y el último cierre ya es estricto
+   (el proyecto ya usa `open-milestone`), el jefe abre el siguiente con `node .coordinacion/scripts/open-milestone.mjs
+   --milestone <H#>` antes de mergearla.
 6. **Tras el merge de la actualización**, si hay un hito en curso, el jefe lo abre con `open-milestone` (un proyecto
    que viene de 0.2.x aún no tiene esa línea; hasta que exista, las reglas estrictas no rigen). Los cierres
    anteriores a la primera línea `ABIERTO` o `REABIERTO` son de antes de 0.3.0: no se les aplican la regla de código
