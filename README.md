@@ -57,17 +57,24 @@ claude plugin install superpowers@claude-plugins-official --scope user
 El repositorio es **privado** y el plugin es de uso personal: no se publica en ningún marketplace público. El propio
 repo hace de marketplace (`.claude-plugin/marketplace.json`), y Claude Code lo clona con tus credenciales de git.
 
-### Opción A: desde GitHub
+### Opción A: desde GitHub (la habitual)
 
-Para una máquina en la que solo vas a usar el plugin:
+Dentro de una sesión de Claude Code:
+
+```
+/plugin marketplace add abcarletti/cuadrilla
+/plugin install cuadrilla@cuadrilla
+```
+
+El segundo comando abre la ficha del plugin en el panel `/plugin`; elige instalarlo para el usuario (*user scope*),
+para que esté en todos tus proyectos. Después reinicia la sesión.
+
+Desde la terminal, sin sesión abierta, es lo mismo con:
 
 ```sh
 claude plugin marketplace add abcarletti/cuadrilla
 claude plugin install cuadrilla@cuadrilla --scope user
 ```
-
-Dentro de una sesión vale lo mismo con `/plugin marketplace add abcarletti/cuadrilla` y
-`/plugin install cuadrilla@cuadrilla`.
 
 Claude Code no guarda tokens propios: ejecuta `git` sin preguntas con las credenciales que ya tenga la máquina.
 Con `owner/repo` prueba primero SSH (`ssh -T git@github.com`) y, si falla, HTTPS. Basta una de estas dos:
@@ -82,27 +89,36 @@ Exportar `GITHUB_TOKEN` por sí solo no basta: el token solo cuenta a través de
 
 ### Opción B: desde una copia local
 
-Para la máquina donde desarrollas el plugin:
+Solo si quieres probar cambios del plugin sin publicarlos. Dentro de una sesión:
 
-```sh
-git clone git@github.com:abcarletti/cuadrilla.git ~/Proyectos/cuadrilla
-claude plugin marketplace add ~/Proyectos/cuadrilla
-claude plugin install cuadrilla@cuadrilla --scope user
+```
+/plugin marketplace add ~/Proyectos/cuadrilla
+/plugin install cuadrilla@cuadrilla
 ```
 
 Con un marketplace local, Claude Code carga el plugin directamente desde la copia, sin cachearlo: cualquier cambio
-llega a la siguiente sesión (o con `/reload-plugins`), sin subir la versión ni pasar por GitHub. Las dos opciones
-usan el mismo nombre de marketplace (`cuadrilla`), así que en una máquina se usa una u otra, no las dos.
+del árbol de trabajo (también uno a medias) llega a la siguiente sesión o con `/reload-plugins`.
+
+### Cambiar de una opción a otra
+
+Las dos opciones registran el marketplace con el mismo nombre, `cuadrilla`, así que en una máquina solo puede haber
+una. Si intentas añadir la otra, Claude Code responde:
+
+```
+Error: Cannot add marketplace "cuadrilla": its source doesn't match its extraKnownMarketplaces entry in user or
+managed settings; add it from the source that entry lists, or change the entry.
+```
+
+Quita antes la que tengas (desinstala también el plugin) y añade la nueva:
+
+```
+/plugin marketplace remove cuadrilla
+```
 
 ### Comprobar
 
-Reinicia Claude Code (un plugin recién instalado no se carga en la sesión en la que se instala) y comprueba:
-
-```sh
-claude plugin list
-```
-
-`cuadrilla@cuadrilla` debe aparecer habilitado. En una sesión, `/cuadrilla:` debe autocompletar `init` y `siguiente`.
+Reinicia Claude Code (un plugin recién instalado no se carga en la sesión en la que se instala). En la sesión nueva,
+`/plugin` debe listar `cuadrilla@cuadrilla` habilitado y `/cuadrilla:` debe autocompletar `init` y `siguiente`.
 
 ## Primeros pasos
 
@@ -278,12 +294,13 @@ worktree. Si Herdr está instalado pero la sesión no corre dentro, el jefe te a
    La versión es también la que `/cuadrilla:init --update` compara con la de cada proyecto.
 2. Con `npm test` y `claude plugin validate ./ --strict` en verde, commit en `main` y `git push`.
 3. Según cómo esté instalado en cada máquina:
+   - **Opción A (GitHub)**: en una sesión, `/plugin marketplace update cuadrilla` (o, desde la terminal,
+     `claude plugin marketplace update cuadrilla` y `claude plugin update cuadrilla@cuadrilla`) y reinicia la sesión.
+     Sin subir `version`, Claude Code se queda con la copia cacheada aunque haya commits nuevos.
    - **Opción B (copia local)**: nada más; la siguiente sesión (o `/reload-plugins`) ya carga los ficheros nuevos.
-   - **Opción A (GitHub)**: `claude plugin marketplace update cuadrilla` y `claude plugin update cuadrilla@cuadrilla`,
-     y reinicia la sesión. Sin subir `version`, Claude Code se queda con la copia cacheada aunque haya commits nuevos.
 
 Si prefieres que la opción A se actualice sola, actívalo en `/plugin` → **Marketplaces** → `cuadrilla` →
-**Enable auto-update** (necesita las credenciales guardadas de [Instalación](#opción-a-desde-github)).
+**Enable auto-update** (necesita las credenciales guardadas de [Instalación](#opción-a-desde-github-la-habitual)).
 
 ### Actualizar un proyecto ya montado
 

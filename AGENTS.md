@@ -35,10 +35,9 @@ claude plugin validate ./ --strict
 Repo privado en GitHub (`abcarletti/cuadrilla`) que hace a la vez de plugin y de marketplace. Cómo instalarlo, con
 credenciales de git, y cómo publicar un cambio está en el `README.md`; no se duplica aquí.
 
-En la máquina de desarrollo el marketplace es esta copia local, y Claude Code carga el plugin **en el sitio**, sin
-cachearlo: lo que haya en el árbol principal es lo que usan todas las sesiones al arrancar. Por eso el trabajo se hace
-en un worktree y solo llega a `main` revisado y con `npm test` y `claude plugin validate ./ --strict` en verde.
-Cada publicación sube `version` (semver) en `.claude-plugin/plugin.json` y se empuja a GitHub.
+Se instala desde GitHub, así que un cambio no llega a ninguna sesión hasta que se publica: sube `version` (semver) en
+`.claude-plugin/plugin.json`, merge a `main` revisado y con `npm test` y `claude plugin validate ./ --strict` en verde,
+`git push` y actualizar el marketplace. Para probar sin publicar, instalación local (opción B del README).
 
 ## Limitaciones
 - El preflight no ve si un plugin instalado está deshabilitado (`enabledPlugins`): la puerta solo comprueba que esté
