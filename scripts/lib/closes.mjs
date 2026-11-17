@@ -70,3 +70,24 @@ export function codeAfterCloseProblems({ entries, readEvidence, lineCommit, code
   }
   return problems
 }
+
+// Las líneas de hito (ABIERTO, REABIERTO, CERRADO) solo las escriben los scripts, en la rama base y en el árbol
+// principal: sus commits son lineales y siguen el orden del fichero. Un problema por cada una cuyo commit no
+// descienda del de la anterior que ya tiene commit (mover una línea de sitio cambiaría `overlapped`, `nextOpen` y
+// `strict` sin que `git log -S` lo note). Las líneas sin commit (justo antes del commit del script) se saltan.
+//   lineCommit(line)   commit que introdujo la línea, o null.
+//   isAncestor(a, b)   ¿es el commit `a` ancestro de `b`?
+export function milestoneOrderProblems({ entries, lineCommit, isAncestor }) {
+  const problems = []
+  let prev = null
+  for (const entry of entries) {
+    if (!OPENING.includes(entry.kind) && entry.kind !== 'CERRADO') continue
+    const commit = lineCommit(entry.line)
+    if (commit === null) continue
+    if (prev !== null && !isAncestor(prev.commit, commit)) {
+      problems.push(`${entry.line}\n  línea de hito fuera de orden: su commit no es posterior al de «${prev.line}»`)
+    }
+    prev = { line: entry.line, commit }
+  }
+  return problems
+}

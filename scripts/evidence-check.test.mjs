@@ -48,6 +48,7 @@ function run({ lines, evidence = {}, info, changed = ['.coordinacion/estado.md']
       ...info,
     }),
     changedPaths: () => changed,
+    isAncestor: () => true,
     dirtyPaths: dirty,
   })
 }
@@ -204,7 +205,7 @@ const REOPEN_SHA = 'b'.repeat(40)
 const openEvidence = (over = {}) => ({ kind: 'open', milestone: 'H2C', sha: SHA, recordedAt: AT, offset: '+0100', ...over })
 const reopenEvidence = (over = {}) => ({ kind: 'reopen', milestone: 'H2C', sha: REOPEN_SHA, closedSha: SHA, recordedAt: AT, offset: '+0100', codePaths: ['src/a.js'], redRuns: [], ...over })
 
-function runOpen({ lines, evidence = {}, commits, infos }) {
+function runOpen({ lines, evidence = {}, commits, infos, isAncestor = () => true }) {
   const files = { [OPEN_JSON]: openEvidence(), [REOPEN_JSON]: reopenEvidence(), [MILESTONE_JSON]: milestoneEvidence(), ...evidence }
   return validate({
     config,
@@ -213,6 +214,7 @@ function runOpen({ lines, evidence = {}, commits, infos }) {
     lineCommit: line => commits[line] ?? null,
     commitInfo: sha => ({ time: '2026-11-11T12:30:00+01:00', ...infos[sha] }),
     changedPaths: () => [],
+    isAncestor,
     dirtyPaths: [],
   })
 }
@@ -281,4 +283,18 @@ test('rejects a state transition that skips a step of the milestone', () => {
     assert.match(errors[0], /transición no válida: H2C REABIERTO después de /)
   }
   assert.match(runOpen({ lines: [reopenLine], commits, infos })[0], /transición no válida: H2C REABIERTO después de ninguna línea/)
+})
+
+test('rejects milestone lines whose commits are out of order', () => {
+  const closeInfo = { subject: COMMIT_SUBJECT.milestone('H2C'), files: [ESTADO, MILESTONE_JSON], parents: ['c'.repeat(40)] }
+  const openInfo = { subject: 'docs: record h2c open', files: [ESTADO, OPEN_JSON], parents: [SHA] }
+  const commits = { [openLine]: 'o1', [milestoneLine]: 'o2' }
+  const infos = { o1: openInfo, o2: closeInfo }
+  assert.deepEqual(runOpen({ lines: [openLine, milestoneLine], commits, infos }), [])
+  const asked = []
+  const errors = runOpen({ lines: [openLine, milestoneLine], commits, infos, isAncestor: (a, b) => (asked.push([a, b]), false) })
+  assert.deepEqual(asked, [['o1', 'o2']])
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /línea de hito fuera de orden/)
+  assert.match(errors[0], /H2C CERRADO/)
 })

@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openingEntry, parseE2E, parsePorcelain, porcelainPaths, statusEntries, statusLineRegex, stamp } from './evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, parseE2E, parsePorcelain, porcelainPaths, statusEntries, statusLineRegex, stamp } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -288,4 +288,18 @@ test('checkEvidence says the kind of the evidence when only the kind is wrong', 
 
 test('ESTADO is the status file', () => {
   assert.equal(ESTADO, '.coordinacion/estado.md')
+})
+
+test('openMilestones lists the milestones whose last line opens them, in order of appearance', () => {
+  const lines = [
+    'H1 ABIERTO 2026-11-17 10:00 aaaaaaa',
+    'H2 ABIERTO 2026-11-17 10:01 aaaaaaa',
+    'H3 ABIERTO 2026-11-17 10:02 aaaaaaa',
+    'H1 CERRADO 2026-11-17 10:03 ccccccc',
+    'H3 CERRADO 2026-11-17 10:04 ddddddd',
+    'H3 REABIERTO 2026-11-17 10:05 eeeeeee',
+    'APP TASK B1 DONE 2026-11-17 10:06 bbbbbbb',
+  ]
+  assert.deepEqual(openMilestones(statusEntries(lines, config.areas)), ['H2', 'H3'])
+  assert.deepEqual(openMilestones([]), [])
 })

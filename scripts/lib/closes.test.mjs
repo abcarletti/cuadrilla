@@ -1,7 +1,7 @@
 // Pruebas de closes.mjs: cierres vigentes y código posterior al cierre, sin git (todo entra por parámetro).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { codeAfterCloseProblems, vigentCloses } from './closes.mjs'
+import { codeAfterCloseProblems, milestoneOrderProblems, vigentCloses } from './closes.mjs'
 import { statusEntries } from './evidence.mjs'
 
 const AREAS = ['APP']
@@ -147,4 +147,31 @@ test('a close written while another milestone is open watches only up to its own
   seen.length = 0
   run(() => null)
   assert.deepEqual(seen, [['3'.repeat(40), 'HEAD']])
+})
+
+// Commits falsos: `c1`, `c2`… en el orden en que se escribieron; c(a) es ancestro de c(b) si a <= b.
+const num = commit => Number(commit.slice(1))
+const orderOf = commits => ({ lineCommit: line => commits[line] ?? null, isAncestor: (a, b) => num(a) <= num(b) })
+
+test('milestoneOrderProblems requires each milestone line to come after the previous one in the history', () => {
+  const lines = [`H1 ABIERTO ${at} 1111111`, `APP TASK B1 DONE ${at} 9999999`, `H1 CERRADO ${at} 2222222`, `H2 ABIERTO ${at} 3333333`]
+  const entries = statusEntries(lines, AREAS)
+  assert.deepEqual(milestoneOrderProblems({ entries, ...orderOf({ [lines[0]]: 'c1', [lines[1]]: 'c9', [lines[2]]: 'c2', [lines[3]]: 'c3' }) }), [])
+  // Las líneas de tarea no cuentan: aunque su commit sea posterior, no se compara.
+  const swapped = milestoneOrderProblems({ entries, ...orderOf({ [lines[0]]: 'c1', [lines[2]]: 'c3', [lines[3]]: 'c2' }) })
+  assert.equal(swapped.length, 1)
+  assert.match(swapped[0], /H2 ABIERTO/)
+  assert.match(swapped[0], /línea de hito fuera de orden: su commit no es posterior al de «H1 CERRADO /)
+})
+
+test('milestoneOrderProblems skips lines without a commit and compares with the last line that has one', () => {
+  const lines = [`H1 ABIERTO ${at} 1111111`, `H1 CERRADO ${at} 2222222`, `H2 ABIERTO ${at} 3333333`]
+  const entries = statusEntries(lines, AREAS)
+  // La del medio aún no tiene commit: se salta, y la tercera se compara con la primera.
+  assert.deepEqual(milestoneOrderProblems({ entries, ...orderOf({ [lines[0]]: 'c1', [lines[2]]: 'c3' }) }), [])
+  const bad = milestoneOrderProblems({ entries, ...orderOf({ [lines[0]]: 'c3', [lines[2]]: 'c1' }) })
+  assert.equal(bad.length, 1)
+  assert.match(bad[0], /H2 ABIERTO/)
+  assert.match(bad[0], /«H1 ABIERTO /)
+  assert.deepEqual(milestoneOrderProblems({ entries: [], ...orderOf({}) }), [])
 })

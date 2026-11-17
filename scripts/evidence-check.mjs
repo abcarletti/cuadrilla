@@ -11,6 +11,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { ESTADO, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, milestoneState, parsePorcelain, statusEntries, statusLineRegex } from './lib/evidence.mjs'
+import { milestoneOrderProblems } from './lib/closes.mjs'
+import { isAncestor } from './lib/runs.mjs'
 import { changedPaths, lineCommit } from './lib/status-commit.mjs'
 
 export { linesAfterMarker } from './lib/evidence.mjs'
@@ -42,11 +44,18 @@ function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPa
 //   lineCommit(line)  commit que introdujo la línea, o null si aún no está commiteada.
 //   commitInfo(sha)   { subject, files, parents, time }
 //   changedPaths(a,b) rutas que cambian entre a y b.
+//   isAncestor(a,b)   ¿es el commit a ancestro de b? (el orden de las líneas de hito debe seguir el de sus commits).
 //   dirtyPaths        rutas modificadas en el árbol (solo se usa para una línea sin commitear).
-export function validate({ config, lines, readEvidence, lineCommit, commitInfo, changedPaths, dirtyPaths = [] }) {
+export function validate({ config, lines, readEvidence, lineCommit: lineCommitOf, commitInfo, changedPaths, isAncestor, dirtyPaths = [] }) {
   const errors = []
+  const commits = new Map()
+  const lineCommit = line => {
+    if (!commits.has(line)) commits.set(line, lineCommitOf(line))
+    return commits.get(line)
+  }
   const statusLine = statusLineRegex(config.areas)
   const entries = statusEntries(lines, config.areas)
+  errors.push(...milestoneOrderProblems({ entries, lineCommit, isAncestor }))
   for (const [position, line] of lines.entries()) {
     if (!isStatusCandidate(line, config.areas)) continue
     const m = statusLine.exec(line)
@@ -109,6 +118,7 @@ function main() {
       return { subject, files, parents: parents.split(' ').filter(Boolean), time }
     },
     changedPaths,
+    isAncestor: (a, b) => isAncestor(a, b),
     dirtyPaths: parsePorcelain(git(['status', '--porcelain', '-z', '--untracked-files=all'])),
   })
   if (errors.length > 0) {

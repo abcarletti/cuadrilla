@@ -6,14 +6,14 @@
 //
 // Se lanza en el árbol principal, con el árbol limpio y en la rama base. No comprueba el código posterior de otros
 // cierres: reabrir es la salida de esa guarda.
-// Códigos de salida: 0 bien, 1 nada que reabrir, 2 uso, configuración, árbol, rama o estado del hito.
+// Códigos de salida: 0 bien, 1 nada que reabrir o las líneas de hito no siguen el orden de sus commits, 2 uso, configuración, árbol, rama o estado del hito.
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { closeShaOk } from './lib/closes.mjs'
+import { closeShaOk, milestoneOrderProblems } from './lib/closes.mjs'
 import { COMMIT_SUBJECT, evidencePath, milestoneState, stamp } from './lib/evidence.mjs'
-import { codeHash, readRuns, runsFile, unexplainedReds } from './lib/runs.mjs'
-import { codePathsBetween, fail, git, mainTreeTop, readEntries, readEvidenceOf, requireBaseBranch, requireClean, writeStatusCommit } from './lib/status-commit.mjs'
+import { codeHash, isAncestor, readRuns, runsFile, unexplainedReds } from './lib/runs.mjs'
+import { codePathsBetween, fail, git, lineCommit, mainTreeTop, readEntries, readEvidenceOf, requireBaseBranch, requireClean, writeStatusCommit } from './lib/status-commit.mjs'
 
 const NAME = 'reopen-milestone'
 const USAGE = `uso: ${NAME}.mjs --milestone <HITO>`
@@ -35,6 +35,8 @@ function main() {
   requireClean(NAME)
   requireBaseBranch(config, NAME)
   const entries = readEntries(top, config)
+  const disorder = milestoneOrderProblems({ entries, lineCommit, isAncestor: (a, b) => isAncestor(a, b) })
+  if (disorder.length > 0) fail(1, `${NAME}: las líneas de hito no siguen el orden de sus commits; no se escribe nada:\n${disorder.join('\n')}`)
   if (milestoneState(entries, milestone) !== 'CERRADO') fail(2, `${NAME}: ${milestone} no está cerrado; solo se reabre un hito cerrado`)
 
   const closeEntry = entries.findLast(e => e.label === milestone && e.kind === 'CERRADO')

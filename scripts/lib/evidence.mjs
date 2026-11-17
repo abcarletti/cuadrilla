@@ -204,3 +204,9 @@ export function openingEntry(entries, milestone) {
   const last = entries.findLast(e => e.label === milestone && MILESTONE_KINDS.includes(e.kind))
   return last && last.kind !== 'CERRADO' ? last : null
 }
+
+// Los hitos que tienen abiertos su última línea (ABIERTO o REABIERTO), en el orden en que aparecen por primera vez.
+export function openMilestones(entries) {
+  const labels = [...new Set(entries.filter(e => MILESTONE_KINDS.includes(e.kind)).map(e => e.label))]
+  return labels.filter(label => openingEntry(entries, label) !== null)
+}
