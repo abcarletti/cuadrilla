@@ -62,6 +62,11 @@ test('scanText counts every JS skip form and every only form', () => {
   assert.deepEqual(scanText(text, 'js'), { skips: 4, only: 3 })
 })
 
+test('scanText counts the .each forms of only and skip', () => {
+  assert.deepEqual(scanText("it.only.each([1])('a', f)\ndescribe.only.each`x`('a', f)\ntest.only.each([1])('a', f)", 'js'), { skips: 0, only: 3 })
+  assert.deepEqual(scanText("it.skip.each([1])('a', f)\ndescribe.skip.each`x`('a', f)", 'js'), { skips: 2, only: 0 })
+})
+
 test('scanText ignores look-alike methods and data', () => {
   assert.deepEqual(scanText("map.fit(a)\nobj.xit(b)\nconst d = { only: ['a'] }", 'js'), { skips: 0, only: 0 })
 })
@@ -140,4 +145,19 @@ test('--print still prints the map but exits 1 on an only', t => {
 test('rejects an unknown argument with exit code 2', t => {
   const { dir } = repo(t)
   assert.equal(runIn(dir, '--nope').status, 2)
+})
+
+test('--print with retries in a runner config prints the map, exits 1 and reports on stderr', t => {
+  const { dir } = repo(t, { 'a.test.js': "it.skip('x', () => {})\n", 'vitest.config.ts': 'export default { test: { retry: 1 } }\n' })
+  const r = runIn(dir, '--print')
+  assert.equal(r.status, 1)
+  assert.deepEqual(JSON.parse(r.stdout), { 'a.test.js': 1 })
+  assert.match(r.stderr, /reintentos activados/)
+})
+
+test('a clean runner config and a test file without skips pass', t => {
+  const { dir } = repo(t, { 'playwright.config.ts': 'export default { retries: 0 }\n', 'a.test.js': "it('x', () => {})\n" })
+  const r = runIn(dir)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /saltos: 0 en 0 fichero/)
 })

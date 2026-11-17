@@ -1,4 +1,5 @@
-// Guarda de pruebas saltadas y `.only`: escaneo estático de los ficheros de prueba del repositorio.
+// Guarda de pruebas saltadas y `.only`: escaneo estático de los ficheros de prueba del repositorio. No distingue
+// comentarios ni cadenas: un falso positivo se resuelve reescribiendo el texto.
 //  - Cualquier `.only` falla, esté o no listado.
 //  - Los saltos por fichero se comparan con `tests.expectedSkips` de `.coordinacion/cuadrilla.json`.
 //  - Una configuración de Vitest o Playwright con reintentos activados falla: Vitest no imprime sus reintentos, así
@@ -14,8 +15,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 
-const JS_SKIPS = [/\.\s*(?:skip|skipIf|runIf|todo|fixme)\s*\(/g, /(?<![.\w$])x(?:it|test|describe)\s*\(/g, /[{,]\s*(?:skip|todo)\s*:/g]
-const JS_ONLY = [/\.\s*only\s*\(/g, /(?<![.\w$])f(?:it|describe)\s*\(/g, /[{,]\s*only\s*:\s*true\b/g]
+const JS_SKIPS = [/\.\s*(?:skip|skipIf|runIf|todo|fixme)\s*(?:\(|\.\s*each\b)/g, /(?<![.\w$])x(?:it|test|describe)\s*\(/g, /[{,]\s*(?:skip|todo)\s*:/g]
+const JS_ONLY = [/\.\s*only\s*(?:\(|\.\s*each\b)/g, /(?<![.\w$])f(?:it|describe)\s*\(/g, /[{,]\s*only\s*:\s*true\b/g]
+// En Go se escanea todo `.go`, no solo `_test.go`, porque los helpers de prueba también llaman a `t.Skip`. Un método
+// `.Skip(` de código de producción (`decoder.Skip(n)`) contaría como salto: se resuelve listando ese fichero en
+// `tests.expectedSkips`.
 const GO_SKIPS = [/\.Skip(?:f|Now)?\s*\(/g]
 
 const RUNNER_CONFIG = /^(?:vitest|vite|playwright)\.config\.[cm]?[jt]s$/
