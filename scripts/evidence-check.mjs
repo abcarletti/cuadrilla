@@ -9,8 +9,9 @@
 //     entran líneas de estado nuevas encima.
 //   - Todas las evidencias de `.coordinacion/evidencias/`, también las de líneas de encima del marcador: cada una es la
 //     de una línea de estado.md, ninguna se borra y cada una es idéntica a la que escribió el commit de su línea.
-//   - `screens` de cada DONE cuyo commit desciende del de la primera apertura se recalcula con el cuadrilla.json de su
-//     commit (los anteriores los escribió un task-done de otra versión).
+//   - `screens` de cada DONE que entró en la rama después de la primera apertura (su commit no es ancestro del de la
+//     apertura, venga de la rama que venga) se recalcula con el cuadrilla.json de su commit (los anteriores a la
+//     apertura los escribió un task-done de otra versión).
 //   - Para cada CERRADO vigente y estricto (posterior a la primera apertura): sin código nuevo entre su commit y el
 //     final de su tramo, y sin ejecuciones en rojo con pruebas identificadas sobre su código que nadie haya
 //     explicado. La memoria de ejecuciones está en `<git common dir>/cuadrilla/runs.jsonl`. La salida es
@@ -168,9 +169,10 @@ export function validateWithNotes({
       // La evidencia es la que escribió el commit de su línea, no otra editada después.
       if (readRaw(file) !== evidenceAt(commit, file)) problems.push(`evidencia modificada después del commit de su línea: ${file}`)
       // Solo si el commit de la línea cuelga del merge de la evidencia: así `evidence.sha` es un commit real.
-      // `screens` solo se recalcula en los DONE cuyo commit desciende del de la primera apertura: los anteriores los
-      // escribió un task-done de otra versión (decisión 9). Se decide por commits, no por la posición de la línea.
-      if (kind === 'DONE' && openingCommit !== null && isAncestor(openingCommit, commit) && info.parents.length === 1 && info.parents[0] === evidence.sha) {
+      // `screens` se recalcula en todo DONE cuyo commit no es ancestro del de la primera apertura: lo que entró en la
+      // rama después de ella, también desde una rama que salió antes y se mergeó después. Los ancestros de la apertura
+      // los escribió un task-done de otra versión (decisión 9). Se decide por commits, no por la posición de la línea.
+      if (kind === 'DONE' && openingCommit !== null && !isAncestor(commit, openingCommit) && info.parents.length === 1 && info.parents[0] === evidence.sha) {
         problems.push(...screensProblems(evidence, configAt(commit), commitInfo, changedPaths))
       }
     }

@@ -420,7 +420,9 @@ test('recomputes screens with the config of the line’s commit, only after the 
   const commits = { [openLine]: 'o1', [taskLine]: 'o5' }
   const merge = 'd'.repeat(40)
   const infos = { o1: open1, o5: taskInfo, [SHA]: { parents: [merge] } }
-  const base = { lines: [openLine, taskLine], commits, infos, changed: () => ['apps/web/a.tsx'] }
+  // El commit del DONE (o5) no es ancestro del de la apertura (o1): entró después de ella.
+  const after = (a, b) => !(a === 'o5' && b === 'o1')
+  const base = { lines: [openLine, taskLine], commits, infos, changed: () => ['apps/web/a.tsx'], isAncestor: after }
   const errors = runOpen(base)
   assert.equal(errors.length, 1)
   assert.match(errors[0], /screens/)
@@ -435,14 +437,19 @@ test('recomputes screens with the config of the line’s commit, only after the 
   const pairs = []
   runOpen({ ...base, changed: (a, b) => (pairs.push([a, b]), []) })
   assert.ok(pairs.some(([a, b]) => a === merge && b === SHA))
-  // Decide el commit, no la posición: un DONE cuyo commit desciende del de la primera apertura se recalcula aunque su
-  // línea esté delante de ella; uno cuyo commit es anterior a la apertura se escribió con otras reglas y no, esté donde esté.
+  // Decide el commit, no la posición: un DONE cuyo commit no es ancestro del de la primera apertura se recalcula aunque
+  // su línea esté delante de ella; uno cuyo commit es ancestro de la apertura se escribió con otras reglas y no, esté
+  // donde esté.
   const descends = runOpen({ ...base, lines: [taskLine, openLine] })
   assert.equal(descends.length, 1)
   assert.match(descends[0], /screens/)
-  const older = (a, b) => !(a === 'o1' && b === 'o5')
+  const older = (a, b) => a === 'o5' && b === 'o1'
   assert.deepEqual(runOpen({ ...base, lines: [taskLine, openLine], isAncestor: older }), [])
   assert.deepEqual(runOpen({ ...base, isAncestor: older }), [])
+  // Ni ancestro ni descendiente (una rama que salió antes de la apertura y se mergeó después): se recalcula.
+  const sideways = runOpen({ ...base, isAncestor: () => false })
+  assert.equal(sideways.length, 1)
+  assert.match(sideways[0], /screens/)
   // Sin ninguna apertura (proyecto 0.2.1) tampoco.
   assert.deepEqual(run({ changed: ['apps/web/a.tsx'] }), [])
   // Solo si el único padre del commit de la línea es el sha de la evidencia: con otro padre no se llama a git con él.
@@ -777,3 +784,78 @@ test('end to end: a red written right after a close can be explained and evidenc
   const green = script(dir, 'evidence-check')
   assert.equal(green.status, 0, green.stdout + green.stderr)
 })
+
+// Escribe a mano, sobre el merge de HEAD, una línea DONE y su evidencia en su propio commit con el asunto del script
+// (lo que haría task-done, pero con la evidencia que la prueba quiera). `at(rows)` dice dónde va la línea.
+function writeDone(dir, git, { task, screens, e2e = null, at = rows => rows.findIndex(l => l.startsWith('## Por dónde continuar')) - 1 }) {
+  const sha = git('rev-parse', 'HEAD').trim()
+  const recordedAt = execFileSync('date', ['+%Y-%m-%d %H:%M'], { encoding: 'utf8' }).trim()
+  const offset = execFileSync('date', ['+%z'], { encoding: 'utf8' }).trim()
+  const file = `.coordinacion/evidencias/tareas/${sha.slice(0, 7)}.json`
+  fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true })
+  fs.writeFileSync(path.join(dir, file), JSON.stringify({ kind: 'task', task, sha, recordedAt, offset, screens, e2e }) + '\n')
+  const estado = path.join(dir, '.coordinacion/estado.md')
+  const rows = fs.readFileSync(estado, 'utf8').split('\n')
+  rows.splice(at(rows), 0, `${task} DONE ${recordedAt} ${sha.slice(0, 7)}`)
+  fs.writeFileSync(estado, rows.join('\n'))
+  git('add', '-A')
+  git('commit', '-q', '-m', COMMIT_SUBJECT.task(task))
+}
+
+function writeConfig(dir, git, { e2e = null, e2eTriggers = ['apps/web/'] } = {}) {
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e, stress: null }, e2eTriggers }))
+  git('add', '-A')
+  git('commit', '-q', '-m', 'chore: config')
+}
+
+// Una rama de tarea con un fichero de pantalla, mergeada con --no-ff en la rama actual.
+function mergeScreenTask(dir, git, branch, name) {
+  const current = git('symbolic-ref', '--short', 'HEAD').trim()
+  git('checkout', '-q', '-b', branch)
+  fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'apps/web', name), 'x')
+  git('add', '-A')
+  git('commit', '-q', '-m', `feat: ${name}`)
+  git('checkout', '-q', current)
+  git('merge', '-q', '--no-ff', '-m', `merge: ${branch}`, branch)
+}
+
+test('end to end: DONE lines of parallel task branches merged before the first opening are not recomputed', t => {
+  // La forma de H2C B5 y B1 de Tavertti: dos ramas de tarea paralelas, cada una mergeada con --no-ff y seguida de su
+  // DONE; la segunda trae main antes de mergearse. Su screens (false) no coincide con el recálculo (true).
+  const { dir, git } = repo(t)
+  writeConfig(dir, git)
+  git('branch', 'b1')
+  mergeScreenTask(dir, git, 'b5', 'a.tsx')
+  writeDone(dir, git, { task: 'APP TASK B5', screens: false })
+  git('checkout', '-q', 'b1')
+  fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'apps/web/b.tsx'), 'x')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'feat: b.tsx')
+  git('merge', '-q', '--no-ff', '-m', 'merge: main into b1', 'main')
+  git('checkout', '-q', 'main')
+  git('merge', '-q', '--no-ff', '-m', 'merge: b1', 'b1')
+  writeDone(dir, git, { task: 'APP TASK B1', screens: false })
+  const opened = script(dir, 'open-milestone', '--milestone', 'H1')
+  assert.equal(opened.status, 0, opened.stdout + opened.stderr)
+  const checked = script(dir, 'evidence-check')
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr)
+})
+
+test('end to end: a forged DONE from a branch cut before the first opening and merged after it is recomputed', t => {
+  const { dir, git } = repo(t)
+  writeConfig(dir, git)
+  git('branch', 'feature')
+  assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
+  git('checkout', '-q', 'feature')
+  mergeScreenTask(dir, git, 'task', 'a.tsx')
+  // Al final de estado.md (debajo del marcador) para que el merge con la apertura no tenga conflicto.
+  writeDone(dir, git, { task: 'APP TASK B1', screens: false, at: rows => rows.length - 1 })
+  git('checkout', '-q', 'main')
+  git('merge', '-q', '--no-ff', '-m', 'merge: feature', 'feature')
+  const forged = script(dir, 'evidence-check')
+  assert.equal(forged.status, 1, forged.stdout + forged.stderr)
+  assert.match(forged.stderr, /screens de la evidencia \(false\) no coincide con el merge \(true\)/)
+})
+
