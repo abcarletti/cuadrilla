@@ -188,8 +188,8 @@ La plantilla trae valores de ejemplo válidos que `init` sustituye siempre por l
   del proyecto:
   - `stressSuites`: las suites que ejecuta **una vez** `commands.stress` (cada ejecución en verde cuenta tantos
     verdes como suites; 1 por defecto).
-  - `notRunExitCodes`: 129, 130 y 143 más los códigos con los que el proyecto avisa de «no se ejecutó» (p. ej. un
-    cerrojo de e2e tomado por otra sesión). Una ejecución que sale con uno de ellos no se registra ni como verde ni
+  - `notRunExitCodes`: la lista sustituye a la de por defecto: incluye siempre 129, 130 y 143 y añade los códigos con
+    los que el proyecto avisa de «no se ejecutó» (p. ej. un cerrojo de e2e tomado por otra sesión). Una ejecución que sale con uno de ellos no se registra ni como verde ni
     como rojo.
   - `seedPattern`: `null` por defecto; si el stress imprime su semilla, una expresión regular con un grupo que la
     capture, para que quede en el registro.
@@ -248,7 +248,10 @@ Cuando ya existe `.coordinacion/cuadrilla.json`:
    `cuadrilla.json` (§8), se añaden solo las secciones de plantilla que
    falten sin reescribir lo que hay, y se escribe un plan de H0 solo para las piezas que sigan faltando. Commit
    `chore: update cuadrilla to <versión>`, sin atribución a IA; merge `--no-ff` solo con el visto bueno del
-   propietario. La actualización puede tocar ficheros de la raíz (`AGENTS.md`), que cuentan como código: se hace con
+   propietario. Lo que describe las guardas es de cuadrilla, no del proyecto, y se **reemplaza** por lo de la
+   plantilla: el bloque «Guardas de cuadrilla» de `AGENTS.md` y, en `.coordinacion/README.md`, las filas de
+   `estado.md`, `evidencias/` y `cuadrilla.json`, la regla 7 y la tabla de guardas. Lo propio del proyecto en esos
+   ficheros no se toca; sin esto, un proyecto con scripts nuevos se quedaría con la documentación vieja. La actualización puede tocar ficheros de la raíz (`AGENTS.md`), que cuentan como código: se hace con
    un hito abierto. Si no lo hay y el último cierre ya es estricto (el proyecto ya usa `open-milestone`), el jefe
    abre el siguiente con `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` antes de mergearla.
 6. **Tras el merge de la actualización**, si hay un hito en curso, el jefe lo abre con `open-milestone` (un proyecto

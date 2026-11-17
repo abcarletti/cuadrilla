@@ -74,8 +74,8 @@ contexto previo, siga exactamente donde se quedó la anterior.
   cierre; `stressSuites` (1): las suites que ejecuta una vez `commands.stress`, cada una cuenta como un verde;
   `repeatTimes` (50): veces que se repite en verde cada prueba que falló; `maxRepeatIds` (10): con más pruebas
   fallidas, el rojo es una rotura en bloque y se salda con un `check` en verde posterior; `notRunExitCodes`
-  (`[129, 130, 143]`): códigos con los que una ejecución se considera «no ejecutada» (interrumpida) y no se registra, más
-  los del proyecto (un cerrojo de e2e tomado); `seedPattern` (`null`): expresión regular con un grupo que captura la
+  (`[129, 130, 143]`): códigos con los que una ejecución se considera «no ejecutada» (interrumpida) y no se registra; la
+  lista sustituye a la de por defecto: incluye siempre 129, 130 y 143 y añade los del proyecto (un cerrojo de e2e tomado); `seedPattern` (`null`): expresión regular con un grupo que captura la
   semilla que imprime el stress; `forbiddenEnv` (`[]`): variables que recortan lo que se prueba, que con valor no
   vacío en el entorno o en `envFiles` hacen salir con 2 al cierre, a `run.mjs` y a `repeat.mjs`; `recordEnv` (`[]`):
   variables de plazos y versiones cuyo valor se anota en la evidencia; `envFiles` (`[".env"]`): ficheros de entorno
@@ -101,9 +101,9 @@ contexto previo, siga exactamente donde se quedó la anterior.
 | `node .coordinacion/scripts/run.mjs check\|e2e\|stress` | Ejecuta `commands.<tipo>` y lo registra en la memoria con el código sobre el que corrió. Devuelve el código del comando: con `make`, un rojo sale con 2, igual que un rechazo por uso o por variables prohibidas. Un verde con un intermitente de Playwright (`N flaky`) se registra en rojo y sale con 1 |
 | `node .coordinacion/scripts/runs.mjs status` | Código actual, verdes que lleva, rojos sin explicar (con su log) y últimas ejecuciones |
 | `node .coordinacion/scripts/runs.mjs explain --run <id> --reason "<motivo>"` | Anota un rojo del entorno, de una prueba que ya no existe o de una rama abandonada; el motivo queda en la evidencia del cierre |
-| `node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>]` o `--pending --milestone <H#> [--list]` | Repite una prueba con la plantilla `repeat.<runner>` (o las que un hito aún debe) y lo registra; una vuelta que no ejecuta pruebas o que trae un `flaky` falla |
+| `node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>] [--command "<orden>"]` o `--pending --milestone <H#> [--list]` | Repite una prueba con la plantilla `repeat.<runner>` (o las que un hito aún debe) y lo registra; `--command` solo si el runner no tiene plantilla o esta no puede construir la orden de ese id; una vuelta que no ejecuta pruebas o que trae un `flaky` falla |
 | `node .coordinacion/scripts/skip-check.mjs [--print]` | Parte del check: falla con cualquier `.only`, con un salto que no esté en `tests.expectedSkips` o con reintentos en la configuración de Vitest o Playwright (no ve los reintentos por prueba ni por `describe`). `--print` imprime el mapa actual |
-| `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agente> \| --exit-on-stale --as <nombre>)... [--branch <rama>]...` | Latido sin tokens: avisa de las ramas de tarea sin actividad desde hace `heartbeat.staleMinutes`; solo escribe su estado en `<git common dir>/cuadrilla/` |
+| `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agente> \| --exit-on-stale --as <nombre>)... [--branch <rama>]... [--once]` | Latido sin sesión de modelo: avisa de las ramas de tarea sin actividad desde hace `heartbeat.staleMinutes`; solo escribe su estado en `<git common dir>/cuadrilla/`. Es un proceso de larga duración: sin `--once` hace una pasada cada `heartbeat.everyMinutes` y no termina |
 
 Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto (p. ej. un segundo `task-done` sobre
 el mismo merge).
