@@ -9,7 +9,8 @@
 //     entran líneas de estado nuevas encima.
 //   - Todas las evidencias de `.coordinacion/evidencias/`, también las de líneas de encima del marcador: cada una es la
 //     de una línea de estado.md, ninguna se borra y cada una es idéntica a la que escribió el commit de su línea.
-//   - `screens` de cada DONE posterior a la primera apertura se recalcula con el cuadrilla.json de su commit.
+//   - `screens` de cada DONE cuyo commit desciende del de la primera apertura se recalcula con el cuadrilla.json de su
+//     commit (los anteriores los escribió un task-done de otra versión).
 //   - Para cada CERRADO vigente y estricto (posterior a la primera apertura): sin código nuevo entre su commit y el
 //     final de su tramo, y sin ejecuciones en rojo con pruebas identificadas sobre su código que nadie haya
 //     explicado. La memoria de ejecuciones está en `<git common dir>/cuadrilla/runs.jsonl`. La salida es
@@ -109,8 +110,9 @@ export function validate({
   }
   // Tras la primera apertura (con commit) no entran líneas de estado nuevas encima del marcador (aflorarían cierres sin evidencia).
   const firstOpening = entries.find(e => OPENING.includes(e.kind) && lineCommit(e.line) !== null)
+  const openingCommit = firstOpening ? lineCommit(firstOpening.line) : null
   if (firstOpening) {
-    const estadoThen = estadoAt(lineCommit(firstOpening.line))
+    const estadoThen = estadoAt(openingCommit)
     if (estadoThen === null) {
       errors.push(`no se puede leer ${ESTADO} en el commit de la primera apertura (${firstOpening.line})`)
     } else {
@@ -120,9 +122,6 @@ export function validate({
       }
     }
   }
-  // `screens` solo se recalcula en los DONE posteriores a la primera apertura del fichero: los anteriores los escribió
-  // un task-done con otra forma de listar las rutas (decisión 9). Una apertura encima del marcador ya es un error.
-  const screensFrom = aboveNow.some(e => OPENING.includes(e.kind)) ? -1 : (entries.find(e => OPENING.includes(e.kind))?.index ?? Infinity)
   for (const [position, line] of lines.entries()) {
     if (!isStatusCandidate(line, config.areas)) continue
     const m = statusLine.exec(line)
@@ -158,7 +157,9 @@ export function validate({
       // La evidencia es la que escribió el commit de su línea, no otra editada después.
       if (readRaw(file) !== evidenceAt(commit, file)) problems.push(`evidencia modificada después del commit de su línea: ${file}`)
       // Solo si el commit de la línea cuelga del merge de la evidencia: así `evidence.sha` es un commit real.
-      if (kind === 'DONE' && position > screensFrom && info.parents.length === 1 && info.parents[0] === evidence.sha) {
+      // `screens` solo se recalcula en los DONE cuyo commit desciende del de la primera apertura: los anteriores los
+      // escribió un task-done de otra versión (decisión 9). Se decide por commits, no por la posición de la línea.
+      if (kind === 'DONE' && openingCommit !== null && isAncestor(openingCommit, commit) && info.parents.length === 1 && info.parents[0] === evidence.sha) {
         problems.push(...screensProblems(evidence, configAt(commit), commitInfo, changedPaths))
       }
     }

@@ -415,9 +415,14 @@ test('recomputes screens with the config of the line’s commit, only after the 
   const pairs = []
   runOpen({ ...base, changed: (a, b) => (pairs.push([a, b]), []) })
   assert.ok(pairs.some(([a, b]) => a === merge && b === SHA))
-  // Un DONE anterior a la primera línea ABIERTO/REABIERTO se escribió con otras reglas: no se recalcula.
-  const before = runOpen({ ...base, lines: [taskLine, openLine] })
-  assert.deepEqual(before, [])
+  // Decide el commit, no la posición: un DONE cuyo commit desciende del de la primera apertura se recalcula aunque su
+  // línea esté delante de ella; uno cuyo commit es anterior a la apertura se escribió con otras reglas y no, esté donde esté.
+  const descends = runOpen({ ...base, lines: [taskLine, openLine] })
+  assert.equal(descends.length, 1)
+  assert.match(descends[0], /screens/)
+  const older = (a, b) => !(a === 'o1' && b === 'o5')
+  assert.deepEqual(runOpen({ ...base, lines: [taskLine, openLine], isAncestor: older }), [])
+  assert.deepEqual(runOpen({ ...base, isAncestor: older }), [])
   // Sin ninguna apertura (proyecto 0.2.1) tampoco.
   assert.deepEqual(run({ changed: ['apps/web/a.tsx'] }), [])
   // Solo si el único padre del commit de la línea es el sha de la evidencia: con otro padre no se llama a git con él.
@@ -608,4 +613,45 @@ test('end to end: a green check prints nothing to stderr, and invalid memory lin
   assert.equal(warned.status, 0, warned.stderr)
   assert.match(warned.stderr, /1 línea.*runs\.jsonl/)
   assert.match(warned.stderr, /runs\.mjs status/)
+})
+
+test('end to end: moving a forged DONE above the first opening does not skip the screens recomputation', t => {
+  const { dir, git } = repo(t)
+  const coord = path.join(dir, '.coordinacion')
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null }, e2eTriggers: ['apps/web/'] }))
+  git('commit', '-q', '-am', 'chore: triggers')
+  assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
+  git('checkout', '-q', '-b', 'task')
+  fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'apps/web/a.tsx'), 'x')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'feat: screen')
+  git('checkout', '-q', 'main')
+  git('merge', '-q', '--no-ff', '-m', 'merge: h1 app task b1 screen', 'task')
+  // Un DONE hecho a mano con screens:false (task-done habría puesto true).
+  const sha = git('rev-parse', 'HEAD').trim()
+  const recordedAt = execFileSync('date', ['+%Y-%m-%d %H:%M'], { encoding: 'utf8' }).trim()
+  const offset = execFileSync('date', ['+%z'], { encoding: 'utf8' }).trim()
+  const file = `.coordinacion/evidencias/tareas/${sha.slice(0, 7)}.json`
+  fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true })
+  fs.writeFileSync(path.join(dir, file), JSON.stringify({ kind: 'task', task: 'APP TASK B1', sha, recordedAt, offset, screens: false, e2e: null }) + '\n')
+  const estado = path.join(coord, 'estado.md')
+  const line = `APP TASK B1 DONE ${recordedAt} ${sha.slice(0, 7)}`
+  const insertAt = (text, at) => {
+    const rows = text.split('\n').filter(l => l !== line)
+    rows.splice(at(rows), 0, line)
+    return rows.join('\n')
+  }
+  fs.writeFileSync(estado, insertAt(fs.readFileSync(estado, 'utf8'), rows => rows.findIndex(l => l.startsWith('## Por dónde continuar')) - 1))
+  git('add', '-A')
+  git('commit', '-q', '-m', 'docs: record app task b1 done')
+  const forged = script(dir, 'evidence-check')
+  assert.equal(forged.status, 1, forged.stdout + forged.stderr)
+  assert.match(forged.stderr, /screens/)
+  // La misma línea, justo debajo del marcador y encima de H1 ABIERTO.
+  fs.writeFileSync(estado, insertAt(fs.readFileSync(estado, 'utf8'), rows => rows.indexOf(MARKER) + 1))
+  git('commit', '-q', '-am', 'docs: tidy estado')
+  const moved = script(dir, 'evidence-check')
+  assert.equal(moved.status, 1, moved.stdout + moved.stderr)
+  assert.match(moved.stderr, /screens/)
 })
