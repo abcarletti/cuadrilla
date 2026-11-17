@@ -19,7 +19,7 @@ implementador y el revisor confirma la corrección.
 runner) es **gravedad media como mínimo** y nunca se arregla relanzando: queda en la memoria de ejecuciones
 (`flujo-hito.md` §8) y el cierre lo exige saldado, con código nuevo o con una explicación si fue del entorno. Los
 reintentos de Vitest no dejan rastro, por eso `retry: 0` es obligatorio en su configuración y `skip-check` rechaza
-otro valor.
+otro valor, también por prueba o por `describe`.
 
 **Confirmación de correcciones.** Revisa solo lo que cambió y si cierra cada hallazgo, con el mismo modelo que la
 revisión original salvo en un caso: si **todos** los hallazgos a confirmar son mecánicos (un texto, un import o una
@@ -46,10 +46,11 @@ confirmación con el modelo original.
    probado con dos cuentas en el mismo navegador y en dos pestañas?
 10. **Conexiones dentro de transacciones**: ¿alguna llamada dentro de una transacción pide otra conexión, del mismo
     pool o de otro?
-11. **Reintentos que `skip-check` no ve.** Solo detecta reintentos en la configuración del runner (`retry` o
-    `retries` con valor literal). No ve la forma abreviada (`const retries = 2; export default { retries }`) ni los
-    reintentos por prueba o por `describe` (`it('x', { retry: 2 }, f)`, `test.describe.configure({ retries: 2 })`):
-    búscalos en el diff, porque esconden intermitentes.
+11. **Reintentos que `skip-check` sigue sin ver.** Rechaza los de la configuración del runner y los de las pruebas
+    (`{ retry: N }`, `.retry(N)`, `test.describe.configure({ retries: N })`, `test.info().retry`). No ve la forma
+    abreviada en la configuración (`const retries = 2; export default { retries }`) ni un runner o helper propio que
+    reintente (un `retryTest(...)` de la casa, un bucle que repite la prueba): búscalos en el diff, porque esconden
+    intermitentes.
 
 Revisor opus `xhigh` cuando la tarea toca seguridad, esquema, permisos, propiedad, sesión, aislamiento o contrato,
 o fija un patrón nuevo que otras heredarán (p. ej. componentes base). En las de seguridad y datos responde además

@@ -178,7 +178,7 @@ por defecto.
 | `run.mjs check\|e2e\|stress` | Todos | Ejecuta el comando configurado y lo registra en la memoria de ejecuciones |
 | `runs.mjs status` / `explain --run <id> --reason "<motivo>"` | Todos | Verdes y rojos sin explicar del código actual; anota un rojo del entorno |
 | `repeat.mjs --id <id> [--command "<orden>"]` / `--pending --milestone <H#>` | Coordinador, jefe | Repite una prueba N veces, o las que un hito aún debe |
-| `skip-check.mjs [--print]` | El check | Rechaza `.only`, saltos no esperados y reintentos en la configuración del runner |
+| `skip-check.mjs [--print]` | El check | Rechaza `.only`, saltos no esperados y reintentos en la configuración del runner o por prueba o por `describe` |
 | `heartbeat.mjs (--hc \| --herdr \| --exit-on-stale --as) [--once]` | Jefe, coordinador | Avisa de las ramas de tarea paradas, sin gastar tokens; sin `--once` es un proceso de larga duración |
 | `evidence-check.mjs` | El check | Rechaza una línea de estado sin evidencia, código posterior a un cierre y un rojo sobre un cierre vigente |
 | `clean-check.mjs` | Jefe | Lista worktrees y ramas sobrantes; no borra nada |
