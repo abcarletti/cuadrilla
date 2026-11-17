@@ -1,7 +1,7 @@
 // Pruebas de closes.mjs: cierres vigentes y código posterior al cierre, sin git (todo entra por parámetro).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, vigentCloses } from './closes.mjs'
+import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, vigentCloses } from './closes.mjs'
 import { statusEntries } from './evidence.mjs'
 
 const AREAS = ['APP']
@@ -206,4 +206,183 @@ test('redRunProblems lists the red runs of each strict vigent close only', () =>
   assert.deepEqual(asked, ['2'.repeat(40)])
   // Sin evidencia válida del cierre no se pregunta por su código (ya lo dice codeAfterCloseProblems).
   assert.deepEqual(redRunProblems({ entries, readEvidence: () => null, codeOf: () => assert.fail('no debe llamarse'), records }), [])
+})
+
+// ---- strictCloseProblems ----
+const T0 = '2026-11-17 10:00'
+const CLOSE = '2026-11-17 10:30'
+const SHA_OF = n => String(n).repeat(40).slice(0, 40)
+const instantOf = '2026-11-17T10:30:00.000Z' // con offset +0000
+
+const closeLines = [`H1 ABIERTO ${T0} 1111111`, `H1 CERRADO ${CLOSE} 2222222`]
+const run = (id, over = {}) => ({ v: 1, id, at: '2026-11-17T10:10:00.000Z', kind: 'check', command: 'c', sha: SHA_OF(2), code: 'code-2', branch: 'main', dirty: false, ok: true, failures: [], unidentified: [], ...over })
+const cfgAt = { baseBranch: 'main', commands: { check: 'c', e2e: null, stress: 's' }, closing: { minGreenRuns: 3, stressSuites: 1, repeatTimes: 3, maxRepeatIds: 10 } }
+const v2 = (over = {}) => ({
+  v: 2,
+  kind: 'milestone',
+  milestone: 'H1',
+  sha: SHA_OF(2),
+  code: 'code-2',
+  branch: 'main',
+  recordedAt: CLOSE,
+  offset: '+0000',
+  check: { exitCode: 0, seconds: 1, runId: 'c1' },
+  e2e: { pending: 'H0' },
+  stress: { exitCode: 0, seconds: 1, runs: 2, runIds: ['s1', 's2'] },
+  runs: { green: 3, minGreen: 3, explained: [], repeats: [] },
+  ...over,
+})
+const goodRecords = () => [run('c1'), run('s1', { kind: 'stress', command: 's' }), run('s2', { kind: 'stress', command: 's' })]
+const strict = ({ lines = closeLines, evidence = {}, records = goodRecords(), cfg = cfgAt, openEvidence, closeEvidence, commits = {}, codeOf = sha => `code-${sha[0]}` } = {}) =>
+  strictCloseProblems({
+    entries: statusEntries(lines, AREAS),
+    readEvidence: entry => {
+      if (entry.kind === 'CERRADO') return closeEvidence === undefined ? v2(evidence) : closeEvidence
+      return openEvidence === undefined ? { kind: 'open', milestone: entry.label, sha: SHA_OF(1), recordedAt: entry.at, offset: '+0000' } : openEvidence
+    },
+    lineCommit: line => commits[line] ?? 'commit',
+    configAt: () => cfg,
+    config: cfgAt,
+    codeOf,
+    records,
+    isAncestor: () => true,
+  })
+
+test('strictCloseProblems accepts a close whose evidence matches the memory', () => {
+  const { problems, notes } = strict()
+  assert.deepEqual(problems, [])
+  assert.deepEqual(notes, [])
+})
+
+test('rejects a hand-written close after the first opening', () => {
+  // Evidencia v1 tras una apertura.
+  const v1 = strict({ closeEvidence: { kind: 'milestone', milestone: 'H1', sha: SHA_OF(2) } })
+  assert.equal(v1.problems.length, 1)
+  assert.match(v1.problems[0], /sin evidencia v2/)
+  // Sin ABIERTO del mismo hito antes (hay otro hito abierto, no este).
+  const noOpen = strict({ lines: [`H0 ABIERTO ${T0} 0000000`, `H1 CERRADO ${CLOSE} 2222222`] })
+  assert.match(noOpen.problems.join('\n'), /sin apertura/)
+  // `code` que no es `codeOf(sha)`.
+  assert.match(strict({ evidence: { code: 'otro' } }).problems.join('\n'), /code/)
+  // Rama que no es la base.
+  assert.match(strict({ evidence: { branch: 'feat/x' } }).problems.join('\n'), /main/)
+  // Un runId que no está en una memoria con registros anteriores al cierre.
+  const missing = strict({ evidence: { check: { exitCode: 0, seconds: 1, runId: 'nope' } } })
+  assert.equal(missing.problems.length, 1)
+  assert.match(missing.problems[0], /el cierre cita la ejecución nope, que no está en la memoria así/)
+  // Un runId con otro tipo, en rojo o sobre otro código.
+  assert.match(strict({ records: [run('c1', { kind: 'stress' }), ...goodRecords().slice(1)] }).problems.join('\n'), /c1/)
+  assert.match(strict({ records: [run('c1', { ok: false, failures: ['node:x'] }), ...goodRecords().slice(1)] }).problems.join('\n'), /c1/)
+  assert.match(strict({ records: [run('c1', { code: 'otro' }), ...goodRecords().slice(1)] }).problems.join('\n'), /c1/)
+  // Un runId citado que solo existe después del cierre.
+  assert.match(strict({ records: [run('c1', { at: '2026-11-17T10:31:00.000Z' }), ...goodRecords().slice(1)] }).problems.join('\n'), /c1/)
+})
+
+test('rejects a close whose evidence claims more than the memory before it gives', () => {
+  // Verdes reales citados, pero `runs.green` y `minGreen` dicen más de lo que da la memoria anterior al cierre.
+  const records = goodRecords().slice(0, 2) // un check y un stress: 2 verdes
+  const claims = strict({ records, evidence: { stress: { exitCode: 0, seconds: 1, runs: 1, runIds: ['s1'] } } })
+  assert.equal(claims.problems.length, 1)
+  assert.match(claims.problems[0], /lo que afirma la evidencia de H1 CERRADO .* no cuadra con la memoria/)
+  // `runs.green` mayor que lo que da la memoria, aunque llegue al mínimo.
+  const inflated = strict({ evidence: { runs: { green: 9, minGreen: 3, explained: [], repeats: [] } } })
+  assert.match(inflated.problems.join('\n'), /no cuadra con la memoria/)
+  // Un rojo pendiente de repetir en esa memoria y `repeats: []`.
+  const owed = strict({ records: [run('red', { at: '2026-11-17T10:05:00.000Z', code: 'code-1', sha: SHA_OF(1), ok: false, failures: ['node:t.test.mjs'] }), ...goodRecords()] })
+  assert.equal(owed.problems.length, 1)
+  assert.match(owed.problems[0], /no cuadra con la memoria/)
+  assert.match(owed.problems[0], /node:t\.test\.mjs/)
+  // Con su repetición en verde antes del cierre, cuadra.
+  const repeat = run('rep', { kind: 'repeat', command: 'true t.test.mjs', target: 'node:t.test.mjs', times: 3, passes: 3 })
+  const settled = strict({
+    records: [run('red', { at: '2026-11-17T10:05:00.000Z', code: 'code-1', sha: SHA_OF(1), ok: false, failures: ['node:t.test.mjs'] }), ...goodRecords(), repeat],
+    evidence: { runs: { green: 3, minGreen: 3, explained: [], repeats: [{ id: 'node:t.test.mjs', runId: 'rep', command: 'true t.test.mjs', times: 3, passes: 3 }] } },
+  })
+  assert.deepEqual(settled.problems, [])
+  // Un rojo sin explicar sobre el código del cierre.
+  const red = strict({ records: [...goodRecords(), run('boom', { ok: false, failures: ['node:y'] })] })
+  assert.match(red.problems.join('\n'), /no cuadra con la memoria/)
+  assert.match(red.problems.join('\n'), /boom/)
+  // Explicado antes del cierre, vale; explicado después, no.
+  const note = at => ({ v: 1, id: 'n1', at, kind: 'note', run: 'boom', reason: 'entorno' })
+  const boom = run('boom', { ok: false, failures: ['node:y'] })
+  assert.deepEqual(strict({ records: [...goodRecords(), boom, note('2026-11-17T10:20:00.000Z')], evidence: { runs: { green: 3, minGreen: 3, explained: [{ id: 'boom', kind: 'check', at: boom.at, reason: 'entorno' }], repeats: [] } } }).problems, [])
+  assert.match(strict({ records: [...goodRecords(), boom, note('2026-11-17T10:40:00.000Z')] }).problems.join('\n'), /boom/)
+})
+
+test('a record written in the same minute as the close counts as before it, and an empty memory only leaves a note', () => {
+  // La hora del cierre es 10:30 (minutos): 10:30:45 es del mismo minuto, 10:31:00 ya no.
+  const inMinute = [run('c1', { at: '2026-11-17T10:30:45.000Z' }), run('s1', { kind: 'stress', command: 's', at: '2026-11-17T10:30:50.000Z' }), run('s2', { kind: 'stress', command: 's', at: '2026-11-17T10:30:59.000Z' })]
+  assert.deepEqual(strict({ records: inMinute }), { problems: [], notes: [] })
+  // Con el segundo stress justo un minuto después, ya no cuenta: faltan verdes y lo citado no está.
+  const late = inMinute.map(r => (r.id === 's2' ? { ...r, at: '2026-11-17T10:31:00.000Z' } : r))
+  assert.match(strict({ records: late }).problems.join('\n'), /s2/)
+  // Todo después del cierre: sin registros de antes, solo una nota.
+  const after = strict({ records: inMinute.map(r => ({ ...r, at: '2026-11-17T10:31:00.000Z' })) })
+  assert.deepEqual(after.problems, [])
+  assert.equal(after.notes.length, 1)
+  // Memoria vacía: sin error y con una nota.
+  const empty = strict({ records: [] })
+  assert.deepEqual(empty.problems, [])
+  assert.equal(empty.notes.length, 1)
+  assert.match(empty.notes[0], /memoria sin registros de antes de H1 CERRADO .*: no se comprueban sus ejecuciones/)
+})
+
+test('checks minGreen against the config of the close\'s commit', () => {
+  // La configuración del commit del cierre pide 30; la evidencia dice minGreen 3.
+  const strictCfg = { ...cfgAt, closing: { ...cfgAt.closing, minGreenRuns: 30 } }
+  const bad = strict({ cfg: strictCfg })
+  assert.equal(bad.problems.length, 1)
+  assert.match(bad.problems[0], /minGreen/)
+  assert.match(bad.problems[0], /30/)
+  // Con la configuración de hoy (3) vale: se usa la del commit de la línea, no la de hoy.
+  const seen = []
+  const { problems } = strictCloseProblems({
+    entries: statusEntries(closeLines, AREAS),
+    readEvidence: entry => (entry.kind === 'CERRADO' ? v2() : { kind: 'open', milestone: 'H1', sha: SHA_OF(1), recordedAt: T0, offset: '+0000' }),
+    lineCommit: line => (seen.push(line), 'close-commit'),
+    configAt: commit => (commit === 'close-commit' ? cfgAt : strictCfg),
+    config: strictCfg,
+    codeOf: sha => `code-${sha[0]}`,
+    records: goodRecords(),
+    isAncestor: () => true,
+  })
+  assert.deepEqual(problems, [])
+  // Sin configuración en ese commit (o sin commit) vale la de hoy.
+  const fallback = strictCloseProblems({
+    entries: statusEntries(closeLines, AREAS),
+    readEvidence: entry => (entry.kind === 'CERRADO' ? v2() : { kind: 'open', milestone: 'H1', sha: SHA_OF(1), recordedAt: T0, offset: '+0000' }),
+    lineCommit: () => null,
+    configAt: () => assert.fail('sin commit no se pide la configuración'),
+    config: strictCfg,
+    codeOf: sha => `code-${sha[0]}`,
+    records: goodRecords(),
+    isAncestor: () => true,
+  })
+  assert.match(fallback.problems.join('\n'), /minGreen/)
+})
+
+test('strictCloseProblems leaves alone closes before the first opening and ignores the minimum with stress pending', () => {
+  // Cierre anterior a la primera apertura: no se comprueba aunque la evidencia sea v1.
+  const old = strict({ lines: [`H0 CERRADO ${CLOSE} 0000000`, `H1 ABIERTO ${T0} 1111111`], closeEvidence: { kind: 'milestone' } })
+  assert.deepEqual(old, { problems: [], notes: [] })
+  // Stress pendiente: no se pide el mínimo ni se recalculan los verdes por encima del check.
+  const pending = strict({ cfg: { ...cfgAt, commands: { check: 'c', e2e: null, stress: null } }, evidence: { stress: { pending: 'H0' }, runs: { green: 1, minGreen: 30, explained: [], repeats: [] } }, records: [run('c1')] })
+  assert.deepEqual(pending.problems, [])
+})
+
+test('strictCloseProblems checks every strict close, also one that a later reopening made not vigent', () => {
+  const lines = [`H1 ABIERTO ${T0} 1111111`, `H1 CERRADO ${CLOSE} 2222222`, `H1 REABIERTO 2026-11-17 11:00 3333333`, `H1 CERRADO 2026-11-17 11:30 4444444`]
+  const handWritten = strict({ lines, closeEvidence: { kind: 'milestone' } })
+  assert.equal(handWritten.problems.length, 2)
+  assert.ok(handWritten.problems.every(p => /sin evidencia v2/.test(p)))
+  // Cada cierre necesita su apertura: la del segundo es el REABIERTO.
+  const withReopen = strict({ lines: [`H1 ABIERTO ${T0} 1111111`, `H1 CERRADO ${CLOSE} 2222222`, `H1 CERRADO 2026-11-17 11:30 4444444`], records: [] })
+  assert.match(withReopen.problems.join('\n'), /sin apertura/)
+})
+
+test('strictCloseProblems fails closed on an evidence sha that is not valid, without asking for its code', () => {
+  const { problems } = strict({ evidence: { sha: '--output=x' }, codeOf: () => assert.fail('no debe llamarse') })
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /sha/)
 })

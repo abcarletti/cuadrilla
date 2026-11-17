@@ -303,3 +303,41 @@ test('openMilestones lists the milestones whose last line opens them, in order o
   assert.deepEqual(openMilestones(statusEntries(lines, config.areas)), ['H2', 'H3'])
   assert.deepEqual(openMilestones([]), [])
 })
+
+test('checkEvidence applies the v2 rules only to v2 evidence', () => {
+  const cfg = { ...configured, baseBranch: 'main' }
+  const line = 'H2C CERRADO 2026-11-11 12:00 aaaaaaa'
+  const v1 = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0, seconds: 1 }, e2e: { exitCode: 0, seconds: 1 }, stress: { exitCode: 0, seconds: 1 } }
+  const v2 = { ...v1, v: 2, code: 'c', branch: 'main', runs: { green: 5, minGreen: 5, explained: [], repeats: [] } }
+  // v1 sin `runs` ni rama: las reglas de hoy.
+  assert.deepEqual(checkEvidence(line, v1, cfg), [])
+  assert.deepEqual(checkEvidence(line, v2, cfg), [])
+  // v2 con menos verdes que el mínimo.
+  const fewer = checkEvidence(line, { ...v2, runs: { ...v2.runs, green: 4 } }, cfg)
+  assert.equal(fewer.length, 1)
+  assert.match(fewer[0], /runs\.green \(4\).*runs\.minGreen \(5\)/)
+  // v2 con una repetición incompleta, o sin pasadas.
+  const repeat = { id: 'node:t.test.mjs', runId: 'r1', command: 'x', times: 3, passes: 3 }
+  assert.deepEqual(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [repeat] } }, cfg), [])
+  const partial = checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [{ ...repeat, passes: 2 }] } }, cfg)
+  assert.equal(partial.length, 1)
+  assert.match(partial[0], /node:t\.test\.mjs/)
+  assert.equal(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: [{ ...repeat, times: 0, passes: 0 }] } }, cfg).length, 1)
+  // v2 con otra rama que la base.
+  const branch = checkEvidence(line, { ...v2, branch: 'feat/x' }, cfg)
+  assert.equal(branch.length, 1)
+  assert.match(branch[0], /main/)
+  // v2 sin `runs` o con `runs` mal formado.
+  assert.equal(checkEvidence(line, { ...v2, runs: undefined }, cfg).length, 1)
+  assert.equal(checkEvidence(line, { ...v2, runs: { green: 'x', minGreen: 5, explained: [], repeats: [] } }, cfg).length, 1)
+  assert.equal(checkEvidence(line, { ...v2, runs: { ...v2.runs, repeats: 'x' } }, cfg).length, 1)
+})
+
+test('checkEvidence does not ask a v2 close with stress pending for the minimum of green runs', () => {
+  const cfg = { ...config, baseBranch: 'main' }
+  const line = 'H2C CERRADO (pendiente de H0: e2e, stress) 2026-11-11 12:00 aaaaaaa'
+  const v2 = { v: 2, kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), code: 'c', branch: 'main', recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0, seconds: 1 }, e2e: { pending: 'H0' }, stress: { pending: 'H0' }, runs: { green: 1, minGreen: 30, explained: [], repeats: [] } }
+  assert.deepEqual(checkEvidence(line, v2, cfg), [])
+  // Las repeticiones y la rama se comprueban también con el stress pendiente.
+  assert.equal(checkEvidence(line, { ...v2, branch: 'otra' }, cfg).length, 1)
+})

@@ -75,6 +75,8 @@ function openAndClose(dir, git) {
 
 const redRun = (dir, git, closeSha, failures = ['node:t.test.mjs']) =>
   appendRun(path.join(dir, '.git/cuadrilla/runs.jsonl'), {
+    // Un rojo posterior al cierre: una hora después, no en el mismo minuto (que cuenta como anterior al cierre).
+    at: new Date(Date.now() + 3_600_000).toISOString(),
     kind: 'check',
     command: 'true',
     sha: closeSha,

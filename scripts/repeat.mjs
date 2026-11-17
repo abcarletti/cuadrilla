@@ -158,7 +158,7 @@ function parseArgs(argv) {
 
 // La orden de repetición que sale de la plantilla de cuadrilla.json para `id`, o el motivo por el que no puede
 // construirse: `{ built }` o `{ error }`.
-function fromTemplate(id, config, top, times) {
+export function fromTemplate(id, config, top, times) {
   let parsed
   try {
     parsed = parseId(id)

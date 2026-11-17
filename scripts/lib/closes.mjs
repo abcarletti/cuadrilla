@@ -1,7 +1,8 @@
 // Cierres vigentes de los hitos y código que entra después de un cierre (decisiones 8, 9, 10 y 12 del plan de guardas).
 // Todo lo que lee de git y del disco entra por parámetro, para probarlo sin repositorio.
 
-import { unexplainedReds } from './runs.mjs'
+import { instant } from './evidence.mjs'
+import { greenCount, unexplainedReds, unresolvedReds } from './runs.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
 
@@ -115,4 +116,90 @@ export function redRunProblems({ entries, readEvidence, codeOf, records }) {
     )
   }
   return problems
+}
+
+// Decisión 13: cada CERRADO estricto (posterior a la primera línea ABIERTO o REABIERTO, vigente o no) lo escribió
+// close-milestone: evidencia v2, una apertura del mismo hito desde el cierre anterior, `code` y rama correctos y el
+// mínimo de verdes del cuadrilla.json de su commit. Si la memoria tiene registros de antes del cierre (`at` menor que su
+// instante más un minuto, porque `recordedAt` va en minutos), los ejecuciones que cita existen y lo que afirma se
+// recalcula con ellos: verdes, rojos sin explicar y pruebas sin repetir. Sin registros de antes del cierre, solo una nota.
+//   readEvidence(entry)   evidencia de la línea, o null (de eso ya se queja `evidence-check`).
+//   lineCommit(line)      commit que introdujo la línea, o null.
+//   configAt(commit)      cuadrilla.json validado de ese commit, o null; `config` es el de hoy.
+//   codeOf(sha)           `codeHash` del commit; records, la memoria; isAncestor(a, b), como en `unresolvedReds`.
+// Devuelve `{ problems, notes }`.
+export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor }) {
+  const problems = []
+  const notes = []
+  const firstOpening = entries.findIndex(e => OPENING.includes(e.kind))
+  entries.forEach((entry, i) => {
+    if (entry.kind !== 'CERRADO' || firstOpening === -1 || i < firstOpening) return
+    const evidence = readEvidence(entry)
+    if (!evidence) return
+    const problem = text => problems.push(`${entry.line}\n  ${text}`)
+    if (evidence.v !== 2) return problem('cierre posterior a la primera apertura sin evidencia v2 (¿escrito a mano?)')
+
+    // La apertura de este cierre: la última ABIERTO o REABIERTO del mismo hito desde su CERRADO anterior.
+    const previous = entries.slice(0, i).findLastIndex(e => e.kind === 'CERRADO' && e.label === entry.label)
+    const opening = entries.slice(previous + 1, i).findLast(e => OPENING.includes(e.kind) && e.label === entry.label)
+    if (!opening) return problem('cierre sin apertura: falta una línea ABIERTO o REABIERTO del hito antes de este CERRADO')
+
+    if (!closeShaOk(evidence, entry)) {
+      problem('el sha de la evidencia no es un commit completo que empiece por el de la línea')
+    } else {
+      let code = null
+      try {
+        code = codeOf(evidence.sha)
+      } catch (error) {
+        problem(`no se puede calcular el código de ${evidence.sha.slice(0, 7)}: ${String(error.message).split('\n')[0]}`)
+      }
+      if (code !== null && evidence.code !== code) problem(`code de la evidencia (${evidence.code}) no es el del commit ${evidence.sha.slice(0, 7)} (${code})`)
+    }
+
+    const commit = lineCommit(entry.line)
+    const cfg = (commit === null ? null : configAt(commit)) ?? config
+    if (evidence.branch !== cfg.baseBranch) problem(`el cierre se hizo en la rama «${evidence.branch}», no en la rama base «${cfg.baseBranch}»`)
+    const runs = evidence.runs ?? {}
+    const withStress = evidence.stress !== undefined && evidence.stress !== null && evidence.stress.pending === undefined
+    if (withStress && !(runs.minGreen >= cfg.closing.minGreenRuns)) {
+      problem(`runs.minGreen (${runs.minGreen}) es menor que closing.minGreenRuns (${cfg.closing.minGreenRuns}) del cuadrilla.json del commit del cierre`)
+    }
+
+    // La memoria anterior al cierre.
+    const limit = instant(evidence.recordedAt, evidence.offset).getTime() + 60_000
+    const before = Number.isNaN(limit) ? [] : records.filter(r => Date.parse(r.at) < limit)
+    if (before.length === 0) {
+      notes.push(`memoria sin registros de antes de ${entry.line}: no se comprueban sus ejecuciones`)
+      return
+    }
+    const cites = [['check', evidence.check?.runId]]
+    if (evidence.e2e && evidence.e2e.pending === undefined) cites.push(['e2e', evidence.e2e.runId])
+    if (withStress) for (const id of Array.isArray(evidence.stress.runIds) ? evidence.stress.runIds : [undefined]) cites.push(['stress', id])
+    for (const r of Array.isArray(runs.repeats) ? runs.repeats : []) cites.push(['repeat', r?.runId])
+    for (const [kind, id] of cites) {
+      const found = before.find(r => r.id === id)
+      if (!found || found.kind !== kind || found.ok !== true || found.code !== evidence.code) problem(`el cierre cita la ejecución ${id}, que no está en la memoria así (${kind} en verde sobre el código del cierre)`)
+    }
+
+    // Lo que el cierre afirmó, recalculado con esa memoria.
+    const mismatches = []
+    const greens = greenCount(before, { code: evidence.code, stressSuites: cfg.closing.stressSuites, commands: cfg.commands })
+    const claimed = Math.max(withStress && Number.isFinite(runs.minGreen) ? runs.minGreen : 0, Number.isFinite(runs.green) ? runs.green : 0)
+    if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
+    const unexplained = unexplainedReds(before, evidence.code)
+    if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)
+    const openingEvidence = readEvidence(opening)
+    const since = openingEvidence && typeof openingEvidence.recordedAt === 'string' && typeof openingEvidence.offset === 'string' ? instant(openingEvidence.recordedAt, openingEvidence.offset) : null
+    if (since === null || Number.isNaN(since.getTime())) {
+      problem(`falta la evidencia de ${opening.line} o no tiene hora válida: no se puede comprobar qué rojos quedaban sin saldar`)
+    } else {
+      const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor })
+      for (const { run, missing, block, flaky } of unresolved) {
+        const what = block ? 'rotura en bloque sin saldar' : flaky ? 'intermitente sin pruebas identificadas sin explicar' : `pruebas sin repetir: ${missing.join(', ')}`
+        mismatches.push(`${run.id} (${run.kind}): ${what}`)
+      }
+    }
+    if (mismatches.length > 0) problem(`lo que afirma la evidencia de ${entry.line} no cuadra con la memoria: ${mismatches.join('; ')}`)
+  })
+  return { problems, notes }
 }

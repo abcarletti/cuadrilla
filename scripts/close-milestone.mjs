@@ -1,135 +1,234 @@
-// Cierre de hito: ejecuta en orden las comprobaciones de cierre y, solo si todas salen bien, versiona la
-// evidencia y la línea `<HITO> CERRADO …` de estado.md en un commit propio. Los comandos salen de
-// `.coordinacion/cuadrilla.json`; un `e2e` o `stress` a null queda como `{pending: "H0"}` y la línea dice
-// `CERRADO (pendiente de H0: e2e, stress)` (solo lo pendiente).
+// Cierre de hito: ejecuta en orden las comprobaciones de cierre, registra cada ejecución en la memoria
+// (`<git common dir>/cuadrilla/runs.jsonl`) y, solo si todas salen bien, versiona la evidencia v2 y la línea
+// `<HITO> CERRADO …` de estado.md en un commit propio. Los comandos salen de `.coordinacion/cuadrilla.json`; un `e2e` o
+// `stress` a null queda como `{pending: "H0"}` y la línea dice `CERRADO (pendiente de H0: e2e, stress)` (solo lo
+// pendiente), y con `stress` a null no se exige el mínimo de verdes.
 //
 // Uso: node .coordinacion/scripts/close-milestone.mjs --milestone <HITO>
 //
 // Lo lanza el jefe, después de la revisión de diseño de toda la app, la pasada de docs y los merges de sus `fix/`.
 //
 // Pasos (se para en el primero que falla y no escribe nada):
-//   1. HITO cumple /^H\d+[A-Z]?$/.   2. Configuración válida.   3. Corre en el árbol principal.   4. Árbol limpio.
-//   5. estado.md no tiene ya una línea `<HITO> CERRADO`.   6. clean-check (respeta baseBranch y keepBranches).
-//   7. Guarda sha = HEAD.   8. commands.check.   9. commands.e2e.   10. commands.stress.
+//   1. HITO cumple /^H\d+[A-Z]?$/.   2. Configuración válida.   3. Corre en el árbol principal, limpio y en `baseBranch`.
+//   4. estado.md existe y las líneas de hito siguen el orden de sus commits.   5. El hito está abierto (ABIERTO o
+//   REABIERTO): `open-milestone` lo abre.   6. Sin variables de `closing.forbiddenEnv` en el entorno ni en
+//   `closing.envFiles`.   7. Guarda sha y código; sin rojos sin explicar sobre ese código.   8. Los comandos corren sin
+//   `MAKEFLAGS`, `MFLAGS`, `MAKEOVERRIDES` ni `MAKELEVEL`.   9. clean-check y skip-check.   10. `commands.check`,
+//   `commands.e2e` y `commands.stress` (tantas veces como falten para `closing.minGreenRuns`), cada uno registrado.
+//   11. Rojos de código anterior desde la apertura: un intermitente sin pruebas o una rotura en bloque sin saldar para;
+//   cada prueba pendiente se repite con su plantilla `repeat.*`.   12. Relee la memoria: verdes, rojos sin explicar y sin
+//   saldar.   13. HEAD sin mover y árbol limpio.   14. Evidencia v2 y línea CERRADO en su commit.
 // Cada comando se lanza con `sh -c`, hereda la salida y la copia a un búfer para analizarla.
-// Códigos de salida: 0 bien, 1 falló una comprobación, 2 uso, configuración, árbol equivocado o sucio, o hito ya cerrado.
-import { execFileSync, spawn } from 'node:child_process'
+// Códigos de salida: 0 bien; 1 falló una comprobación o queda algo sin saldar; 2 uso, configuración, árbol o rama
+// equivocados, hito no abierto o ya cerrado, o variables prohibidas; el de la señal (129, 130, 143…) si una ejecución se
+// interrumpe o sale con un código de `closing.notRunExitCodes`: en ese caso no se registra ni se escribe nada.
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadConfig } from './lib/config.mjs'
-import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, parseE2E, stamp } from './lib/evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, milestoneState, parseE2E } from './lib/evidence.mjs'
+import {
+  RESULT_KINDS,
+  cleanEnv,
+  envFileKeys,
+  explanationOf,
+  forbiddenEnvProblems,
+  greenCount,
+  isAncestor,
+  pendingIds,
+  readEnvFiles,
+  readRuns,
+  runAndRecord,
+  runsDir,
+  runsFile,
+  unexplainedReds,
+  unresolvedReds,
+  workingState,
+} from './lib/runs.mjs'
+import { fromTemplate, openingInstant, repeatOnce } from './repeat.mjs'
+import { fail, git, printOtherOpenMilestones, requireMilestoneOrder, startMilestoneScript, writeMilestoneLine } from './lib/status-commit.mjs'
 
-const USAGE = 'uso: close-milestone.mjs --milestone <HITO>'
+const NAME = 'close-milestone'
 const CLEAN_CHECK = fileURLToPath(new URL('./clean-check.mjs', import.meta.url))
+const SKIP_CHECK = fileURLToPath(new URL('./skip-check.mjs', import.meta.url))
 
-function fail(code, message) {
-  console.error(message)
-  process.exit(code)
+// Pasadas de `stress` que faltan para llegar a `minGreenRuns`: cada una vale `stressSuites` verdes, y siempre hay una.
+export function stressRunsNeeded({ greens, minGreenRuns, stressSuites }) {
+  return Math.max(1, Math.ceil(Math.max(0, minGreenRuns - greens) / stressSuites))
 }
 
-function git(...args) {
-  return execFileSync('git', args, { encoding: 'utf8' }).trim()
+// Lanza un paso que no se registra (clean-check, skip-check) heredando la salida.
+function step(label, program, args, cwd, env) {
+  console.log(`\n== ${NAME}: ${label}`)
+  const result = spawnSync(program, args, { cwd, env, stdio: 'inherit' })
+  if (result.status !== 0) fail(1, `${NAME}: «${label}» falló; no se escribe nada`)
 }
 
-// Lanza un programa en `cwd` heredando la salida; devuelve código, segundos y la salida copiada.
-function spawnCopy(program, args, cwd) {
-  return new Promise(resolve => {
-    const started = Date.now()
-    let output = ''
-    const child = spawn(program, args, { cwd, stdio: ['inherit', 'pipe', 'pipe'] })
-    for (const [stream, sink] of [
-      [child.stdout, process.stdout],
-      [child.stderr, process.stderr],
-    ]) {
-      stream.on('data', chunk => {
-        output += chunk
-        sink.write(chunk)
-      })
-    }
-    child.on('error', error => resolve({ exitCode: 127, seconds: 0, output: String(error) }))
-    child.on('close', code => resolve({ exitCode: code ?? 128, seconds: Math.round((Date.now() - started) / 1000), output }))
-  })
+// Sale con ese código sin escribir nada si la ejecución se interrumpió o no llegó a ejecutarse.
+function stopIfNotRun(label, { exitCode, record }) {
+  if (record !== null) return
+  console.error(`${NAME}: «${label}» interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra ni se escribe nada`)
+  process.exit(exitCode)
 }
 
-async function step(name, label, program, args, cwd) {
-  console.log(`\n== close-milestone: ${label}`)
-  const result = await spawnCopy(program, args, cwd)
-  if (result.exitCode !== 0) fail(1, `close-milestone: «${label}» falló (${name}); no se escribe nada`)
+// Ejecuta un comando de la configuración y lo registra; null → pendiente de H0.
+async function runCommand(kind, { top, config, env }) {
+  const command = config.commands[kind]
+  if (command === null) {
+    console.log(`\n== ${NAME}: commands.${kind} es null; queda pendiente de H0`)
+    return null
+  }
+  console.log(`\n== ${NAME}: ${command}`)
+  const result = await runAndRecord({ kind, command, cwd: top, env, root: top, closing: config.closing })
+  stopIfNotRun(command, result)
+  if (!result.record.ok) {
+    const flaky = result.record.flaky ? ', intermitente: falló y pasó al reintentar' : ''
+    fail(1, `${NAME}: «${command}» falló (${kind}${flaky}; id ${result.record.id}, log ${path.join(runsDir(top), 'logs', `${result.record.id}.log`)}); no se escribe nada`)
+  }
   return result
 }
 
-// Ejecuta un comando de la configuración; null → pendiente de H0.
-async function runCommand(name, command, cwd) {
-  if (command === null) {
-    console.log(`\n== close-milestone: commands.${name} es null; queda pendiente de H0`)
-    return null
+const explainHint = id => `node .coordinacion/scripts/runs.mjs explain --run ${id} --reason "<motivo>"`
+
+// Primera línea de la salida de cada comando de `closing.versions`; `no disponible` si falla.
+function versionsOf(top, config, env) {
+  const versions = {}
+  for (const [name, command] of Object.entries(config.closing.versions)) {
+    const result = spawnSync('sh', ['-c', command], { cwd: top, env, encoding: 'utf8', timeout: 30_000 })
+    const first = result.status === 0 ? (result.stdout.trim() || result.stderr.trim()).split('\n')[0].trim() : ''
+    versions[name] = first === '' ? 'no disponible' : first
   }
-  return step(name, command, 'sh', ['-c', command], cwd)
+  return versions
 }
 
 async function main() {
-  const argv = process.argv.slice(2)
-  if (argv.length !== 2 || argv[0] !== '--milestone') fail(2, USAGE)
-  const milestone = argv[1]
-  if (!/^H\d+[A-Z]?$/.test(milestone)) fail(2, `close-milestone: «${milestone}» no es un hito válido (H2C, H3…)`)
+  const { milestone, top, config, entries } = startMilestoneScript(NAME, process.argv.slice(2))
+  requireMilestoneOrder(NAME, entries)
+  const state = milestoneState(entries, milestone)
+  if (state === 'CERRADO') fail(2, `${NAME}: ${milestone} ya está cerrado en ${ESTADO}; para volver a trabajar en él: reopen-milestone`)
+  if (state === null) fail(2, `${NAME}: ${milestone} no está abierto: abre el hito con open-milestone`)
+  const forbidden = forbiddenEnvProblems({ forbidden: config.closing.forbiddenEnv, env: process.env, envFiles: readEnvFiles(top, config) })
+  if (forbidden.length > 0) fail(2, `${NAME}: no se ejecuta nada:\n  ${forbidden.join('\n  ')}`)
 
-  const top = git('rev-parse', '--show-toplevel')
-  let config
+  const { closing, commands } = config
+  const start = workingState(top)
+  const { sha, code } = start
+  const readMemory = () => readRuns(runsFile(top)).records
+  const owedRed = unexplainedReds(readMemory(), code)
+  if (owedRed.length > 0) {
+    const lines = owedRed.map(r => `  ${r.id} (${r.kind}, ${r.at}): ${r.failures.length > 0 ? r.failures.join(', ') : 'sin pruebas identificadas'}\n    log: ${path.join(runsDir(top), 'logs', `${r.id}.log`)}`)
+    fail(
+      1,
+      `${NAME}: hay ejecuciones en rojo sin explicar sobre el código de este cierre; no se ejecuta nada:\n${lines.join('\n')}\n  si fue del entorno: ${explainHint('<id>')}\n  si es una prueba, es un intermitente (gravedad media como mínimo): corrígelo con código nuevo`,
+    )
+  }
+
+  const env = cleanEnv()
+  step('clean-check', process.execPath, [CLEAN_CHECK], top, env)
+  step('skip-check', process.execPath, [SKIP_CHECK], top, env)
+  const check = await runCommand('check', { top, config, env })
+  const e2e = await runCommand('e2e', { top, config, env })
+  let stress = null
+  if (commands.stress !== null) {
+    const greens = greenCount(readMemory(), { code, stressSuites: closing.stressSuites, commands })
+    const needed = stressRunsNeeded({ greens, minGreenRuns: closing.minGreenRuns, stressSuites: closing.stressSuites })
+    stress = { runs: [], seconds: 0 }
+    for (let i = 0; i < needed; i++) {
+      const result = await runCommand('stress', { top, config, env })
+      stress.runs.push(result.record.id)
+      stress.seconds += result.seconds
+    }
+  } else {
+    console.log(`\n== ${NAME}: commands.stress es null; queda pendiente de H0`)
+  }
+
+  // Los rojos de código anterior desde la apertura del hito.
+  let since
   try {
-    config = loadConfig(top)
+    since = openingInstant(top, config, milestone)
   } catch (error) {
-    fail(2, `close-milestone: ${error.message}`)
+    fail(2, `${NAME}: ${error.message}`)
   }
-  const mainTree = git('worktree', 'list', '--porcelain').split('\n')[0].replace(/^worktree /, '')
-  if (fs.realpathSync(top) !== fs.realpathSync(mainTree)) fail(2, `close-milestone: se ejecuta en el árbol principal (${mainTree}), no en ${top}`)
-  if (git('status', '--porcelain') !== '') fail(2, 'close-milestone: el árbol no está limpio')
-  const estado = '.coordinacion/estado.md'
-  const estadoPath = path.join(top, estado)
-  if (!fs.existsSync(estadoPath)) fail(2, `close-milestone: falta ${estado}`)
-  if (new RegExp(`^${milestone} CERRADO\\b`, 'm').test(fs.readFileSync(estadoPath, 'utf8'))) {
-    fail(2, `close-milestone: ${milestone} ya está cerrado en ${estado}; un hito se cierra una sola vez`)
+  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top) })
+  const stuck = unresolvedReds(readMemory(), opts()).filter(r => r.block || r.flaky)
+  if (stuck.length > 0) {
+    const lines = stuck.map(({ run, block }) =>
+      block
+        ? `  ${run.id} (${run.kind}, ${run.at}, ${run.failures.length} pruebas): rotura en bloque de un código anterior sin saldar con un check en verde de un commit descendiente; si es de una rama abandonada que no entra en la rama base, explícala: ${explainHint(run.id)}`
+        : `  ${run.id} (${run.kind}, ${run.at}): intermitente sin pruebas identificadas; solo se salda explicándolo: ${explainHint(run.id)}`,
+    )
+    fail(1, `${NAME}: hay rojos de código anterior sin saldar; no se escribe nada:\n${lines.join('\n')}`)
+  }
+  for (const id of pendingIds(readMemory(), opts())) {
+    const plan = fromTemplate(id, config, top, closing.repeatTimes)
+    if (plan.error) {
+      fail(1, `${NAME}: ${id}: ${plan.error.replace(/: usa --command$/, '')}\n  lánzala a mano: node .coordinacion/scripts/repeat.mjs --id ${id} --command "<orden>"\n  y vuelve a cerrar; no se escribe nada`)
+    }
+    const { command, loops } = plan.built
+    console.log(`\n== ${NAME}: repeat ${id}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
+    const result = await repeatOnce({ id, command, loops, times: closing.repeatTimes, cwd: top, closing })
+    stopIfNotRun(`repeat ${id}`, result)
+    if (!result.record.ok) fail(1, `${NAME}: la repetición de ${id} falló (id ${result.record.id}); no se escribe nada`)
   }
 
-  await step('worktrees y ramas sobrantes', 'clean-check', process.execPath, [CLEAN_CHECK], top)
-  const sha = git('rev-parse', 'HEAD')
-  const check = await runCommand('check', config.commands.check, top)
-  const e2e = await runCommand('e2e', config.commands.e2e, top)
-  const stress = await runCommand('stress', config.commands.stress, top)
+  // Releer la memoria: lo que el cierre va a afirmar tiene que cumplirse con lo que hay ahora.
+  const memory = readMemory()
+  const missing = []
+  const greens = greenCount(memory, { code, stressSuites: closing.stressSuites, commands })
+  if (commands.stress !== null && greens < closing.minGreenRuns) missing.push(`verdes sobre el código del cierre: ${greens} de ${closing.minGreenRuns}`)
+  for (const r of unexplainedReds(memory, code)) missing.push(`rojo sin explicar sobre el código del cierre: ${r.id} (${r.kind})`)
+  for (const { run, missing: ids, block, flaky } of unresolvedReds(memory, opts())) {
+    missing.push(block ? `rotura en bloque sin saldar: ${run.id}` : flaky ? `intermitente sin explicar: ${run.id}` : `pruebas sin repetir (${run.id}): ${ids.join(', ')}`)
+  }
+  if (missing.length > 0) fail(1, `${NAME}: no se puede cerrar; no se escribe nada:\n  ${missing.join('\n  ')}`)
 
-  const { recordedAt, offset } = stamp()
-  const evidenceFile = `.coordinacion/evidencias/${milestone}-${sha.slice(0, 7)}.json`
+  // Nada de lo ejecutado debe haber movido HEAD ni ensuciado el árbol: la evidencia es de `sha` y el commit lleva solo
+  // dos ficheros.
+  if (git('rev-parse', 'HEAD') !== sha) fail(1, `${NAME}: HEAD cambió durante el cierre; no se escribe nada`)
+  if (git('status', '--porcelain') !== '') fail(1, `${NAME}: el árbol quedó sucio tras las comprobaciones; no se escribe nada`)
+
+  const explained = memory.flatMap(r => {
+    if (!RESULT_KINDS.includes(r.kind) || r.ok !== false || r.dirty || r.code !== code) return []
+    const reason = explanationOf(memory, r.id)
+    return reason === null ? [] : [{ id: r.id, kind: r.kind, at: r.at, reason }]
+  })
+  const repeats = memory
+    .filter(r => r.kind === 'repeat' && r.ok && !r.dirty && r.code === code && new Date(r.at) >= since)
+    .map(r => ({ id: r.target, runId: r.id, command: r.command, times: r.times, passes: r.passes }))
+  const recorded = Object.fromEntries(closing.recordEnv.map(name => [name, process.env[name] ?? null]))
+  const files = Object.fromEntries(readEnvFiles(top, config).map(({ file, text }) => [file, envFileKeys(text).map(key => key.name)]))
+  const versions = versionsOf(top, config, env)
   // Solo Playwright da recuentos; otros runners guardan únicamente exitCode y seconds.
   const e2eSummary = e2e ? parseE2E(e2e.output) : {}
-  const evidence = {
-    kind: 'milestone',
+  const pending = ['e2e', 'stress'].filter(key => commands[key] === null)
+  writeMilestoneLine({
+    name: NAME,
+    top,
+    config,
     milestone,
+    kind: 'CERRADO',
     sha,
-    recordedAt,
-    offset,
-    check: { exitCode: check.exitCode, seconds: check.seconds },
-    e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : { pending: 'H0' },
-    stress: stress ? { exitCode: stress.exitCode, seconds: stress.seconds } : { pending: 'H0' },
-  }
-  process.chdir(top)
-  // Nada de lo ejecutado debe haber movido HEAD ni ensuciado el árbol: la evidencia es de `sha` y el commit
-  // lleva solo dos ficheros.
-  if (git('rev-parse', 'HEAD') !== sha) fail(1, 'close-milestone: HEAD cambió durante el cierre; no se escribe nada')
-  if (git('status', '--porcelain') !== '') fail(1, 'close-milestone: el árbol quedó sucio tras las comprobaciones; no se escribe nada')
-
-  const pending = ['e2e', 'stress'].filter(key => evidence[key].pending !== undefined)
-  const note = pending.length > 0 ? ` (pendiente de H0: ${pending.join(', ')})` : ''
-  const line = `${milestone} CERRADO${note} ${recordedAt} ${sha.slice(0, 7)}`
-  // Las mismas reglas que aplicará `evidence-check` (checkEvidence); si fallan, no se escribe nada.
-  const problems = checkEvidence(line, evidence, config)
-  if (problems.length > 0) fail(1, `close-milestone: la evidencia no cumple las reglas; no se escribe nada:\n  ${problems.join('\n  ')}`)
-  const updated = insertStatusLine(fs.readFileSync(estado, 'utf8'), line)
-  fs.mkdirSync('.coordinacion/evidencias', { recursive: true })
-  fs.writeFileSync(evidenceFile, JSON.stringify(evidence) + '\n')
-  fs.writeFileSync(estado, updated)
-  git('add', evidenceFile, estado)
-  git('commit', '-m', COMMIT_SUBJECT.milestone(milestone), '--', estado, evidenceFile)
-  console.log(`\nclose-milestone: ${line} (${evidenceFile})`)
+    note: pending.length > 0 ? ` (pendiente de H0: ${pending.join(', ')})` : '',
+    subject: COMMIT_SUBJECT.milestone(milestone),
+    evidenceOf: ({ recordedAt, offset }) => ({
+      v: 2,
+      kind: 'milestone',
+      milestone,
+      sha,
+      code,
+      branch: start.branch,
+      recordedAt,
+      offset,
+      check: { exitCode: check.exitCode, seconds: check.seconds, runId: check.record.id },
+      e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, runId: e2e.record.id, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : { pending: 'H0' },
+      stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: stress.runs } : { pending: 'H0' },
+      runs: { green: greens, minGreen: closing.minGreenRuns, explained, repeats },
+      env: recorded,
+      envFileKeys: files,
+      versions,
+    }),
+  })
+  printOtherOpenMilestones(NAME, entries, milestone)
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main()

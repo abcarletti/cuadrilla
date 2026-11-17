@@ -98,6 +98,23 @@ const kindFitsLabel = (kind, label) => (kind === 'DONE') !== MILESTONE_LABEL.tes
 // Tipo de evidencia de cada tipo de línea y el campo que lleva la etiqueta.
 const EVIDENCE_OF = { DONE: ['task', 'task'], CERRADO: ['milestone', 'milestone'], ABIERTO: ['open', 'milestone'], REABIERTO: ['reopen', 'milestone'] }
 
+// Reglas de la evidencia v2 de un CERRADO (la que escribe close-milestone desde 0.3.0): con el stress en marcha, los
+// verdes llegan al mínimo; cada repetición se completó; y el cierre se hizo en la rama base.
+function v2Problems(evidence, config) {
+  const problems = []
+  const { runs } = evidence
+  if (runs === null || typeof runs !== 'object' || typeof runs.green !== 'number' || typeof runs.minGreen !== 'number' || !Array.isArray(runs.repeats)) {
+    problems.push('la evidencia v2 necesita runs con green, minGreen y repeats')
+  } else {
+    if (typeof evidence.stress?.pending !== 'string' && runs.green < runs.minGreen) problems.push(`runs.green (${runs.green}) es menor que runs.minGreen (${runs.minGreen})`)
+    for (const r of runs.repeats) {
+      if (!Number.isInteger(r?.times) || r.times < 1 || r.passes !== r.times) problems.push(`la repetición de ${r?.id} no se completó (${r?.passes} de ${r?.times})`)
+    }
+  }
+  if (evidence.branch !== config.baseBranch) problems.push(`el cierre se hizo en la rama «${evidence.branch}», no en la rama base «${config.baseBranch}»`)
+  return problems
+}
+
 // Reglas de una línea y su evidencia, sin mirar git. Las usan evidence-check y los scripts que escriben
 // la línea (close-milestone, task-done), para que escribir y comprobar no puedan discrepar.
 export function checkEvidence(line, evidence, config) {
@@ -126,6 +143,7 @@ export function checkEvidence(line, evidence, config) {
     // un cierre con pendientes nunca puede leerse como verde.
     const real = ['e2e', 'stress'].filter(key => typeof evidence[key]?.pending === 'string')
     const expected = real.length > 0 ? ` (pendiente de H0: ${real.join(', ')})` : ''
+    if (evidence.v === 2) problems.push(...v2Problems(evidence, config))
     if ((pending ?? '') !== expected) problems.push(`la anotación de pendientes de la línea (${pending?.trim() ?? 'ninguna'}) no coincide con la evidencia (pendientes reales: ${real.join(', ') || 'ninguno'})`)
   }
   return problems
