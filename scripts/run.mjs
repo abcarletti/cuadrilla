@@ -1,0 +1,54 @@
+// Ejecuta un comando de `.coordinacion/cuadrilla.json` (`check`, `e2e` o `stress`) y lo registra en la memoria de
+// ejecuciones (`<git common dir>/cuadrilla/runs.jsonl`), con el código sobre el que corrió.
+//
+// Uso: node .coordinacion/scripts/run.mjs check|e2e|stress
+//
+// Rechaza (código 2, sin ejecutar nada) un tipo desconocido, un comando a null y las variables de
+// `closing.forbiddenEnv` presentes en el entorno o en `closing.envFiles`. Una ejecución interrumpida (SIGINT,
+// SIGTERM, SIGHUP, hijo muerto por señal) o con un código de `closing.notRunExitCodes` no se registra y sale con ese
+// código. Un verde con prueba intermitente (Playwright `N flaky`) se registra en rojo y sale con 1.
+// Códigos de salida: el del comando; 1 si fue intermitente; 2 uso, configuración o variables prohibidas.
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadConfig } from './lib/config.mjs'
+import { cleanEnv, forbiddenEnvProblems, readEnvFiles, runAndRecord, runsDir } from './lib/runs.mjs'
+
+const KINDS = ['check', 'e2e', 'stress']
+const USAGE = 'uso: run.mjs check|e2e|stress'
+
+function fail(code, message) {
+  console.error(message)
+  process.exit(code)
+}
+
+async function main() {
+  const argv = process.argv.slice(2)
+  if (argv.length !== 1 || !KINDS.includes(argv[0])) fail(2, USAGE)
+  const kind = argv[0]
+  const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+  let config
+  try {
+    config = loadConfig(top)
+  } catch (error) {
+    fail(2, `run: ${error.message}`)
+  }
+  const command = config.commands[kind]
+  if (command === null) fail(2, `run: commands.${kind} es null: pendiente de H0, no hay nada que ejecutar`)
+  const problems = forbiddenEnvProblems({ forbidden: config.closing.forbiddenEnv, env: process.env, envFiles: readEnvFiles(top, config) })
+  if (problems.length > 0) fail(2, `run: no se ejecuta nada:\n  ${problems.join('\n  ')}`)
+
+  console.log(`\n== run: ${kind}: ${command}`)
+  const { exitCode, record } = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
+  if (record === null) {
+    console.log(`run: ${kind} interrumpida o sin ejecutar (código ${exitCode}): no se registra`)
+    process.exit(exitCode)
+  }
+  const label = record.ok ? 'en verde' : record.flaky ? 'en ROJO (intermitente: falló y pasó al reintentar)' : 'en ROJO'
+  console.log(`run: ${kind} ${label} (id ${record.id})`)
+  if (!record.ok) console.log(`log: ${path.join(runsDir(top), 'logs', record.id + '.log')}`)
+  process.exit(record.flaky ? 1 : exitCode)
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main()
