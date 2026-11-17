@@ -23,7 +23,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { instant, openingEntry, parseE2E } from './lib/evidence.mjs'
-import { appendRun, cleanEnv, forbiddenEnvProblems, isAncestor, newRunId, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState } from './lib/runs.mjs'
+import { appendRun, cleanEnv, forbiddenEnvProblems, isAncestor, newRunId, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState, writeRunLog } from './lib/runs.mjs'
 import { readEntries, readEvidenceOf } from './lib/status-commit.mjs'
 
 // Sin `-` al principio: un valor así llegaría al runner como una opción.
@@ -112,11 +112,7 @@ export async function repeatOnce({ id, command, loops, times, cwd, closing }) {
     branch: before.branch,
     dirty: before.dirty || after.dirty || after.code !== before.code,
   }
-  if (!ok) {
-    const logs = path.join(runsDir(cwd), 'logs')
-    fs.mkdirSync(logs, { recursive: true })
-    fs.writeFileSync(path.join(logs, `${record.id}.log`), failedOutput)
-  }
+  if (!ok) writeRunLog(cwd, record.id, failedOutput)
   return { exitCode, record: appendRun(runsFile(cwd), record) }
 }
 
