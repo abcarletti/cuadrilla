@@ -81,8 +81,9 @@ montaje: pregunta.
    Worktree desde ella: `git worktree add ../<repo>-worktrees/chore-cuadrilla-init -b chore/cuadrilla-init <rama>`, o el
    comando de worktrees del modo (fichero de modo del paso 2). Todo el montaje ocurre ahí; el árbol principal y las
    ramas abiertas no se tocan.
-2. **Guardas**: copia a `.coordinacion/scripts/` solo `task-done.mjs`, `close-milestone.mjs`, `evidence-check.mjs`,
-   `clean-check.mjs` y `lib/` sin tests, desde `${CLAUDE_PLUGIN_ROOT}/scripts/`. Nada más (ni `preflight.mjs`).
+2. **Guardas**: copia a `.coordinacion/scripts/` todos los `.mjs` de `${CLAUDE_PLUGIN_ROOT}/scripts/` salvo
+   `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests (hoy `task-done`, `close-milestone`, `evidence-check`,
+   `clean-check`, `run`, `runs`, `repeat`, `open-milestone`, `reopen-milestone`, `skip-check` y `heartbeat`). Nada más.
 3. **`.coordinacion/`** desde `${CLAUDE_PLUGIN_ROOT}/templates/coordinacion/`, sin dejar ningún `<<…>>`. Un fichero que
    ya exista (adopción) se completa con las secciones de la plantilla que le falten, sin reescribir lo que dice
    (`diagnostico.md` §10 bis); uno que no exista se crea: `README.md`,
@@ -93,7 +94,7 @@ montaje: pregunta.
 4. **`cuadrilla.json`** según `diagnostico.md` §8: `cuadrillaVersion` = `version` de
    `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`; `baseBranch` = la rama por defecto del paso 1;
    `keepBranches` = las ramas abiertas apuntadas en `estado.md` como trabajo en curso; comandos que no existan aún,
-   `null`.
+   `null`; y las claves `closing`, `repeat`, `tests` y `heartbeat` con lo que fija §8.
 5. **`AGENTS.md`** como fuente única. Si no existe, desde la plantilla; si existe, se completa con las secciones de
    la plantilla que le falten, sin pisar lo que dice. Lo propio del proyecto que hoy esté en `CLAUDE.md` (u otros
    ficheros de agentes) se mueve a `AGENTS.md` antes; nada se pierde. Después `CLAUDE.md` queda en una sola línea:

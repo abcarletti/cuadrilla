@@ -21,11 +21,15 @@ las líneas `DONE` las escribe `task-done` bajo el marcador.>>
 ## Ramas y worktrees abiertos al inicializar
 <<Solo en proyectos con historia: ramas y worktrees que ya existían cuando `/cuadrilla:init` montó la cuadrilla, y qué hacer con cada uno. Si no hay, borrar esta sección.>>
 
+<!-- Debajo de este marcador solo escriben los scripts (`task-done`, `open-milestone`, `reopen-milestone`, `close-milestone`).
+Ninguna línea de prosa de debajo empieza por un área o un hito y lleva `DONE`, `CERRADO`, `ABIERTO` o `REABIERTO` en
+mayúsculas: `evidence-check` la rechaza por mal formada. -->
 <!-- evidencia obligatoria desde aquí -->
 
 ## Por dónde continuar (para un jefe nuevo)
 1. Leer este fichero, `flujo-agentes.md`, `decisiones.md`, `pendientes.md` y `arquitectura.md`.
-2. Comprobar `git log --oneline | head` (en la raíz del repo) y `git worktree list` para ver qué trabajo sigue vivo.
+2. Comprobar `git log --oneline | head` (en la raíz del repo), `git worktree list` para ver qué trabajo sigue vivo y
+   `node .coordinacion/scripts/runs.mjs status` (verdes que lleva el código actual y rojos sin explicar).
 3. <<Situación actual y siguiente paso concreto.>>
 4. <<Qué no se hace sin orden del propietario.>>
 

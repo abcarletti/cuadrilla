@@ -6,7 +6,7 @@
 
 Tú decides el producto. La cuadrilla planifica, construye, revisa y audita.
 
-![versión](https://img.shields.io/badge/versión-0.2.1-2f6f4f)
+![versión](https://img.shields.io/badge/versión-0.3.0-2f6f4f)
 ![claude code](https://img.shields.io/badge/Claude_Code-plugin-d97757)
 ![node](https://img.shields.io/badge/node-%E2%89%A5%2022-3c873a)
 ![privado](https://img.shields.io/badge/repo-privado-555)
@@ -29,7 +29,9 @@ flowchart TD
 ```
 
 - 🧠 **Memoria compartida** en `.coordinacion/`: una sesión nueva sigue donde se quedó la anterior.
-- ✅ **Nada se da por hecho sin pruebas**: `DONE` y `CERRADO` solo los escriben scripts tras pasar check, e2e y stress.
+- ✅ **Nada se da por hecho sin pruebas**: `DONE`, `ABIERTO`, `REABIERTO` y `CERRADO` solo los escriben scripts. Un
+  `CERRADO` exige muchas ejecuciones en verde sobre el mismo código (memoria de ejecuciones), cada intermitente
+  repetido y ningún cambio de código desde entonces.
 - 🎨 **[impeccable](https://github.com/pbakaus/impeccable) como estándar de diseño**, con revisor estricto en cada pantalla.
 - 🧩 **Independiente del stack**, con skills para Go, Expo, Next.js y NestJS.
 
@@ -113,12 +115,15 @@ o medios abiertos.
 ├── negocio.md         reglas de negocio
 ├── pendientes.md      lo aplazado
 ├── auditorias/        un informe por hito
-├── evidencias/        pruebas de cada DONE y CERRADO
+├── evidencias/        pruebas de cada DONE, ABIERTO, REABIERTO y CERRADO
 └── scripts/           guardas (funcionan sin el plugin)
 AGENTS.md · PRODUCT.md · DESIGN.md (si hay interfaz)
 ```
 
 Lo que falte de infraestructura (check, e2e, stress) no se improvisa: queda como hito **H0**.
+
+La memoria de ejecuciones no está en el árbol: vive en `<git common dir>/cuadrilla/` (`runs.jsonl`, logs de los rojos
+y estado del latido), compartida por todos los worktrees y sin versionar.
 
 </details>
 
@@ -128,12 +133,20 @@ Lo que falte de infraestructura (check, e2e, stress) no se improvisa: queda como
 ```json
 {
   "version": 1,
-  "cuadrillaVersion": "0.2.1",
+  "cuadrillaVersion": "0.3.0",
   "areas": ["BACKEND", "FRONTEND"],
   "baseBranch": "main",
   "keepBranches": ["develop", "release/*"],
   "commands": { "check": "make check", "e2e": "make e2e", "stress": null },
-  "e2eTriggers": ["apps/web/src/"]
+  "e2eTriggers": ["apps/web/src/"],
+  "closing": {
+    "minGreenRuns": 30, "stressSuites": 1, "repeatTimes": 50, "maxRepeatIds": 10,
+    "notRunExitCodes": [129, 130, 143], "seedPattern": null, "forbiddenEnv": [], "recordEnv": [],
+    "envFiles": [".env"], "versions": { "node": "node --version", "git": "git --version" }
+  },
+  "repeat": { "go": null, "js": null, "node": "node --test {file}", "playwright": null },
+  "tests": { "expectedSkips": {} },
+  "heartbeat": { "everyMinutes": 10, "staleMinutes": 20, "repeatMinutes": 30 }
 }
 ```
 
@@ -141,6 +154,15 @@ Lo que falte de infraestructura (check, e2e, stress) no se improvisa: queda como
 - `commands.check`: obligatorio. `e2e` y `stress` a `null` = pendientes de H0, nunca «en verde».
 - `e2eTriggers`: rutas que obligan a pasar el e2e antes de registrar una tarea.
 - `keepBranches`: ramas tuyas que la limpieza no debe contar como sobrantes.
+- `closing`: verdes que exige el cierre (`minGreenRuns`), veces que se repite cada prueba que falló (`repeatTimes`),
+  variables que recortan las pruebas y que el cierre rechaza (`forbiddenEnv`) y ficheros de entorno que se miran
+  (`envFiles`: por defecto solo `.env`; lista también `.env.local`, `.env.test`… si tu proyecto los usa).
+- `repeat`: orden para repetir una prueba, por runner (`go`, `js`, `node`, `playwright`).
+- `tests.expectedSkips`: saltos de pruebas que se aceptan, por fichero.
+- `heartbeat`: cada cuántos minutos avisa de una rama parada y cuándo cuenta como parada.
+
+Un `cuadrilla.json` de una versión anterior, sin las claves nuevas, sigue siendo válido: se rellenan con los valores
+por defecto.
 
 </details>
 
@@ -150,11 +172,19 @@ Lo que falte de infraestructura (check, e2e, stress) no se improvisa: queda como
 | Script | Quién | Qué hace |
 |---|---|---|
 | `task-done.mjs --task "<ÁREA> TASK <id>"` | Coordinador | Tras el merge: e2e si toca, evidencia y `DONE` |
-| `close-milestone.mjs --milestone <H#>` | Jefe | Limpieza, check, e2e y stress; si todo pasa, `CERRADO` |
-| `evidence-check.mjs` | El check | Rechaza un `DONE` o `CERRADO` sin evidencia |
+| `open-milestone.mjs --milestone <H#>` | Jefe | Abre el hito (`ABIERTO`) antes de crear sus ramas; rechaza si un cierre tiene código posterior |
+| `close-milestone.mjs --milestone <H#>` | Jefe | Hito abierto, limpieza, `skip-check`, check, e2e y stress hasta el mínimo de verdes; si todo pasa, `CERRADO` |
+| `reopen-milestone.mjs --milestone <H#>` | Jefe | Reabre un hito cerrado (`REABIERTO`) si entró código después o cayó un rojo |
+| `run.mjs check\|e2e\|stress` | Todos | Ejecuta el comando configurado y lo registra en la memoria de ejecuciones |
+| `runs.mjs status` / `explain --run <id> --reason "<motivo>"` | Todos | Verdes y rojos sin explicar del código actual; anota un rojo del entorno |
+| `repeat.mjs --id <id> [--command "<orden>"]` / `--pending --milestone <H#>` | Coordinador, jefe | Repite una prueba N veces, o las que un hito aún debe |
+| `skip-check.mjs [--print]` | El check | Rechaza `.only`, saltos no esperados y reintentos en la configuración del runner |
+| `heartbeat.mjs (--hc \| --herdr \| --exit-on-stale --as) [--once]` | Jefe, coordinador | Avisa de las ramas de tarea paradas, sin gastar tokens; sin `--once` es un proceso de larga duración |
+| `evidence-check.mjs` | El check | Rechaza una línea de estado sin evidencia, código posterior a un cierre y un rojo sobre un cierre vigente |
 | `clean-check.mjs` | Jefe | Lista worktrees y ramas sobrantes; no borra nada |
 
-Viven en `.coordinacion/scripts/`. Salida: `0` bien · `1` falla · `2` uso incorrecto.
+Viven en `.coordinacion/scripts/`. Salida: `0` bien · `1` falla · `2` uso incorrecto. Son fricción y trazabilidad, no
+una firma: la memoria de ejecuciones se puede editar a mano, y eso lo vigila la revisión.
 
 </details>
 
@@ -199,7 +229,7 @@ Local y GitHub comparten el nombre `cuadrilla`: hay que quitar uno para poner el
 ## Desarrollo
 
 ```sh
-npm test                              # 105 tests de las guardas
+npm test                              # 362 tests de las guardas
 claude plugin validate ./ --strict    # validación del plugin
 ```
 

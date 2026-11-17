@@ -10,7 +10,7 @@ contexto previo, siga exactamente donde se quedó la anterior.
 | Fichero | Qué contiene | Quién lo actualiza y cuándo |
 |---|---|---|
 | `cuadrilla.json` | Configuración de cuadrilla del proyecto (ver abajo) | `/cuadrilla:init`; el jefe si cambian áreas o comandos |
-| `estado.md` | Hitos hechos, hito en curso con sus tareas, bloqueos, último merge y **«## Por dónde continuar»**. Debajo del marcador `<!-- evidencia obligatoria desde aquí -->` solo escriben los scripts | Coordinadores en cada merge (vía `task-done`); el jefe al abrir y cerrar hitos |
+| `estado.md` | Hitos hechos, hito en curso con sus tareas, bloqueos, último merge y **«## Por dónde continuar»**. Debajo del marcador `<!-- evidencia obligatoria desde aquí -->` solo escriben `task-done`, `open-milestone`, `reopen-milestone` y `close-milestone`; ninguna línea de prosa de debajo empieza por `<H#> ABIERTO\|REABIERTO\|CERRADO` ni por `<ÁREA> TASK\|HOTFIX`, o se rechaza por mal formada | Coordinadores en cada merge (vía `task-done`); el jefe al abrir y cerrar hitos |
 | `decisiones.md` | Registro cronológico de decisiones de producto y datos (propietario) y técnicas relevantes (jefe y coordinadores), con el porqué | Quien decide, en el momento |
 | `negocio.md` | Glosario del dominio y reglas de negocio vigentes, resumidas para operar | El jefe al cerrar cada hito; cualquiera que descubra una regla que falta |
 | `arquitectura.md` | Mapa del sistema: módulos, flujos, dónde vive cada cosa, invariantes, reglas de dependencias | El coordinador del área al mergear algo que lo cambie |
@@ -18,7 +18,7 @@ contexto previo, siga exactamente donde se quedó la anterior.
 | `pendientes.md` | Lo que queda para hitos futuros, con el hito en que entra; mitigaciones con su experimento | Quien lo detecte o lo aplace |
 | `briefs/` | Añadidos del proyecto a los briefs base del plugin (p. ej. revisores extra de un área) | El jefe |
 | `auditorias/` | Informe de auditoría por hito (`<fecha>-<hito>.md`) | El auditor |
-| `evidencias/` | `<HITO>-<sha7>.json` de cada `CERRADO` y `tareas/` de cada `DONE`; solo los escriben los scripts | `close-milestone` y `task-done` |
+| `evidencias/` | `<H#>-<sha7>.json` de cada `CERRADO`, `<H#>-ABIERTO-<sha7>.json`, `<H#>-REABIERTO-<sha7>.json` y `tareas/` de cada `DONE`; solo los escriben los scripts, y ninguna se borra | `close-milestone`, `open-milestone`, `reopen-milestone` y `task-done` |
 | `scripts/` | Guardas copiadas del plugin (con `lib/`), para que funcionen sin él | `/cuadrilla:init` (y su modo actualización) |
 
 ## Reglas
@@ -32,19 +32,27 @@ contexto previo, siga exactamente donde se quedó la anterior.
 5. **Antes de cualquier tarea** se leen `estado.md`, `arquitectura.md` y `negocio.md`. Antes de abrir un hito, el
    jefe lee además `pendientes.md`, `flujo-agentes.md`, `decisiones.md` y la última auditoría.
 6. Se versiona en git y entra en las revisiones como cualquier otro fichero.
-7. Nunca se escribe a mano una línea `DONE` ni `CERRADO` bajo el marcador de `estado.md`.
+7. Nunca se escribe a mano una línea `DONE`, `ABIERTO`, `REABIERTO` ni `CERRADO` bajo el marcador de `estado.md`.
 
 ## `cuadrilla.json`
 
 ```json
 {
   "version": 1,
-  "cuadrillaVersion": "0.2.1",
+  "cuadrillaVersion": "0.3.0",
   "areas": ["BACKEND", "FRONTEND"],
   "baseBranch": "main",
   "keepBranches": ["develop", "release/*"],
   "commands": { "check": "npm run check", "e2e": "npm run e2e", "stress": null },
-  "e2eTriggers": ["app/", "db/migrations/"]
+  "e2eTriggers": ["app/", "db/migrations/"],
+  "closing": {
+    "minGreenRuns": 30, "stressSuites": 1, "repeatTimes": 50, "maxRepeatIds": 10,
+    "notRunExitCodes": [129, 130, 143], "seedPattern": null, "forbiddenEnv": [], "recordEnv": [],
+    "envFiles": [".env"], "versions": { "node": "node --version", "git": "git --version" }
+  },
+  "repeat": { "go": null, "js": null, "node": null, "playwright": null },
+  "tests": { "expectedSkips": {} },
+  "heartbeat": { "everyMinutes": 10, "staleMinutes": 20, "repeatMinutes": 30 }
 }
 ```
 
@@ -61,16 +69,49 @@ contexto previo, siga exactamente donde se quedó la anterior.
 - `commands.e2e` y `commands.stress`: cadena o `null`. `null` = infraestructura pendiente del H0: la evidencia
   queda con `"pending": "H0"` y la línea de cierre dice `<H#> CERRADO (pendiente de H0: e2e, stress) …`, nunca verde.
 - `e2eTriggers`: prefijos de ruta; si un merge los toca, `task-done` corre antes `commands.e2e`.
+- `closing`: lo que exige el cierre y qué recorta las pruebas; todo con valor por defecto, y un `cuadrilla.json`
+  de una versión anterior sin esta clave sigue siendo válido. `minGreenRuns` (30): verdes seguidos sobre el mismo código que pide el
+  cierre; `stressSuites` (1): las suites que ejecuta una vez `commands.stress`, cada una cuenta como un verde;
+  `repeatTimes` (50): veces que se repite en verde cada prueba que falló; `maxRepeatIds` (10): con más pruebas
+  fallidas, el rojo es una rotura en bloque y se salda con un `check` en verde posterior; `notRunExitCodes`
+  (`[129, 130, 143]`): códigos con los que una ejecución se considera «no ejecutada» (interrumpida) y no se registra; la
+  lista sustituye a la de por defecto: incluye siempre 129, 130 y 143 y añade los del proyecto (un cerrojo de e2e tomado); `seedPattern` (`null`): expresión regular con un grupo que captura la
+  semilla que imprime el stress; `forbiddenEnv` (`[]`): variables que recortan lo que se prueba, que con valor no
+  vacío en el entorno o en `envFiles` hacen salir con 2 al cierre, a `run.mjs` y a `repeat.mjs`; `recordEnv` (`[]`):
+  variables de plazos y versiones cuyo valor se anota en la evidencia; `envFiles` (`[".env"]`): ficheros de entorno
+  que se miran; **por defecto solo `.env`**, y Vite, Playwright o dotenv leen también `.env.local`, `.env.test`…: si
+  el proyecto los usa, hay que listarlos; `versions` (`node` y `git`): nombre a comando de las versiones que se anotan.
+- `repeat`: plantilla de la orden que repite una prueba, por runner: `go`, `js`, `node` y `playwright` (`null` si el
+  proyecto no lo usa). Marcadores `{pkg}`, `{test}`, `{file}`, `{project}` y `{times}`; con `{times}` el runner repite
+  y la orden se lanza una vez, sin él `repeat.mjs` la lanza N veces. node:test se lanza desde la raíz.
+- `tests.expectedSkips`: ruta de fichero de prueba a número de saltos esperados (`{}`); lo imprime
+  `skip-check.mjs --print`. Cualquier `.only` falla y un salto que no esté aquí también.
+- `heartbeat`: `everyMinutes` (10), `staleMinutes` (20, plazo de toda espera) y `repeatMinutes` (30) del latido.
 
 ## Guardas (en el proyecto, desde la raíz del árbol principal)
 
 | Orden | Qué hace |
 |---|---|
 | `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` | Justo tras el merge `--no-ff` (`merge: <hito> <área> task <id> <título>`, en minúsculas salvo el título; si el asunto no nombra la tarea, sale con 2): e2e si toca triggers, evidencia y línea `DONE` con hash y hora reales. `<AREA> HOTFIX <id>` para correcciones fuera de plan |
-| `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Lo lanza el jefe tras la revisión final de diseño y de docs. Árbol limpio, hito aún no cerrado (si ya tiene `CERRADO`, sale con 2), `clean-check`, check, e2e y stress; solo si todo pasa, evidencia y línea `CERRADO` |
-| `node .coordinacion/scripts/evidence-check.mjs` | Enganchado al check del proyecto: rechaza un `DONE` o `CERRADO` sin evidencia ni commit del script |
+| `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Lo lanza el jefe tras la revisión final de diseño y de docs, en el árbol principal, limpio y en la rama base. El hito debe estar abierto (`ABIERTO` o `REABIERTO`; uno no abierto o ya cerrado sale con 2). Sin variables prohibidas, `clean-check`, `skip-check`, check, e2e y stress hasta `closing.minGreenRuns` verdes, rojos saldados; solo si todo pasa, evidencia v2 y línea `CERRADO`. Un hito reabierto se vuelve a cerrar |
+| `node .coordinacion/scripts/evidence-check.mjs` | Enganchado al check del proyecto: rechaza un `DONE`, `CERRADO`, `ABIERTO` o `REABIERTO` sin evidencia ni commit del script, código posterior a un cierre y un rojo con pruebas sobre el código de un cierre vigente |
 | `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Worktrees y ramas sobrantes (fuera de `baseBranch`, `keepBranches` y los `--allow`); nunca borra nada |
+| `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` | Lo lanza el jefe al abrir un hito, en el árbol principal, limpio y en la rama base, antes de crear las ramas de las tareas: escribe la línea `ABIERTO` con su evidencia en un commit propio. Se niega si un cierre vigente tiene código posterior. Imprime los otros hitos que siguen abiertos |
+| `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H#>` | Reabre un hito cerrado (línea `REABIERTO`, con el código posterior y los rojos como motivo); sale con 1 si no hay nada que reabrir. El hito vuelve a cerrarse con `close-milestone` |
+| `node .coordinacion/scripts/run.mjs check\|e2e\|stress` | Ejecuta `commands.<tipo>` y lo registra en la memoria con el código sobre el que corrió. Devuelve el código del comando: con `make`, un rojo sale con 2, igual que un rechazo por uso o por variables prohibidas. Un verde con un intermitente de Playwright (`N flaky`) se registra en rojo y sale con 1 |
+| `node .coordinacion/scripts/runs.mjs status` | Código actual, verdes que lleva, rojos sin explicar (con su log) y últimas ejecuciones |
+| `node .coordinacion/scripts/runs.mjs explain --run <id> --reason "<motivo>"` | Anota un rojo del entorno, de una prueba que ya no existe o de una rama abandonada; el motivo queda en la evidencia del cierre |
+| `node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>] [--command "<orden>"]` o `--pending --milestone <H#> [--list]` | Repite una prueba con la plantilla `repeat.<runner>` (o las que un hito aún debe) y lo registra; `--command` solo si el runner no tiene plantilla o esta no puede construir la orden de ese id; una vuelta que no ejecuta pruebas o que trae un `flaky` falla |
+| `node .coordinacion/scripts/skip-check.mjs [--print]` | Parte del check: falla con cualquier `.only`, con un salto que no esté en `tests.expectedSkips` o con reintentos en la configuración de Vitest o Playwright (no ve los reintentos por prueba ni por `describe`). `--print` imprime el mapa actual |
+| `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agente> \| --exit-on-stale --as <nombre>)... [--branch <rama>]... [--once]` | Latido sin sesión de modelo: avisa de las ramas de tarea sin actividad desde hace `heartbeat.staleMinutes`; solo escribe su estado en `<git common dir>/cuadrilla/`. Es un proceso de larga duración: sin `--once` hace una pasada cada `heartbeat.everyMinutes` y no termina |
 
 Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto (p. ej. un segundo `task-done` sobre
-el mismo merge). La guarda es fricción y trazabilidad, no una firma: lo que se pueda falsear a mano lo vigila la
+el mismo merge).
+
+La memoria de ejecuciones (`runs.jsonl`, los logs de cada rojo y el estado del latido) vive en
+`<git common dir>/cuadrilla/`: fuera del árbol, compartida por todos los worktrees y **no versionada**. Un hito que se
+queda abierto (olvidado o abierto por error) corta el tramo de los cierres posteriores en su propio commit: mientras
+siga abierto, el código posterior cuenta como trabajo suyo; hay que cerrarlo o reabrirlo a tiempo.
+
+Las guardas son fricción y trazabilidad, no una firma: la memoria se puede editar a mano, y eso lo vigila la
 revisión.
