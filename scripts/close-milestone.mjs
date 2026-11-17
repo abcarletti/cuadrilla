@@ -24,6 +24,7 @@
 // interrumpe o sale con un código de `closing.notRunExitCodes`: en ese caso no se registra ni se escribe nada.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { COMMIT_SUBJECT, ESTADO, milestoneState, parseE2E } from './lib/evidence.mjs'
@@ -45,7 +46,7 @@ import {
   unresolvedReds,
   workingState,
 } from './lib/runs.mjs'
-import { fromTemplate, openingInstant, repeatOnce } from './repeat.mjs'
+import { fromTemplate, manualRepeatHint, openingInstant, repeatOnce } from './repeat.mjs'
 import { fail, git, printOtherOpenMilestones, requireMilestoneOrder, startMilestoneScript, writeMilestoneLine } from './lib/status-commit.mjs'
 
 const NAME = 'close-milestone'
@@ -61,6 +62,8 @@ export function stressRunsNeeded({ greens, minGreenRuns, stressSuites }) {
 function step(label, program, args, cwd, env) {
   console.log(`\n== ${NAME}: ${label}`)
   const result = spawnSync(program, args, { cwd, env, stdio: 'inherit' })
+  // Una señal no es un fallo de la comprobación: se sale con 128 + señal, como una ejecución interrumpida.
+  if (result.signal) process.exit(128 + (os.constants.signals[result.signal] ?? 0))
   if (result.status !== 0) fail(1, `${NAME}: «${label}» falló; no se escribe nada`)
 }
 
@@ -123,6 +126,25 @@ async function main() {
     )
   }
 
+  // Lo que se sabe antes de ejecutar nada: los rojos de código anterior desde la apertura del hito. Los intermitentes
+  // sin pruebas identificadas y las pruebas sin orden de repetición posible no dependen de lo que ejecute el cierre.
+  let since
+  try {
+    since = openingInstant(top, config, milestone)
+  } catch (error) {
+    fail(2, `${NAME}: ${error.message}`)
+  }
+  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top) })
+  const owed = unresolvedReds(readMemory(), opts())
+  const unfit = [...new Set(owed.flatMap(r => r.missing))].sort().flatMap(id => {
+    const plan = fromTemplate(id, config, top, closing.repeatTimes)
+    return plan.error ? [`  ${id}: ${plan.error}\n    ${manualRepeatHint(id)}`] : []
+  })
+  const flaky = owed.filter(r => r.flaky).map(({ run }) => `  ${run.id} (${run.kind}, ${run.at}): intermitente sin pruebas identificadas; solo se salda explicándolo: ${explainHint(run.id)}`)
+  if (unfit.length > 0 || flaky.length > 0) {
+    fail(1, `${NAME}: hay rojos de código anterior que no se pueden saldar solos; no se ejecuta nada:\n${[...flaky, ...unfit].join('\n')}\n  (las pruebas de arriba se repiten a mano con repeat.mjs y se vuelve a cerrar)`)
+  }
+
   const env = cleanEnv()
   step('clean-check', process.execPath, [CLEAN_CHECK], top, env)
   step('skip-check', process.execPath, [SKIP_CHECK], top, env)
@@ -142,14 +164,7 @@ async function main() {
     console.log(`\n== ${NAME}: commands.stress es null; queda pendiente de H0`)
   }
 
-  // Los rojos de código anterior desde la apertura del hito.
-  let since
-  try {
-    since = openingInstant(top, config, milestone)
-  } catch (error) {
-    fail(2, `${NAME}: ${error.message}`)
-  }
-  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top) })
+  // Las roturas en bloque se saldan con el `check` de este cierre, así que solo se miran ahora.
   const stuck = unresolvedReds(readMemory(), opts()).filter(r => r.block || r.flaky)
   if (stuck.length > 0) {
     const lines = stuck.map(({ run, block }) =>
@@ -162,7 +177,7 @@ async function main() {
   for (const id of pendingIds(readMemory(), opts())) {
     const plan = fromTemplate(id, config, top, closing.repeatTimes)
     if (plan.error) {
-      fail(1, `${NAME}: ${id}: ${plan.error.replace(/: usa --command$/, '')}\n  lánzala a mano: node .coordinacion/scripts/repeat.mjs --id ${id} --command "<orden>"\n  y vuelve a cerrar; no se escribe nada`)
+      fail(1, `${NAME}: ${id}: ${plan.error}\n  ${manualRepeatHint(id)}\n  y vuelve a cerrar; no se escribe nada`)
     }
     const { command, loops } = plan.built
     console.log(`\n== ${NAME}: repeat ${id}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
@@ -171,7 +186,9 @@ async function main() {
     if (!result.record.ok) fail(1, `${NAME}: la repetición de ${id} falló (id ${result.record.id}); no se escribe nada`)
   }
 
-  // Releer la memoria: lo que el cierre va a afirmar tiene que cumplirse con lo que hay ahora.
+  // Releer la memoria: lo que el cierre va a afirmar tiene que cumplirse con lo que hay ahora. `closedAt` es hasta dónde
+  // la lee (`appendRun` pone `at` al escribir: lo que tenga `at` menor ya estaba en el fichero); `evidence-check` lo usa de corte.
+  const closedAt = new Date().toISOString()
   const memory = readMemory()
   const missing = []
   const greens = greenCount(memory, { code, stressSuites: closing.stressSuites, commands })
@@ -219,6 +236,7 @@ async function main() {
       branch: start.branch,
       recordedAt,
       offset,
+      closedAt,
       check: { exitCode: check.exitCode, seconds: check.seconds, runId: check.record.id },
       e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, runId: e2e.record.id, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : { pending: 'H0' },
       stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: stress.runs } : { pending: 'H0' },

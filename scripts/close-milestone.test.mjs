@@ -494,3 +494,129 @@ test('says which other milestones stay open', t => {
   assert.equal(last.status, 0, last.stdout + last.stderr)
   assert.doesNotMatch(last.stdout, /otros hitos abiertos/)
 })
+
+// ---- Correcciones de la revisión ----
+
+test('writes closedAt, taken before the last read of the memory and not after the time of the line', t => {
+  const before = Date.now()
+  const { dir, git } = repo(t)
+  open(dir)
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  const evidence = closeEvidenceOf(dir, git)
+  const closedAt = Date.parse(evidence.closedAt)
+  assert.ok(!Number.isNaN(closedAt), evidence.closedAt)
+  assert.match(evidence.closedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+  assert.ok(closedAt >= before)
+  assert.ok(closedAt < Date.now() + 1000)
+  // Todo lo que registró el cierre es anterior a closedAt.
+  for (const r of records(dir)) assert.ok(Date.parse(r.at) <= closedAt, r.id)
+})
+
+test('stops at skip-check when a test file has an only, writing nothing', t => {
+  const { dir, git } = repo(t)
+  commitFile(dir, git, 't.test.mjs', "import test from 'node:test'\ntest.only('x', () => {})\n", 'test: only')
+  open(dir)
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /skip-check/)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(hasCloseEvidence(dir), false)
+  assert.equal(records(dir).length, 0)
+})
+
+test('stops after the last read of the memory when a command leaves an unexplained red on the closing code', t => {
+  const { dir, git } = repo(t, { stress: 'node .coordinacion/inject.mjs' }, { closing: { minGreenRuns: 1 } })
+  fs.writeFileSync(
+    path.join(dir, '.coordinacion/inject.mjs'),
+    `import { appendRun, codeHash, runsFile } from './scripts/lib/runs.mjs'
+import { execFileSync } from 'node:child_process'
+const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+appendRun(runsFile(), { kind: 'check', command: 'otro worktree', sha, code: codeHash(sha), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 0, failures: ['node:t.test.mjs'], unidentified: [] })
+`,
+  )
+  git('add', '-A')
+  git('commit', '-q', '-m', 'chore: inject')
+  open(dir)
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /rojo sin explicar sobre el código del cierre/)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(hasCloseEvidence(dir), false)
+})
+
+test('lists every flaky run and every id without a way to repeat it before running anything', t => {
+  const { dir, git, older } = earlierRed(t, { repeat: { node: 'true {file}' } }, ['go:example.com/p:TestX'])
+  red(dir, older, { failures: ['js::missing.test.ts'], command: 'otro' })
+  red(dir, older, { flaky: true, failures: [], exitCode: 0 })
+  const before = records(dir).length
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const output = result.stdout + result.stderr
+  assert.match(output, /go:example\.com\/p:TestX/)
+  assert.match(output, /js::missing\.test\.ts/)
+  assert.match(output, /intermitente/)
+  assert.equal(output.match(/usa --command/g)?.length ?? 0, 0)
+  assert.equal(records(dir).length, before)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+})
+
+test('does not suggest --command twice when a node test file no longer exists', t => {
+  const { dir } = earlierRed(t, { repeat: { node: 'true {file}' } }, ['node:gone.test.mjs'])
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  const output = result.stdout + result.stderr
+  assert.match(output, /gone\.test\.mjs no existe/)
+  assert.equal(output.match(/--command/g).length, 1)
+})
+
+test('records the explained reds on the closing code in runs.explained', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  const head = git('rev-parse', 'HEAD').trim()
+  const bad = red(dir, head)
+  appendRun(runsFile(dir), { kind: 'note', run: bad.id, reason: 'fallo del entorno, ya explicado', sha: head, code: bad.code, branch: 'main' })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const { explained } = closeEvidenceOf(dir, git).runs
+  assert.deepEqual(explained, [{ id: bad.id, kind: 'check', at: bad.at, reason: 'fallo del entorno, ya explicado' }])
+  assert.equal(evidenceCheck(dir).status, 0)
+})
+
+test('leaves out of runs.repeats the repetitions from before the opening', t => {
+  const { dir, git } = repo(t)
+  const head = git('rev-parse', 'HEAD').trim()
+  const repeat = at => ({ at, kind: 'repeat', command: 'true t.test.mjs', target: 'node:t.test.mjs', times: 3, passes: 3, sha: head, code: codeHash(head, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 0, failures: [], unidentified: [] })
+  const old = appendRun(runsFile(dir), repeat(new Date(Date.now() - 3_600_000).toISOString()))
+  open(dir)
+  const fresh = appendRun(runsFile(dir), repeat(new Date(Date.now() + 1000).toISOString()))
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.deepEqual(closeEvidenceOf(dir, git).runs.repeats.map(r => r.runId), [fresh.id])
+  assert.notEqual(old.id, fresh.id)
+})
+
+test('stops without writing anything when a repetition is interrupted', t => {
+  const { dir, git } = earlierRed(t, { repeat: { node: 'kill -TERM $$; true {file}' } }, ['node:t.test.mjs'])
+  const head = git('rev-parse', 'HEAD')
+  const before = records(dir).length
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 143, result.stdout + result.stderr)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(hasCloseEvidence(dir), false)
+  assert.equal(records(dir).filter(r => r.kind === 'repeat').length, 0)
+  assert.equal(records(dir).length, before + 1)
+})
+
+test('exits with the code of the signal when clean-check or skip-check die by one', t => {
+  const { dir, git } = repo(t)
+  fs.writeFileSync(path.join(dir, '.coordinacion/scripts/skip-check.mjs'), "process.kill(process.pid, 'SIGTERM')\nsetTimeout(() => {}, 5000)\n")
+  git('add', '-A')
+  git('commit', '-q', '-m', 'chore: stub')
+  open(dir)
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 143, result.stdout + result.stderr)
+  assert.equal(records(dir).length, 0)
+})

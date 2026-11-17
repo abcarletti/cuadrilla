@@ -156,24 +156,29 @@ function parseArgs(argv) {
   return args
 }
 
+// Cómo lanzar a mano la repetición de `id` cuando la plantilla no sirve.
+export function manualRepeatHint(id) {
+  return `lánzala a mano: node .coordinacion/scripts/repeat.mjs --id ${id} --command "<orden>"`
+}
+
 // La orden de repetición que sale de la plantilla de cuadrilla.json para `id`, o el motivo por el que no puede
-// construirse: `{ built }` o `{ error }`.
+// construirse (sin sugerir `--command`: eso lo añade quien lo cuenta): `{ built }` o `{ error }`.
 export function fromTemplate(id, config, top, times) {
   let parsed
   try {
     parsed = parseId(id)
   } catch (error) {
-    return { error: `${error.message}: usa --command` }
+    return { error: error.message }
   }
   const template = config.repeat[parsed.runner]
-  if (template === null) return { error: `sin plantilla repeat.${parsed.runner} en cuadrilla.json: usa --command` }
+  if (template === null) return { error: `sin plantilla repeat.${parsed.runner} en cuadrilla.json` }
   if (parsed.runner === 'node' && !fs.existsSync(path.join(top, parsed.fields.file))) {
-    return { error: `${parsed.fields.file} no existe desde la raíz: si la prueba se borró, explica el rojo con runs.mjs explain; si se lanza desde otro directorio, usa --command` }
+    return { error: `${parsed.fields.file} no existe desde la raíz (si la prueba se borró, explica el rojo con runs.mjs explain; si se lanza desde otro directorio, la orden es otra)` }
   }
   try {
     return { built: repeatCommand(id, template, times) }
   } catch (error) {
-    return { error: `${error.message}: usa --command` }
+    return { error: error.message }
   }
 }
 
@@ -205,7 +210,7 @@ async function repeatId(args, top, config) {
   let plan
   if (args.command === null) {
     const result = fromTemplate(id, config, top, times)
-    if (result.error) fail(2, `repeat: ${result.error}`)
+    if (result.error) fail(2, `repeat: ${result.error}: usa --command`)
     plan = result.built
   } else {
     if (!ID_PATTERN.test(id)) fail(2, `repeat: el identificador «${id}» solo puede llevar A-Z, a-z, 0-9, @ . _ / : -`)
@@ -248,7 +253,7 @@ async function repeatPending(args, top, config) {
   for (const id of ids) {
     const result = fromTemplate(id, config, top, repeatTimes)
     if (result.error) {
-      console.log(`repeat: ${id}: ${result.error.replace(/: usa --command$/, '')}\n  lánzala a mano: node .coordinacion/scripts/repeat.mjs --id ${id} --command "<orden>"`)
+      console.log(`repeat: ${id}: ${result.error}\n  ${manualRepeatHint(id)}`)
       pending++
       continue
     }

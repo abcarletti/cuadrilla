@@ -99,8 +99,9 @@ const kindFitsLabel = (kind, label) => (kind === 'DONE') !== MILESTONE_LABEL.tes
 const EVIDENCE_OF = { DONE: ['task', 'task'], CERRADO: ['milestone', 'milestone'], ABIERTO: ['open', 'milestone'], REABIERTO: ['reopen', 'milestone'] }
 
 // Reglas de la evidencia v2 de un CERRADO (la que escribe close-milestone desde 0.3.0): con el stress en marcha, los
-// verdes llegan al mínimo; cada repetición se completó; y el cierre se hizo en la rama base.
-function v2Problems(evidence, config) {
+// verdes llegan al mínimo y cada repetición se completó. La rama base y la memoria las comprueba `strictCloseProblems`,
+// con el cuadrilla.json del commit del cierre (renombrar la rama base no debe dejar los cierres antiguos en rojo).
+function v2Problems(evidence) {
   const problems = []
   const { runs } = evidence
   if (runs === null || typeof runs !== 'object' || typeof runs.green !== 'number' || typeof runs.minGreen !== 'number' || !Array.isArray(runs.repeats)) {
@@ -111,7 +112,6 @@ function v2Problems(evidence, config) {
       if (!Number.isInteger(r?.times) || r.times < 1 || r.passes !== r.times) problems.push(`la repetición de ${r?.id} no se completó (${r?.passes} de ${r?.times})`)
     }
   }
-  if (evidence.branch !== config.baseBranch) problems.push(`el cierre se hizo en la rama «${evidence.branch}», no en la rama base «${config.baseBranch}»`)
   return problems
 }
 
@@ -125,6 +125,9 @@ export function checkEvidence(line, evidence, config) {
   const problems = []
   const [evidenceKind, field] = EVIDENCE_OF[kind]
   if (evidence.kind !== evidenceKind || evidence[field] !== label) problems.push(`la evidencia es «${evidence.kind}» de «${evidence.task ?? evidence.milestone}», no «${evidenceKind}» de «${label}»`)
+  // La hora de la evidencia debe ser un instante real: con un `offset` roto la guarda de memoria quedaría sin corte.
+  if (typeof evidence.offset !== 'string' || !/^[+-](?:[01]\d|2[0-3])[0-5]\d$/.test(evidence.offset)) problems.push(`offset de la evidencia no válido («${evidence.offset}»): debe ser +HHMM o -HHMM`)
+  else if (Number.isNaN(instant(at, evidence.offset).getTime())) problems.push(`la hora de la línea (${at}) no es una fecha válida`)
   if (typeof evidence.sha !== 'string' || !evidence.sha.startsWith(sha)) problems.push(`el sha de la evidencia (${evidence.sha}) no empieza por ${sha}`)
   if (evidence.recordedAt !== at) problems.push(`recordedAt de la evidencia (${evidence.recordedAt}) difiere de la línea (${at})`)
   if (kind === 'DONE' && evidence.screens === true && !runOrPending(evidence.e2e, config, 'e2e')) {
@@ -143,7 +146,7 @@ export function checkEvidence(line, evidence, config) {
     // un cierre con pendientes nunca puede leerse como verde.
     const real = ['e2e', 'stress'].filter(key => typeof evidence[key]?.pending === 'string')
     const expected = real.length > 0 ? ` (pendiente de H0: ${real.join(', ')})` : ''
-    if (evidence.v === 2) problems.push(...v2Problems(evidence, config))
+    if (evidence.v === 2) problems.push(...v2Problems(evidence))
     if ((pending ?? '') !== expected) problems.push(`la anotación de pendientes de la línea (${pending?.trim() ?? 'ninguna'}) no coincide con la evidencia (pendientes reales: ${real.join(', ') || 'ninguno'})`)
   }
   return problems

@@ -240,6 +240,7 @@ const v2Close = (over = {}) =>
     v: 2,
     code: `code-of-${SHA}`,
     branch: 'main',
+    closedAt: '2026-11-11T11:00:30.000Z',
     check: { exitCode: 0, seconds: 1, runId: 'c1' },
     e2e: { exitCode: 0, seconds: 1, passed: 3, skipped: 0, failed: 0, flaky: 0, runId: 'e1' },
     stress: { exitCode: 0, seconds: 1, runs: 2, runIds: ['s1', 's2'] },
@@ -699,11 +700,17 @@ test('rejects a hand-written close after the first opening', () => {
   const red = memRun('red', { at: '2026-11-11T11:00:10.000Z', code: 'otro', ok: false, failures: ['node:t.test.mjs'] })
   const owed = strictClose({ records: [red, ...goodMemory()] })
   assert.match(owed[0], /no cuadra con la memoria/)
-  // Un registro del mismo minuto del cierre (12:00 +0100 son las 11:00 UTC) cuenta como anterior.
-  assert.deepEqual(strictClose({ records: goodMemory().map(r => ({ ...r, at: '2026-11-11T11:00:30.000Z' })) }), [])
-  // Un minuto después ya no cuenta como anterior: aquí falta uno de los stress citados.
-  const late = goodMemory().map(r => ({ ...r, at: r.id === 's2' ? '2026-11-11T11:01:00.000Z' : '2026-11-11T11:00:30.000Z' }))
+  // El corte es `closedAt` (11:00:30 UTC), no el minuto de la línea: lo anterior cuenta y lo posterior no.
+  assert.deepEqual(strictClose({ records: goodMemory().map(r => ({ ...r, at: '2026-11-11T11:00:29.000Z' })) }), [])
+  const late = goodMemory().map(r => ({ ...r, at: r.id === 's2' ? '2026-11-11T11:00:31.000Z' : '2026-11-11T11:00:29.000Z' }))
   assert.match(strictClose({ records: late }).join('\n'), /s2/)
+  // Un rojo posterior a closedAt, aunque sea del mismo minuto, no es cosa del cierre.
+  const afterClose = memRun('after', { at: '2026-11-11T11:00:45.000Z', code: `code-of-${SHA}`, ok: false, failures: ['node:t.test.mjs'] })
+  assert.deepEqual(strictClose({ records: [...goodMemory(), afterClose] }).filter(e => /no cuadra con la memoria/.test(e)), [])
+  // Un `offset` inválido es un error, no un cierre sin registros.
+  const badOffset = strictClose({ evidence: { [MILESTONE_JSON]: v2Close({ offset: 'zzzz' }) } })
+  assert.ok(badOffset.length >= 1)
+  assert.match(badOffset.join('\n'), /offset/)
 })
 
 test('a strict close with an empty memory passes and the note is for stdout', () => {
@@ -746,4 +753,27 @@ test('end to end: a close with a wiped memory only prints a note, and a forged v
   const forged = script(dir, 'evidence-check')
   assert.equal(forged.status, 1, forged.stdout + forged.stderr)
   assert.match(forged.stderr, /modificada después del commit/)
+  assert.match(forged.stderr, /sin evidencia v2/)
+})
+
+test('end to end: a red written right after a close can be explained and evidence-check goes green', t => {
+  const { dir } = repo(t)
+  assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
+  const closed = script(dir, 'close-milestone', '--milestone', 'H1')
+  assert.equal(closed.status, 0, closed.stdout + closed.stderr)
+  assert.equal(script(dir, 'evidence-check').status, 0)
+  // Un rojo segundos después, sobre el código del cierre (en el mismo minuto que la línea).
+  const memory = path.join(dir, '.git/cuadrilla/runs.jsonl')
+  const evidenceFile = fs.readdirSync(path.join(dir, '.coordinacion/evidencias')).find(f => /^H1-[0-9a-f]{7}\.json$/.test(f))
+  const evidence = JSON.parse(fs.readFileSync(path.join(dir, '.coordinacion/evidencias', evidenceFile), 'utf8'))
+  const red = { v: 1, id: 'late-red', at: new Date().toISOString(), kind: 'check', command: 'true', sha: evidence.sha, code: evidence.code, branch: 'main', dirty: false, ok: false, flaky: false, exitCode: 1, seconds: 0, failures: ['node:t.test.mjs'], unidentified: [] }
+  fs.appendFileSync(memory, JSON.stringify(red) + '\n')
+  const immediate = script(dir, 'evidence-check')
+  assert.equal(immediate.status, 1, immediate.stdout + immediate.stderr)
+  assert.match(immediate.stderr, /late-red/)
+  assert.doesNotMatch(immediate.stderr, /no cuadra con la memoria/)
+  const explained = script(dir, 'runs', 'explain', '--run', 'late-red', '--reason', 'fallo del entorno, ya repetido')
+  assert.equal(explained.status, 0, explained.stdout + explained.stderr)
+  const green = script(dir, 'evidence-check')
+  assert.equal(green.status, 0, green.stdout + green.stderr)
 })

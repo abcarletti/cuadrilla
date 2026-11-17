@@ -120,15 +120,19 @@ export function redRunProblems({ entries, readEvidence, codeOf, records }) {
 
 // Decisión 13: cada CERRADO estricto (posterior a la primera línea ABIERTO o REABIERTO, vigente o no) lo escribió
 // close-milestone: evidencia v2, una apertura del mismo hito desde el cierre anterior, `code` y rama correctos y el
-// mínimo de verdes del cuadrilla.json de su commit. Si la memoria tiene registros de antes del cierre (`at` menor que su
-// instante más un minuto, porque `recordedAt` va en minutos), los ejecuciones que cita existen y lo que afirma se
-// recalcula con ellos: verdes, rojos sin explicar y pruebas sin repetir. Sin registros de antes del cierre, solo una nota.
+// mínimo de verdes del cuadrilla.json de su commit. «Antes del cierre» es antes de `evidence.closedAt`, el instante (con
+// milisegundos) en que el cierre releyó la memoria por última vez: `recordedAt` va en minutos y un registro escrito después
+// del cierre, en el mismo minuto, no es cosa suya. Con registros de antes del cierre, las ejecuciones que cita existen
+// (en verde, limpias y con el comando configurado) y lo que afirma se recalcula con ellos: verdes, rojos sin explicar y
+// pruebas sin repetir. Sin registros de antes del cierre, solo una nota. Una hora o un `closedAt` no válidos son un problema.
 //   readEvidence(entry)   evidencia de la línea, o null (de eso ya se queja `evidence-check`).
 //   lineCommit(line)      commit que introdujo la línea, o null.
 //   configAt(commit)      cuadrilla.json validado de ese commit, o null; `config` es el de hoy.
 //   codeOf(sha)           `codeHash` del commit; records, la memoria; isAncestor(a, b), como en `unresolvedReds`.
+//   commitExists(sha)     ¿sigue el commit en el repositorio? (por defecto sí): una rotura en bloque cuyo commit, o el del
+//                         verde que pudo saldarla, ya no existe (rama borrada y podada) no se puede comprobar: es una nota.
 // Devuelve `{ problems, notes }`.
-export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor }) {
+export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists = () => true }) {
   const problems = []
   const notes = []
   const firstOpening = entries.findIndex(e => OPENING.includes(e.kind))
@@ -165,20 +169,32 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
       problem(`runs.minGreen (${runs.minGreen}) es menor que closing.minGreenRuns (${cfg.closing.minGreenRuns}) del cuadrilla.json del commit del cierre`)
     }
 
-    // La memoria anterior al cierre.
-    const limit = instant(evidence.recordedAt, evidence.offset).getTime() + 60_000
-    const before = Number.isNaN(limit) ? [] : records.filter(r => Date.parse(r.at) < limit)
+    // La memoria anterior al cierre: lo que ya estaba escrito cuando el cierre la releyó (`closedAt`).
+    const recorded = instant(evidence.recordedAt, evidence.offset).getTime()
+    if (Number.isNaN(recorded)) problem(`la hora del cierre (recordedAt ${evidence.recordedAt}, offset ${evidence.offset}) no es válida`)
+    const closedAt = typeof evidence.closedAt === 'string' ? Date.parse(evidence.closedAt) : Number.NaN
+    if (Number.isNaN(closedAt)) return problem('falta closedAt en la evidencia v2 o no es una fecha válida: no se sabe hasta dónde leyó el cierre la memoria')
+    if (!Number.isNaN(recorded) && closedAt >= recorded + 60_000) return problem(`closedAt (${evidence.closedAt}) es posterior a la hora de la línea (${evidence.recordedAt})`)
+    // `<=`: el último registro del propio cierre puede compartir el milisegundo con `closedAt`.
+    const before = records.filter(r => Date.parse(r.at) <= closedAt)
     if (before.length === 0) {
       notes.push(`memoria sin registros de antes de ${entry.line}: no se comprueban sus ejecuciones`)
       return
     }
-    const cites = [['check', evidence.check?.runId]]
-    if (evidence.e2e && evidence.e2e.pending === undefined) cites.push(['e2e', evidence.e2e.runId])
-    if (withStress) for (const id of Array.isArray(evidence.stress.runIds) ? evidence.stress.runIds : [undefined]) cites.push(['stress', id])
-    for (const r of Array.isArray(runs.repeats) ? runs.repeats : []) cites.push(['repeat', r?.runId])
-    for (const [kind, id] of cites) {
+    const cites = [{ kind: 'check', id: evidence.check?.runId }]
+    if (evidence.e2e && evidence.e2e.pending === undefined) cites.push({ kind: 'e2e', id: evidence.e2e.runId })
+    if (withStress) for (const id of Array.isArray(evidence.stress.runIds) ? evidence.stress.runIds : [undefined]) cites.push({ kind: 'stress', id })
+    for (const repeat of Array.isArray(runs.repeats) ? runs.repeats : []) cites.push({ kind: 'repeat', id: repeat?.runId, repeat })
+    for (const { kind, id, repeat } of cites) {
       const found = before.find(r => r.id === id)
-      if (!found || found.kind !== kind || found.ok !== true || found.code !== evidence.code) problem(`el cierre cita la ejecución ${id}, que no está en la memoria así (${kind} en verde sobre el código del cierre)`)
+      const same =
+        found !== undefined &&
+        found.kind === kind &&
+        found.ok === true &&
+        found.dirty === false &&
+        found.code === evidence.code &&
+        (kind === 'repeat' ? found.target === repeat.id && found.times === repeat.times && found.passes === repeat.passes && found.command === repeat.command : found.command === cfg.commands[kind])
+      if (!same) problem(`el cierre cita la ejecución ${id}, que no está en la memoria así (${kind} en verde, limpio y con ${kind === 'repeat' ? 'la prueba y las pasadas que dice' : 'el comando configurado'} sobre el código del cierre)`)
     }
 
     // Lo que el cierre afirmó, recalculado con esa memoria.
@@ -195,8 +211,17 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     } else {
       const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor })
       for (const { run, missing, block, flaky } of unresolved) {
-        const what = block ? 'rotura en bloque sin saldar' : flaky ? 'intermitente sin pruebas identificadas sin explicar' : `pruebas sin repetir: ${missing.join(', ')}`
-        mismatches.push(`${run.id} (${run.kind}): ${what}`)
+        if (block) {
+          // Un commit podado ya no se puede comparar: es una nota, no un cierre en rojo para siempre.
+          const settlers = before.filter(r => r.kind === 'check' && r.ok === true && !r.dirty && r.command === cfg.commands.check && r.code !== run.code && Date.parse(r.at) > Date.parse(run.at))
+          if (!commitExists(run.sha) || settlers.some(r => !commitExists(r.sha))) {
+            notes.push(`la rotura en bloque ${run.id} de ${entry.line} no se puede comprobar: ya no existe su commit o el de un check que pudo saldarla`)
+            continue
+          }
+          mismatches.push(`${run.id} (${run.kind}): rotura en bloque sin saldar`)
+        } else {
+          mismatches.push(`${run.id} (${run.kind}): ${flaky ? 'intermitente sin pruebas identificadas sin explicar' : `pruebas sin repetir: ${missing.join(', ')}`}`)
+        }
       }
     }
     if (mismatches.length > 0) problem(`lo que afirma la evidencia de ${entry.line} no cuadra con la memoria: ${mismatches.join('; ')}`)

@@ -226,6 +226,7 @@ const v2 = (over = {}) => ({
   branch: 'main',
   recordedAt: CLOSE,
   offset: '+0000',
+  closedAt: '2026-11-17T10:30:30.000Z',
   check: { exitCode: 0, seconds: 1, runId: 'c1' },
   e2e: { pending: 'H0' },
   stress: { exitCode: 0, seconds: 1, runs: 2, runIds: ['s1', 's2'] },
@@ -233,7 +234,7 @@ const v2 = (over = {}) => ({
   ...over,
 })
 const goodRecords = () => [run('c1'), run('s1', { kind: 'stress', command: 's' }), run('s2', { kind: 'stress', command: 's' })]
-const strict = ({ lines = closeLines, evidence = {}, records = goodRecords(), cfg = cfgAt, openEvidence, closeEvidence, commits = {}, codeOf = sha => `code-${sha[0]}` } = {}) =>
+const strict = ({ lines = closeLines, evidence = {}, records = goodRecords(), cfg = cfgAt, openEvidence, closeEvidence, commits = {}, codeOf = sha => `code-${sha[0]}`, isAncestor = () => true, commitExists = () => true } = {}) =>
   strictCloseProblems({
     entries: statusEntries(lines, AREAS),
     readEvidence: entry => {
@@ -245,7 +246,8 @@ const strict = ({ lines = closeLines, evidence = {}, records = goodRecords(), cf
     config: cfgAt,
     codeOf,
     records,
-    isAncestor: () => true,
+    isAncestor,
+    commitExists,
   })
 
 test('strictCloseProblems accepts a close whose evidence matches the memory', () => {
@@ -310,22 +312,52 @@ test('rejects a close whose evidence claims more than the memory before it gives
   assert.match(strict({ records: [...goodRecords(), boom, note('2026-11-17T10:40:00.000Z')] }).problems.join('\n'), /boom/)
 })
 
-test('a record written in the same minute as the close counts as before it, and an empty memory only leaves a note', () => {
-  // La hora del cierre es 10:30 (minutos): 10:30:45 es del mismo minuto, 10:31:00 ya no.
-  const inMinute = [run('c1', { at: '2026-11-17T10:30:45.000Z' }), run('s1', { kind: 'stress', command: 's', at: '2026-11-17T10:30:50.000Z' }), run('s2', { kind: 'stress', command: 's', at: '2026-11-17T10:30:59.000Z' })]
-  assert.deepEqual(strict({ records: inMinute }), { problems: [], notes: [] })
-  // Con el segundo stress justo un minuto después, ya no cuenta: faltan verdes y lo citado no está.
-  const late = inMinute.map(r => (r.id === 's2' ? { ...r, at: '2026-11-17T10:31:00.000Z' } : r))
-  assert.match(strict({ records: late }).problems.join('\n'), /s2/)
-  // Todo después del cierre: sin registros de antes, solo una nota.
-  const after = strict({ records: inMinute.map(r => ({ ...r, at: '2026-11-17T10:31:00.000Z' })) })
-  assert.deepEqual(after.problems, [])
-  assert.equal(after.notes.length, 1)
-  // Memoria vacía: sin error y con una nota.
+test('the memory read by the close is cut at closedAt, not at the minute of the line', () => {
+  // closedAt 10:30:30: un registro de 10:30:45, aunque sea del mismo minuto que la línea, es posterior y no cuenta.
+  const after = [run('c1', { at: '2026-11-17T10:30:10.000Z' }), run('s1', { kind: 'stress', command: 's', at: '2026-11-17T10:30:20.000Z' }), run('s2', { kind: 'stress', command: 's', at: '2026-11-17T10:30:29.999Z' })]
+  assert.deepEqual(strict({ records: after }), { problems: [], notes: [] })
+  // Un rojo escrito después del cierre, en el mismo minuto, no es cosa del cierre: ni con explicación ni sin ella.
+  const late = { ...run('late', { ok: false, failures: ['node:x.test.mjs'], code: 'code-2', at: '2026-11-17T10:30:45.000Z' }) }
+  assert.deepEqual(strict({ records: [...after, late] }), { problems: [], notes: [] })
+  const lateOther = run('late2', { ok: false, failures: ['node:y.test.mjs'], code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:30:45.000Z' })
+  assert.deepEqual(strict({ records: [...after, lateOther] }), { problems: [], notes: [] })
+  // Un registro con el mismo instante que closedAt es del propio cierre (comparten el milisegundo): cuenta como anterior.
+  const same = { ...late, at: '2026-11-17T10:30:30.000Z' }
+  assert.match(strict({ records: [...after, same] }).problems.join('\n'), /late/)
+  // Lo anterior a closedAt sí cuenta: el mismo rojo medio segundo antes lo pone en evidencia.
+  const early = { ...late, at: '2026-11-17T10:30:29.500Z' }
+  assert.match(strict({ records: [...after, early] }).problems.join('\n'), /late/)
+  // Con closedAt más tarde, el segundo stress sí es anterior; con closedAt más pronto, no lo es y falta.
+  const spread = after.map(r => (r.id === 's2' ? { ...r, at: '2026-11-17T10:30:40.000Z' } : r))
+  assert.match(strict({ records: spread }).problems.join('\n'), /s2/)
+  assert.deepEqual(strict({ records: spread, evidence: { closedAt: '2026-11-17T10:30:50.000Z' } }), { problems: [], notes: [] })
+  // Todo posterior a closedAt, o memoria vacía: sin registros de antes, solo una nota.
+  const none = strict({ records: after.map(r => ({ ...r, at: '2026-11-17T10:30:31.000Z' })) })
+  assert.deepEqual(none.problems, [])
+  assert.equal(none.notes.length, 1)
   const empty = strict({ records: [] })
   assert.deepEqual(empty.problems, [])
   assert.equal(empty.notes.length, 1)
   assert.match(empty.notes[0], /memoria sin registros de antes de H1 CERRADO .*: no se comprueban sus ejecuciones/)
+})
+
+test('an invalid offset, recordedAt or closedAt is a problem, never a close without records', () => {
+  const messy = [run('c1'), ...goodRecords().slice(1), run('x', { ok: false, failures: ['node:t.test.mjs'], code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z' })]
+  for (const [name, over, pattern] of [
+    ['offset inválido', { offset: 'zzzz' }, /hora/],
+    ['recordedAt inválido', { recordedAt: 'ayer' }, /hora/],
+    ['closedAt ausente', { closedAt: undefined }, /closedAt/],
+    ['closedAt no es una fecha', { closedAt: 'mañana' }, /closedAt/],
+    ['closedAt no es una cadena', { closedAt: 17 }, /closedAt/],
+    ['closedAt posterior a la hora de la línea', { closedAt: '2026-11-17T10:31:00.000Z' }, /closedAt/],
+  ]) {
+    const { problems, notes } = strict({ records: messy, evidence: over })
+    assert.ok(problems.length >= 1, name)
+    assert.match(problems.join('\n'), pattern, name)
+    assert.deepEqual(notes, [], name)
+  }
+  // closedAt anterior al minuto de la línea es legítimo (el minuto cambió entre la relectura y la hora de la línea).
+  assert.deepEqual(strict({ evidence: { closedAt: '2026-11-17T10:29:59.900Z' }, records: [] }).problems, [])
 })
 
 test('checks minGreen against the config of the close\'s commit', () => {
@@ -385,4 +417,49 @@ test('strictCloseProblems fails closed on an evidence sha that is not valid, wit
   const { problems } = strict({ evidence: { sha: '--output=x' }, codeOf: () => assert.fail('no debe llamarse') })
   assert.equal(problems.length, 1)
   assert.match(problems[0], /sha/)
+})
+
+test('the runs a close cites must be clean, with the configured command, and the repeats must match their record', () => {
+  const cases = [
+    ['check sucio', { records: [run('c1', { dirty: true }), ...goodRecords().slice(1)] }, /c1/],
+    ['check con otro comando', { records: [run('c1', { command: 'otro' }), ...goodRecords().slice(1)] }, /c1/],
+    ['stress sucio', { records: [goodRecords()[0], run('s1', { kind: 'stress', command: 's', dirty: true }), goodRecords()[2]] }, /s1/],
+    ['stress con otro comando', { records: [goodRecords()[0], run('s1', { kind: 'stress', command: 'otro' }), goodRecords()[2]] }, /s1/],
+  ]
+  for (const [name, input, pattern] of cases) assert.match(strict(input).problems.join('\n'), pattern, name)
+  // e2e citado: mismo criterio.
+  const cfgE2E = { ...cfgAt, commands: { ...cfgAt.commands, e2e: 'e' } }
+  const e2eEvidence = { e2e: { exitCode: 0, seconds: 1, runId: 'e1' }, runs: { green: 3, minGreen: 3, explained: [], repeats: [] } }
+  const withE2E = records => strict({ cfg: cfgE2E, evidence: e2eEvidence, records: [...goodRecords(), ...records] })
+  assert.deepEqual(withE2E([run('e1', { kind: 'e2e', command: 'e' })]).problems, [])
+  assert.match(withE2E([run('e1', { kind: 'e2e', command: 'otro' })]).problems.join('\n'), /e1/)
+  assert.match(withE2E([run('e1', { kind: 'e2e', command: 'e', dirty: true })]).problems.join('\n'), /e1/)
+  // Repeticiones: la que se cita debe ser de esa prueba, limpia y con las mismas pasadas.
+  const repeat = (over = {}) => run('rep', { kind: 'repeat', command: 'true t.test.mjs', target: 'node:t.test.mjs', times: 3, passes: 3, at: '2026-11-17T10:20:00.000Z', ...over })
+  const cites = { runs: { green: 3, minGreen: 3, explained: [], repeats: [{ id: 'node:t.test.mjs', runId: 'rep', command: 'true t.test.mjs', times: 3, passes: 3 }] } }
+  const withRepeat = over => strict({ evidence: cites, records: [...goodRecords(), repeat(over)] })
+  assert.deepEqual(withRepeat().problems, [])
+  for (const [name, over] of [['dirty', { dirty: true }], ['otro target', { target: 'node:otra.test.mjs' }], ['otras pasadas', { passes: 2 }], ['otras veces', { times: 5, passes: 5 }], ['otro comando', { command: 'false' }]]) {
+    assert.match(withRepeat(over).problems.join('\n'), /rep/, name)
+  }
+})
+
+test('a block failure whose commit no longer exists leaves a note instead of a problem', () => {
+  const lines = [`H1 ABIERTO ${T0} 1111111`, `H1 CERRADO ${CLOSE} 2222222`]
+  const block = run('blk', { ok: false, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: Array.from({ length: 11 }, (_, i) => `node:f${i}.test.mjs`) })
+  const records = [block, ...goodRecords()]
+  // Con el commit del rojo en el repositorio y sin ser antecesor, es un problema.
+  const present = strict({ lines, records, isAncestor: () => false })
+  assert.match(present.problems.join('\n'), /blk/)
+  // Con el commit del rojo podado, ya no se puede comprobar: una nota.
+  const gone = strict({ lines, records, isAncestor: () => false, commitExists: sha => sha !== SHA_OF(1) })
+  assert.deepEqual(gone.problems, [])
+  assert.equal(gone.notes.length, 1)
+  assert.match(gone.notes[0], /blk/)
+  assert.match(gone.notes[0], /ya no existe/)
+  // Lo mismo si el que falta es el commit del verde que lo saldó.
+  const settling = run('green2', { at: '2026-11-17T10:15:00.000Z', code: 'code-3', sha: SHA_OF(3) })
+  const goneGreen = strict({ lines, records: [block, settling, ...goodRecords()], isAncestor: () => false, commitExists: sha => sha !== SHA_OF(3) })
+  assert.deepEqual(goneGreen.problems, [])
+  assert.equal(goneGreen.notes.length, 1)
 })

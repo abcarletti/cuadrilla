@@ -73,6 +73,7 @@ function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPa
 //   evidenceAt(c, f)  texto de la evidencia en el commit c, o null; estadoAt(c), el de estado.md.
 //   configAt(c)       cuadrilla.json de ese commit validado, o null (una línea antigua no deja el check en rojo para siempre).
 //   codeOf(sha)       `codeHash` del commit; records, la memoria de ejecuciones.
+//   commitExists(sha) ¿sigue el commit en el repositorio? (por defecto sí; una rama podada deja una nota, no un error).
 export function validate(args) {
   return validateWithNotes(args).errors
 }
@@ -95,6 +96,7 @@ export function validateWithNotes({
   estadoAt,
   codeOf,
   records,
+  commitExists,
 }) {
   const errors = []
   const commits = new Map()
@@ -178,7 +180,7 @@ export function validateWithNotes({
   const codePathsBetween = (a, b) => changedPaths(a, b).filter(isCodePath)
   errors.push(...codeAfterCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, codePathsBetween }))
   errors.push(...redRunProblems({ entries, readEvidence: readEvidenceOf, codeOf, records }))
-  const strict = strictCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, configAt, config, codeOf, records, isAncestor })
+  const strict = strictCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists })
   errors.push(...strict.problems)
   return { errors, notes: strict.notes }
 }
@@ -272,6 +274,14 @@ function main() {
     },
     codeOf: sha => codeHash(sha),
     records,
+    commitExists: sha => {
+      try {
+        git(['cat-file', '-e', `${sha}^{commit}`])
+        return true
+      } catch {
+        return false
+      }
+    },
   })
   if (invalid > 0) console.error(`aviso: ${invalid} línea${invalid === 1 ? '' : 's'} de runs.jsonl no se pudo leer y se ignora; mira node .coordinacion/scripts/runs.mjs status`)
   if (errors.length > 0) {
