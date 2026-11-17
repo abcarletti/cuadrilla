@@ -106,8 +106,10 @@ formada. La prosa con esas palabras va encima del marcador o en minúsculas.
    repeticiones pendientes (§8). Si una variable recorta las pruebas o un rojo no está saldado, para sin cerrar. Al
    cerrar imprime los otros hitos que sigan abiertos: ciérralos o reábrelos si no deben estarlo (§2.7).
 4. **Comprobación propia del jefe** sobre el HEAD final, sin fiarse del DONE ni del CERRADO: repite el check, el e2e
-   y el stress si están configurados con `node .coordinacion/scripts/run.mjs check|e2e|stress`. Con `make`, un
-   rojo sale con 2, igual que un rechazo de uso (`run.mjs` devuelve el código del comando): la salida dice cuál fue.
+   y el stress si están configurados con `node .coordinacion/scripts/run.mjs check|e2e|stress`. `run.mjs` sale
+   con 0 en verde y con 1 en rojo (también en un intermitente), no con el código del comando (una ejecución no
+   registrada sale con el suyo, §8), para que un rojo de `make` (2) no se confunda con un rechazo de uso (2): la
+   salida dice qué código devolvió el comando.
    Si da rojo con pruebas identificadas sobre el código cerrado, `evidence-check` (y con él el check del proyecto)
    falla hasta reabrir el hito o explicar el rojo (§9). Además `git worktree list` sin sobrantes, ningún commit con
    atribución y procesos huérfanos de worktrees borrados. Pega hash, recuentos y hora de `date` en `estado.md`.
@@ -157,8 +159,9 @@ ejecución en verde.
 - **Qué no se registra.** Una ejecución interrumpida (el script recibe SIGINT, SIGTERM o SIGHUP) o con un código de
   `closing.notRunExitCodes` (129, 130 y 143 por defecto, que incluye `hc kill`): no cuenta ni como verde ni como rojo y
   sale con ese código sin escribir nada. Un crash del runner (SIGSEGV, 139) sí es un rojo. Si el código del árbol
-  cambia durante la ejecución, queda `dirty` y no cuenta; `run.mjs` lo dice. Con `make`, `run.mjs` devuelve el código
-  del comando: un rojo sale con 2, igual que un rechazo por uso o por variables prohibidas.
+  cambia durante la ejecución, queda `dirty` y no cuenta; `run.mjs` lo dice. `run.mjs` sale con 0 en verde, con 1 en
+  rojo (la salida cita el código real del comando) y con 2 por uso, configuración o variables prohibidas; una ejecución
+  no registrada sale con su código.
 - **Ver el estado.** `node .coordinacion/scripts/runs.mjs status`: código actual, verdes que lleva (cada `check`
   vale 1 y cada `stress` vale `closing.stressSuites`; el cierre pide `closing.minGreenRuns`, 30 por defecto), rojos sin
   explicar con la ruta de su log y las últimas ejecuciones. Una línea rota de `runs.jsonl` se ignora y se avisa.
