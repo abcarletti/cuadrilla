@@ -20,7 +20,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, parseE2E, stamp } from './lib/evidence.mjs'
+import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, parseE2E, stamp, touchesE2E } from './lib/evidence.mjs'
 import { cleanEnv, forbiddenEnvProblems, readEnvFiles, runAndRecord } from './lib/runs.mjs'
 
 const USAGE = 'uso: task-done.mjs --task "BACKEND TASK B9"'
@@ -31,10 +31,7 @@ export function mergeNamesTask(subject, task) {
   return new RegExp(`(?:^|\\s)${task.toLowerCase()}(?:\\s|$)`).test(subject)
 }
 
-// ¿Alguna ruta cambiada empieza por un prefijo de e2eTriggers?
-export function touchesE2E(paths, triggers) {
-  return paths.some(p => triggers.some(prefix => p.startsWith(prefix)))
-}
+export { touchesE2E } from './lib/evidence.mjs'
 
 function fail(code, message) {
   console.error(message)

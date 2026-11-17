@@ -33,12 +33,19 @@ export const ESTADO = '.coordinacion/estado.md'
 // Marcador de estado.md: las líneas DONE/CERRADO/ABIERTO/REABIERTO de debajo exigen evidencia versionada.
 export const MARKER = '<!-- evidencia obligatoria desde aquí -->'
 
-// Líneas de estado.md que hay debajo del marcador. Sin marcador es un error: la guarda no puede quedar apagada.
+// Líneas de estado.md que hay debajo del marcador. Sin marcador, o con el marcador más de una vez, es un error: la
+// guarda no puede quedar apagada ni dejar líneas de estado fuera de su vista.
 export function linesAfterMarker(markdown) {
   const lines = markdown.split('\n')
-  const marker = lines.findIndex(l => l.trim() === MARKER)
-  if (marker === -1) throw new Error(`${ESTADO} no contiene el marcador ${MARKER}`)
-  return lines.slice(marker + 1)
+  const markers = lines.flatMap((l, i) => (l.trim() === MARKER ? [i] : []))
+  if (markers.length === 0) throw new Error(`${ESTADO} no contiene el marcador ${MARKER}`)
+  if (markers.length > 1) throw new Error(`${ESTADO}: el marcador ${MARKER} aparece ${markers.length} veces; debe aparecer una sola`)
+  return lines.slice(markers[0] + 1)
+}
+
+// ¿Alguna ruta cambiada empieza por un prefijo de e2eTriggers?
+export function touchesE2E(paths, triggers) {
+  return paths.some(p => triggers.some(prefix => p.startsWith(prefix)))
 }
 
 const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
