@@ -11,7 +11,7 @@ import { touchesE2E } from './task-done.mjs'
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'task-done.mjs')
 
 // Entorno de los git y los scripts de estas pruebas: el de la sesión más el mantenimiento automático de git desactivado,
-// porque el `git maintenance --detach` de cada commit escribe en el repo mientras `rmSync` lo borra (ENOTEMPTY).
+// porque el `git maintenance --detach` de cada commit puede escribir en el repo mientras `rmSync` lo borra (ENOTEMPTY).
 const baseEnv = {
   ...process.env,
   GIT_CONFIG_COUNT: '2',

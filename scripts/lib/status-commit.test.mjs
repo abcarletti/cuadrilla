@@ -15,7 +15,8 @@ const gitEnv = {
   GIT_COMMITTER_EMAIL: 't@example.com',
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
-  // Sin mantenimiento automático: el `git maintenance --detach` de cada commit escribe en el repo mientras `rmSync` lo borra (ENOTEMPTY).
+  // Sin mantenimiento automático: el `git maintenance --detach` de cada commit puede escribir en el repo
+  // mientras `rmSync` lo borra (ENOTEMPTY).
   GIT_CONFIG_COUNT: '2',
   GIT_CONFIG_KEY_0: 'maintenance.auto',
   GIT_CONFIG_VALUE_0: 'false',
@@ -78,5 +79,5 @@ test('the temporary-repo gitEnv keeps a commit from launching git maintenance', 
   git('add', '-A')
   git('commit', '-q', '-m', 'first')
   assert.ok(fs.readFileSync(trace, 'utf8').includes('git commit'), 'el rastro debe recoger el commit')
-  assert.doesNotMatch(fs.readFileSync(trace, 'utf8'), /maintenance/)
+  assert.doesNotMatch(fs.readFileSync(trace, 'utf8'), /git maintenance|gc --auto/)
 })
