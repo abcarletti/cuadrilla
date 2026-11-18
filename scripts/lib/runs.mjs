@@ -221,14 +221,17 @@ export function parseFailures(output, root) {
   return { failures: [...failures].sort(), unidentified: [...unidentified].sort() }
 }
 
-// Vigía del grupo del comando: un subshell en segundo plano que espera una línea por el fd 3, una tubería con el
+// Vigía del grupo del comando: un proceso en segundo plano que espera una línea por el fd 3, una tubería con el
 // script. Si el script muere sin poder reenviar nada (SIGKILL, SIGQUIT…), llega EOF sin línea y mata el grupo entero;
 // cuando el comando ha terminado, el script le manda la línea y el vigía sale sin tocar nada. Ignora SIGINT, SIGTERM y
-// SIGHUP para seguir armado mientras un runner que atrapó la señal reenviada termina de cerrarse. `exec 3<&-` deja el
-// fd 3 fuera del comando, y este corre en un `sh` nuevo (`exec sh -c "$1"`, el comando como argumento, sin interpolar):
-// en el mismo `sh` que lanzó el vigía, un `wait` sin argumentos del comando esperaría también al vigía, que espera al
-// script, que espera al comando.
-const WATCH = "(trap '' INT TERM HUP; read -r _ <&3 || kill -KILL 0) </dev/null >/dev/null 2>&1 & exec 3<&-\n"
+// SIGHUP para seguir armado mientras un runner que atrapó la señal reenviada termina de cerrarse. Se lanza con doble
+// fork (`( (…) & )`: el subshell intermedio sale en el acto) para que no sea hijo de nadie del comando: ni un `wait`
+// sin argumentos de la shell ni un programa que recoge a todos sus hijos hasta ECHILD (`Process.waitall` de Ruby,
+// `os.wait()` en bucle…) lo esperan, porque si lo esperasen se colgarían: el vigía espera al script, que espera al
+// comando. Sigue en el grupo, así que `kill -KILL 0` lo alcanza igual. `exec 3<&-` deja el fd 3 fuera del comando, que
+// corre en un `sh` nuevo (`exec sh -c "$1"`, el comando como argumento, sin interpolarlo en el texto del script). El
+// espacio de `( (` es necesario: `((` es aritmética en bash.
+const WATCH = "( (trap '' INT TERM HUP; read -r _ <&3 || kill -KILL 0) </dev/null >/dev/null 2>&1 & ); exec 3<&-\n"
 
 // Lanza `sh -c <command>`, copiando la salida (a la salida propia si `echo`). Mientras corre escucha SIGINT, SIGTERM
 // y SIGHUP: los reenvía al grupo de procesos del comando y marca `interrupted`. El comando corre en su propio grupo
