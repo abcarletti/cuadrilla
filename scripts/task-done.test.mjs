@@ -10,6 +10,17 @@ import { touchesE2E } from './task-done.mjs'
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'task-done.mjs')
 
+// Entorno de los git y los scripts de estas pruebas: el de la sesión más el mantenimiento automático de git desactivado,
+// porque el `git maintenance --detach` de cada commit escribe en el repo mientras `rmSync` lo borra (ENOTEMPTY).
+const baseEnv = {
+  ...process.env,
+  GIT_CONFIG_COUNT: '2',
+  GIT_CONFIG_KEY_0: 'maintenance.auto',
+  GIT_CONFIG_VALUE_0: 'false',
+  GIT_CONFIG_KEY_1: 'gc.auto',
+  GIT_CONFIG_VALUE_1: '0',
+}
+
 const triggers = ['apps/web/', 'packages/ui/src/', 'apps/api/api/openapi.yaml']
 
 test('touchesE2E is false without matching paths or triggers', () => {
@@ -28,7 +39,7 @@ test('touchesE2E ignores look-alike prefixes', () => {
 })
 
 function run(...args) {
-  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' })
+  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: baseEnv })
 }
 
 test('rejects a missing or malformed --task with exit code 2', () => {
@@ -50,7 +61,7 @@ const config = {
 function repo(t, override = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-task-done-')))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: baseEnv })
   git('init', '-q', '-b', 'main')
   fs.mkdirSync(path.join(dir, '.coordinacion'))
   fs.writeFileSync(path.join(dir, '.coordinacion', 'cuadrilla.json'), JSON.stringify({ ...config, ...override }))
@@ -61,7 +72,7 @@ function repo(t, override = {}) {
 }
 
 function runIn(cwd, ...args) {
-  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', cwd })
+  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', cwd, env: baseEnv })
 }
 
 test('refuses to run in a secondary worktree with exit code 2', t => {
@@ -151,7 +162,7 @@ test('rejects an area that is not in config.areas with exit code 2', t => {
 test('without cuadrilla.json it exits 2 pointing to /cuadrilla:init', t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-task-done-')))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main'])
+  execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main'], { env: baseEnv })
   const result = runIn(dir, '--task', 'APP TASK B9')
   assert.equal(result.status, 2, result.stderr)
   assert.match(result.stderr, /ejecuta \/cuadrilla:init/)
@@ -262,7 +273,7 @@ test('a flaky e2e counts as a red e2e and exits 1 without writing a line', t => 
 test('task-done refuses forbidden variables', t => {
   const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo ok', stress: null }, closing: { forbiddenEnv: ['E2E_ARGS'] } })
   mergeTouching(git, dir, 'apps/web/src/a.tsx')
-  const result = spawnSync(process.execPath, [script, '--task', 'APP TASK B9'], { encoding: 'utf8', cwd: dir, env: { ...process.env, E2E_ARGS: 'x' } })
+  const result = spawnSync(process.execPath, [script, '--task', 'APP TASK B9'], { encoding: 'utf8', cwd: dir, env: { ...baseEnv, E2E_ARGS: 'x' } })
   assert.equal(result.status, 2, result.stderr)
   assert.match(result.stderr, /E2E_ARGS/)
   assert.doesNotMatch(fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8'), /DONE/)
@@ -273,7 +284,7 @@ test('task-done refuses forbidden variables', t => {
 test('task-done runs its e2e without the make variables', t => {
   const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'test -z "$MAKEFLAGS$MAKELEVEL"', stress: null } })
   mergeTouching(git, dir, 'apps/web/src/a.tsx')
-  const result = spawnSync(process.execPath, [script, '--task', 'APP TASK B9'], { encoding: 'utf8', cwd: dir, env: { ...process.env, MAKEFLAGS: 'X=1', MAKELEVEL: '1' } })
+  const result = spawnSync(process.execPath, [script, '--task', 'APP TASK B9'], { encoding: 'utf8', cwd: dir, env: { ...baseEnv, MAKEFLAGS: 'X=1', MAKELEVEL: '1' } })
   assert.equal(result.status, 0, result.stderr)
 })
 
@@ -303,7 +314,7 @@ for (const [name, setup, change] of [
     setup(dir)
     git('add', '-A')
     git(...c, 'commit', '-q', '-m', 'chore: setup')
-    const opened = spawnSync(process.execPath, [path.join(scriptsDir, 'open-milestone.mjs'), '--milestone', 'H1'], { encoding: 'utf8', cwd: dir })
+    const opened = spawnSync(process.execPath, [path.join(scriptsDir, 'open-milestone.mjs'), '--milestone', 'H1'], { encoding: 'utf8', cwd: dir, env: baseEnv })
     assert.equal(opened.status, 0, opened.stderr)
     sideThen(git, dir, () => change(dir))
     const result = runIn(dir, '--task', 'APP TASK B9')
@@ -311,7 +322,7 @@ for (const [name, setup, change] of [
     const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
     const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/tareas/${sha}.json`), 'utf8'))
     assert.equal(evidence.screens, true)
-    const check = spawnSync(process.execPath, [path.join(scriptsDir, 'evidence-check.mjs')], { encoding: 'utf8', cwd: dir })
+    const check = spawnSync(process.execPath, [path.join(scriptsDir, 'evidence-check.mjs')], { encoding: 'utf8', cwd: dir, env: baseEnv })
     assert.equal(check.status, 0, check.stdout + check.stderr)
   })
 }
