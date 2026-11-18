@@ -11,7 +11,8 @@
 //     de una línea de estado.md, ninguna se borra y cada una es idéntica a la que escribió el commit de su línea.
 //   - `screens` de cada DONE que entró en la rama después de la primera apertura (su commit no es ancestro del de la
 //     apertura, venga de la rama que venga) se recalcula con el cuadrilla.json de su commit (los anteriores a la
-//     apertura los escribió un task-done de otra versión).
+//     apertura los escribió un task-done de otra versión). Un DONE escrito fuera de la rama base y mergeado tras la
+//     apertura se recalcula aunque lo escribiera un task-done antiguo (desde 0.3.1, task-done solo corre en la base).
 //   - Un resultado pendiente de H0 (`{ pending }`) de un DONE o CERRADO vale si el comando estaba a null en el
 //     cuadrilla.json del commit de su línea (o ese commit no tiene uno válido): configurarlo después no lo invalida.
 //   - Para cada CERRADO vigente y estricto (posterior a la primera apertura): sin código nuevo entre su commit y el
