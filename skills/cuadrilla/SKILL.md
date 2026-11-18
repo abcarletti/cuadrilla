@@ -111,7 +111,8 @@ diseño ni tras una revisión opus `xhigh`). Detalle en `references/roles.md` y 
    revisor independiente (más revisor de diseño si crea o rehace una pantalla)
    hasta cero hallazgos altos y medios → integrar la rama base y repetir el check → merge `--no-ff` con asunto
    `merge: <hito> <área> task <id> <título>` (minúsculas salvo el título) → borrar worktree y rama →
-   `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` en el árbol principal.
+   `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` en el árbol principal y en la rama base (en
+   otra rama sale con 2).
 3. **Cerrar**: cada coordinador termina su área (verificación en un worktree limpio desde la rama base, no en un
    clon; docs al día; sin worktrees ni ramas suyos) con `<HITO>-<AREA> DONE` → con todas las áreas en DONE, el jefe
    encarga la revisión de diseño de toda la app (si hay UI) y la pasada de docs, y sus tareas `fix/` se mergean →

@@ -66,8 +66,10 @@ function runIn(cwd, ...args) {
 
 test('refuses to run in a secondary worktree with exit code 2', t => {
   const { dir, git } = repo(t)
+  // El árbol secundario está en la rama base, para que lo que lo rechace sea el árbol y no la rama.
+  git('switch', '-q', '-c', 'x')
   const other = path.join(dir, 'wt')
-  git('worktree', 'add', '-q', '-b', 'x', other)
+  git('worktree', 'add', '-q', other, 'main')
   const result = runIn(other, '--task', 'APP TASK B9')
   assert.equal(result.status, 2, result.stderr)
   assert.match(result.stderr, /árbol principal/)
@@ -102,14 +104,16 @@ test('refuses a two-parent HEAD whose subject does not start with merge:', t => 
 
 const c = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
 
-// Deja HEAD como un merge `merge:` cuyo lado de la rama toca `file`; por defecto, el merge de APP TASK B9.
+// Deja HEAD (en la rama actual) como un merge `merge:` cuyo lado de la rama toca `file`; por defecto, el merge de
+// APP TASK B9.
 function mergeTouching(git, dir, file, subject = 'merge: h1 app task b9 add the side') {
+  const current = git('rev-parse', '--abbrev-ref', 'HEAD').trim()
   git('checkout', '-q', '-b', 'side')
   fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
   fs.writeFileSync(path.join(dir, file), 'x')
   git('add', '-A')
   git(...c, 'commit', '-q', '-m', 'feat: side')
-  git('checkout', '-q', 'main')
+  git('checkout', '-q', current === 'HEAD' ? '-' : current)
   git(...c, 'merge', '-q', '--no-ff', '-m', subject, 'side')
 }
 
@@ -139,6 +143,49 @@ test('accepts the merge of a hotfix whose subject names it', t => {
   const result = runIn(dir, '--task', 'APP HOTFIX B9')
   assert.equal(result.status, 0, result.stderr)
   assert.match(fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8'), /^APP HOTFIX B9 DONE /m)
+})
+
+test('refuses a branch other than baseBranch or a detached HEAD with exit code 2 and writes nothing', t => {
+  const estadoOf = dir => fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8')
+  const cases = [
+    ['another branch', {}, git => git('switch', '-q', '-c', 'feat/other'), /rama base «main», no en «feat\/other»/],
+    ['a detached HEAD', {}, git => git('switch', '-q', '--detach'), /rama base «main», no en un HEAD desacoplado/],
+    ['main when baseBranch is develop', { baseBranch: 'develop' }, () => {}, /rama base «develop», no en «main»/],
+  ]
+  for (const [name, override, move, message] of cases) {
+    const { dir, git } = repo(t, override)
+    move(git)
+    mergeTouching(git, dir, 'apps/web/src/a.tsx')
+    const head = git('rev-parse', 'HEAD')
+    const before = estadoOf(dir)
+    const result = runIn(dir, '--task', 'APP TASK B9')
+    assert.equal(result.status, 2, `${name}: ${result.stderr}`)
+    assert.match(result.stderr, message, name)
+    assert.equal(git('rev-parse', 'HEAD'), head, name)
+    assert.equal(estadoOf(dir), before, name)
+    assert.equal(fs.existsSync(path.join(dir, '.coordinacion/evidencias')), false, name)
+    assert.equal(git('status', '--porcelain').trim(), '', name)
+  }
+})
+
+test('end to end: a task registered on a branch cut before H0 configured e2e cannot leave a pending e2e', t => {
+  // La demostración de la revisión: la rama vieja aún tiene `e2e: null`; si task-done escribiera ahí su DONE con
+  // `{ pending: 'H0' }`, al mergearla en la base evidence-check lo juzgaría con la configuración de su commit y lo
+  // daría por bueno aunque la base ya exigía el e2e. task-done se niega fuera de la rama base.
+  const { dir, git } = repo(t)
+  git('branch', 'old')
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, commands: { ...config.commands, e2e: 'true' } }))
+  git('add', '-A')
+  git(...c, 'commit', '-q', '-m', 'chore: configure e2e')
+  git('checkout', '-q', 'old')
+  mergeTouching(git, dir, 'apps/web/a.tsx', 'merge: h1 app task b1 pantalla')
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--task', 'APP TASK B1')
+  assert.equal(result.status, 2, result.stdout + result.stderr)
+  assert.match(result.stderr, /rama base «main», no en «old»/)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(fs.existsSync(path.join(dir, '.coordinacion/evidencias')), false)
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, '.coordinacion/estado.md'), 'utf8'), /DONE/)
 })
 
 test('rejects an area that is not in config.areas with exit code 2', t => {
