@@ -18,6 +18,13 @@ const gitEnv = {
   GIT_COMMITTER_EMAIL: 't@example.com',
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
+  // Sin mantenimiento automático: el `git maintenance --detach` de cada commit puede escribir en el repo
+  // mientras `rmSync` lo borra (ENOTEMPTY).
+  GIT_CONFIG_COUNT: '2',
+  GIT_CONFIG_KEY_0: 'maintenance.auto',
+  GIT_CONFIG_VALUE_0: 'false',
+  GIT_CONFIG_KEY_1: 'gc.auto',
+  GIT_CONFIG_VALUE_1: '0',
 }
 
 const MIN = 60_000

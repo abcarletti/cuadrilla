@@ -15,6 +15,13 @@ const gitEnv = {
   GIT_COMMITTER_EMAIL: 't@example.com',
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
+  // Sin mantenimiento automático: el `git maintenance --detach` de cada commit puede escribir en el repo
+  // mientras `rmSync` lo borra (ENOTEMPTY).
+  GIT_CONFIG_COUNT: '2',
+  GIT_CONFIG_KEY_0: 'maintenance.auto',
+  GIT_CONFIG_VALUE_0: 'false',
+  GIT_CONFIG_KEY_1: 'gc.auto',
+  GIT_CONFIG_VALUE_1: '0',
 }
 
 // Dos commits: el segundo mueve src/a.js a docs/a.js y añade ficheros con tildes, de código y de documentación.
@@ -59,4 +66,18 @@ test('changedPaths lists both paths of a rename and does not quote non-ASCII nam
 test('codePathsBetween keeps the code, the deleted side of a move and non-ASCII names, and drops .coordinacion and docs', t => {
   const { dir, first, second } = twoCommits(t)
   assert.deepEqual(inDir(dir, () => codePathsBetween(first, second)).sort(), ['README.md', 'src/a.js', 'src/canción.ts'])
+})
+
+test('the temporary-repo gitEnv keeps a commit from launching git maintenance', t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-no-maintenance-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const trace = path.join(dir, '..', `${path.basename(dir)}.trace`)
+  t.after(() => fs.rmSync(trace, { force: true }))
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...gitEnv, GIT_TRACE: trace } })
+  git('init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'x')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'first')
+  assert.ok(fs.readFileSync(trace, 'utf8').includes('git commit'), 'el rastro debe recoger el commit')
+  assert.doesNotMatch(fs.readFileSync(trace, 'utf8'), /git maintenance|gc --auto/)
 })
