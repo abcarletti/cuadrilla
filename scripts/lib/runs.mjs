@@ -244,26 +244,15 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
     let output = ''
     let interrupted = false
     let received = null
-    const child = spawn('sh', ['-c', `${WATCH}exec sh -c "$1"`, 'sh', command], {
-      cwd,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
-      detached: true,
-    })
-    // El vigía se libera cuando el comando ha terminado de verdad: ha salido `sh` y se han cerrado stdout y stderr.
-    child.stdio[3]?.on('error', () => {})
-    let pending = 3
-    const settle = () => {
-      if (--pending === 0) child.stdio[3]?.end('\n')
-    }
-    child.on('exit', settle)
-    child.stdout.on('close', settle)
-    child.stderr.on('close', settle)
+    // Los manejadores se registran antes del `spawn`: el `sh` hijo arranca en cuanto se lanza y puede mandar una señal
+    // al script (`kill -INT $PPID`) antes de que vuelva `spawn`; sin manejador, Node moriría con la acción por defecto.
+    // El manejador corre después, ya con `child` asignado; si el hijo no llegó a lanzarse, solo marca `interrupted`.
+    let child
     const forwarders = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => {
       const forward = () => {
         interrupted = true
         received ??= signal
-        if (child.pid === undefined) return
+        if (child?.pid === undefined) return
         try {
           process.kill(-child.pid, signal)
         } catch {
@@ -276,6 +265,27 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
     const release = () => {
       for (const [signal, forward] of forwarders) process.off(signal, forward)
     }
+    try {
+      child = spawn('sh', ['-c', `${WATCH}exec sh -c "$1"`, 'sh', command], {
+        cwd,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+        detached: true,
+      })
+    } catch (error) {
+      // Un argumento inválido hace fallar `spawn` en el acto: los manejadores no se quedan escuchando.
+      release()
+      throw error
+    }
+    // El vigía se libera cuando el comando ha terminado de verdad: ha salido `sh` y se han cerrado stdout y stderr.
+    child.stdio[3]?.on('error', () => {})
+    let pending = 3
+    const settle = () => {
+      if (--pending === 0) child.stdio[3]?.end('\n')
+    }
+    child.on('exit', settle)
+    child.stdout.on('close', settle)
+    child.stderr.on('close', settle)
     for (const [stream, sink] of [
       [child.stdout, process.stdout],
       [child.stderr, process.stderr],
