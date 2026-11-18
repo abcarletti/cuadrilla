@@ -86,7 +86,8 @@ function runPassed(result) {
 }
 
 // Los resultados de una evidencia que quedaron pendientes de H0 (`{ pending: '<texto>' }`), en el orden e2e, stress.
-// Es la única definición de «pendiente»: la usan checkEvidence y evidence-check.
+// Es la única definición de «pendiente»: la usan checkEvidence (también v2Problems) y evidence-check; `lib/closes.mjs`
+// mira solo si hay `pending`.
 export function pendingKeys(evidence) {
   return ['e2e', 'stress'].filter(key => typeof evidence[key]?.pending === 'string')
 }
@@ -114,7 +115,7 @@ function v2Problems(evidence) {
   if (runs === null || typeof runs !== 'object' || typeof runs.green !== 'number' || typeof runs.minGreen !== 'number' || !Array.isArray(runs.repeats)) {
     problems.push('la evidencia v2 necesita runs con green, minGreen y repeats')
   } else {
-    if (typeof evidence.stress?.pending !== 'string' && runs.green < runs.minGreen) problems.push(`runs.green (${runs.green}) es menor que runs.minGreen (${runs.minGreen})`)
+    if (!pendingKeys(evidence).includes('stress') && runs.green < runs.minGreen) problems.push(`runs.green (${runs.green}) es menor que runs.minGreen (${runs.minGreen})`)
     for (const r of runs.repeats) {
       if (!Number.isInteger(r?.times) || r.times < 1 || r.passes !== r.times) problems.push(`la repetición de ${r?.id} no se completó (${r?.passes} de ${r?.times})`)
     }
