@@ -85,11 +85,18 @@ function runPassed(result) {
   return !(typeof result.failed === 'number' && result.failed > 0)
 }
 
-// «pending» solo vale si el comando está a null en la configuración (se salda en H0); con un comando
-// configurado hace falta una ejecución real en verde. Con `config` a null (no se sabe cuál regía) el pendiente vale.
-function runOrPending(result, config, key) {
-  if (typeof result?.pending === 'string') return config === null || config.commands[key] === null
-  return runPassed(result)
+// Los resultados de una evidencia que quedaron pendientes de H0 (`{ pending: '<texto>' }`), en el orden e2e, stress.
+// Es la única definición de «pendiente»: la usan checkEvidence y evidence-check.
+export function pendingKeys(evidence) {
+  return ['e2e', 'stress'].filter(key => typeof evidence[key]?.pending === 'string')
+}
+
+// El resultado `key` de la evidencia: «pending» solo vale si el comando está a null en la configuración (se salda en
+// H0); con un comando configurado hace falta una ejecución real en verde. Con `config` a null (no se sabe cuál regía)
+// el pendiente vale.
+function runOrPending(evidence, config, key) {
+  if (pendingKeys(evidence).includes(key)) return config === null || config.commands[key] === null
+  return runPassed(evidence[key])
 }
 
 const MILESTONE_LABEL = /^H\d+[A-Z]?$/
@@ -135,7 +142,7 @@ export function checkEvidence(line, evidence, config, { pendingConfig = config }
   else if (Number.isNaN(instant(at, evidence.offset).getTime())) problems.push(`la hora de la línea (${at}) no es una fecha válida`)
   if (typeof evidence.sha !== 'string' || !evidence.sha.startsWith(sha)) problems.push(`el sha de la evidencia (${evidence.sha}) no empieza por ${sha}`)
   if (evidence.recordedAt !== at) problems.push(`recordedAt de la evidencia (${evidence.recordedAt}) difiere de la línea (${at})`)
-  if (kind === 'DONE' && evidence.screens === true && !runOrPending(evidence.e2e, pendingConfig, 'e2e')) {
+  if (kind === 'DONE' && evidence.screens === true && !runOrPending(evidence, pendingConfig, 'e2e')) {
     problems.push('la tarea toca pantallas y su e2e no está en verde ni pendiente (H0)')
   }
   if (kind === 'REABIERTO') {
@@ -145,11 +152,11 @@ export function checkEvidence(line, evidence, config, { pendingConfig = config }
   }
   if (kind === 'CERRADO') {
     if (evidence.check?.exitCode !== 0) problems.push('el comando check no salió con 0')
-    if (!runOrPending(evidence.e2e, pendingConfig, 'e2e')) problems.push('el e2e no está en verde ni pendiente (H0)')
-    if (!runOrPending(evidence.stress, pendingConfig, 'stress')) problems.push('el stress no está en verde ni pendiente (H0)')
+    if (!runOrPending(evidence, pendingConfig, 'e2e')) problems.push('el e2e no está en verde ni pendiente (H0)')
+    if (!runOrPending(evidence, pendingConfig, 'stress')) problems.push('el stress no está en verde ni pendiente (H0)')
     // La anotación va si y solo si hay pendientes, y lista exactamente esos en el orden e2e, stress:
     // un cierre con pendientes nunca puede leerse como verde.
-    const real = ['e2e', 'stress'].filter(key => typeof evidence[key]?.pending === 'string')
+    const real = pendingKeys(evidence)
     const expected = real.length > 0 ? ` (pendiente de H0: ${real.join(', ')})` : ''
     if (evidence.v === 2) problems.push(...v2Problems(evidence))
     if ((pending ?? '') !== expected) problems.push(`la anotación de pendientes de la línea (${pending?.trim() ?? 'ninguna'}) no coincide con la evidencia (pendientes reales: ${real.join(', ') || 'ninguno'})`)

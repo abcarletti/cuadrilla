@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, parseE2E, parsePorcelain, porcelainPaths, statusEntries, statusLineRegex, stamp } from './evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, parseE2E, parsePorcelain, pendingKeys, porcelainPaths, statusEntries, statusLineRegex, stamp } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -149,6 +149,14 @@ test('pendingConfig decides the pending rule alone, and null accepts any pending
   assert.deepEqual(checkEvidence(closeLine, close, configured, { pendingConfig: config }), [])
   assert.deepEqual(checkEvidence(closeLine, close, configured, { pendingConfig: null }), [])
   assert.equal(checkEvidence(closeLine, close, config, { pendingConfig: { ...config, commands: { ...config.commands, stress: 's' } } }).length, 1)
+})
+
+test('pendingKeys lists the pending results of an evidence in the order e2e, stress', () => {
+  assert.deepEqual(pendingKeys({ e2e: { pending: 'H0' }, stress: { pending: 'H0' } }), ['e2e', 'stress'])
+  assert.deepEqual(pendingKeys({ stress: { pending: 'H0' }, e2e: { exitCode: 0 } }), ['stress'])
+  // Solo cuenta un `pending` de texto, y solo en e2e y stress.
+  assert.deepEqual(pendingKeys({ e2e: { pending: true }, stress: null, check: { pending: 'H0' } }), [])
+  assert.deepEqual(pendingKeys({ screens: false, e2e: null }), [])
 })
 
 test('a CERRADO line may carry the pending-H0 annotation, and only a CERRADO line', () => {

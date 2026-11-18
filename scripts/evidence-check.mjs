@@ -31,7 +31,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, validateConfig } from './lib/config.mjs'
-import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, milestoneState, parsePorcelain, statusEntries, statusLineRegex, touchesE2E } from './lib/evidence.mjs'
+import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, milestoneState, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
 import { changedPaths, lineCommit } from './lib/status-commit.mjs'
@@ -155,8 +155,7 @@ export function validateWithNotes({
     // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
     // Solo esa regla; el resto, con la configuración de hoy. Una línea sin commitear usa la de hoy, que es la que se
     // commiteará. Solo se lee si hay algún pendiente.
-    const hasPending = ['e2e', 'stress'].some(key => typeof evidence[key]?.pending === 'string')
-    const pendingConfig = commit !== null && hasPending ? configAt(commit) : config
+    const pendingConfig = commit !== null && pendingKeys(evidence).length > 0 ? configAt(commit) : config
     let problems = checkEvidence(line, evidence, config, { pendingConfig })
     if (kind === 'ABIERTO' || kind === 'REABIERTO') {
       // ABIERTO solo abre un hito sin líneas anteriores; REABIERTO solo reabre un CERRADO.

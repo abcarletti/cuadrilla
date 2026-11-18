@@ -440,9 +440,9 @@ test('recomputes screens with the config of the line’s commit, only after the 
   // Decide el commit, no la posición: un DONE cuyo commit no es ancestro del de la primera apertura se recalcula aunque
   // su línea esté delante de ella; uno cuyo commit es ancestro de la apertura se escribió con otras reglas y no, esté
   // donde esté.
-  const descends = runOpen({ ...base, lines: [taskLine, openLine] })
-  assert.equal(descends.length, 1)
-  assert.match(descends[0], /screens/)
+  const notAncestor = runOpen({ ...base, lines: [taskLine, openLine] })
+  assert.equal(notAncestor.length, 1)
+  assert.match(notAncestor[0], /screens/)
   const older = (a, b) => a === 'o5' && b === 'o1'
   assert.deepEqual(runOpen({ ...base, lines: [taskLine, openLine], isAncestor: older }), [])
   assert.deepEqual(runOpen({ ...base, isAncestor: older }), [])
