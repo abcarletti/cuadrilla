@@ -221,17 +221,44 @@ export function parseFailures(output, root) {
   return { failures: [...failures].sort(), unidentified: [...unidentified].sort() }
 }
 
+// Vigía del grupo del comando: un subshell en segundo plano que espera una línea por el fd 3, una tubería con el
+// script. Si el script muere sin poder reenviar nada (SIGKILL, SIGQUIT…), llega EOF sin línea y mata el grupo entero;
+// cuando el comando ha terminado, el script le manda la línea y el vigía sale sin tocar nada. Ignora SIGINT, SIGTERM y
+// SIGHUP para seguir armado mientras un runner que atrapó la señal reenviada termina de cerrarse. `exec 3<&-` deja el
+// fd 3 fuera del comando, y este corre en un `sh` nuevo (`exec sh -c "$1"`, el comando como argumento, sin interpolar):
+// en el mismo `sh` que lanzó el vigía, un `wait` sin argumentos del comando esperaría también al vigía, que espera al
+// script, que espera al comando.
+const WATCH = "(trap '' INT TERM HUP; read -r _ <&3 || kill -KILL 0) </dev/null >/dev/null 2>&1 & exec 3<&-\n"
+
 // Lanza `sh -c <command>`, copiando la salida (a la salida propia si `echo`). Mientras corre escucha SIGINT, SIGTERM
 // y SIGHUP: los reenvía al grupo de procesos del comando y marca `interrupted`. El comando corre en su propio grupo
-// (`detached`) para que la señal llegue a todo su árbol (`make` y su runner, `cmd; otra`…) y no solo a `sh`. Ese grupo
-// ya no es el de primer plano del terminal: si leyera la entrada se pararía con SIGTTIN, por eso `stdin` se ignora.
+// (`detached`) para que la señal llegue a todo su árbol (`make` y su runner, `cmd; otra`…) y no solo a `sh`.
+// `detached` lo pone además en una sesión nueva, sin terminal de control: las señales del terminal (Ctrl-C, Ctrl-\,
+// Ctrl-Z, el cuelgue) solo le llegan a través del script (Ctrl-Z para el script, no el comando), y si el script muere
+// sin reenviar (SIGKILL) lo mata el vigía (`WATCH`). `stdin` se ignora: heredado, el comando leería del terminal a la
+// vez que la shell y un runner lo vería como TTY (Vitest entraría en modo watch). `child.pid` es el `sh` que ejecuta el
+// comando (el `exec` no cambia el pid ni el código de salida).
 export function runShell(command, { cwd, env = process.env, echo = true }) {
   return new Promise(resolve => {
     const started = Date.now()
     let output = ''
     let interrupted = false
     let received = null
-    const child = spawn('sh', ['-c', command], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const child = spawn('sh', ['-c', `${WATCH}exec sh -c "$1"`, 'sh', command], {
+      cwd,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+      detached: true,
+    })
+    // El vigía se libera cuando el comando ha terminado de verdad: ha salido `sh` y se han cerrado stdout y stderr.
+    child.stdio[3]?.on('error', () => {})
+    let pending = 3
+    const settle = () => {
+      if (--pending === 0) child.stdio[3]?.end('\n')
+    }
+    child.on('exit', settle)
+    child.stdout.on('close', settle)
+    child.stderr.on('close', settle)
     const forwarders = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => {
       const forward = () => {
         interrupted = true

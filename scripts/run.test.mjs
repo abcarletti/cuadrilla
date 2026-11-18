@@ -252,13 +252,83 @@ for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 
       assert.equal(await closed, exitCode)
       assert.deepEqual(records(dir), [])
     } finally {
-      // Ningún huérfano aunque la prueba falle: muerto el nieto, `sh` y run.mjs terminan solos.
-      if (grandchild && alive(grandchild)) process.kill(grandchild, 'SIGKILL')
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-      await closed
+      await stop(child, closed, grandchild)
     }
   })
 }
+
+// Ningún huérfano aunque la prueba falle: SIGTERM a run.mjs (lo reenvía al grupo del comando), una espera corta a que
+// cierre y solo entonces SIGKILL (el vigía de `runShell` mata entonces el grupo); por último, el nieto si sigue vivo.
+async function stop(child, closed, grandchild) {
+  const running = () => child.exitCode === null && child.signalCode === null
+  if (running()) child.kill('SIGTERM')
+  if (running()) await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 2000))])
+  if (running()) child.kill('SIGKILL')
+  await closed
+  if (grandchild && alive(grandchild)) process.kill(grandchild, 'SIGKILL')
+}
+
+// Procesos vivos cuya línea de órdenes contiene `marker` (el vigía la comparte con el comando que lanza).
+const leftovers = marker =>
+  spawnSync('pgrep', ['-f', marker], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number)
+
+test('kills the command tree when run.mjs dies without forwarding anything (SIGKILL to its group)', { timeout: 15_000 }, async t => {
+  const pidDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-pid-'))
+  t.after(() => fs.rmSync(pidDir, { recursive: true, force: true }))
+  const pidFile = path.join(pidDir, 'nieto.pid')
+  // Un nieto silencioso que atrapa SIGTERM: no le llega SIGPIPE ni muere con la señal amable de un supervisor.
+  const script = "require('fs').writeFileSync(process.argv[1], String(process.pid)); process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"
+  const { dir } = repo(t, { check: `'${process.execPath}' -e "${script}" '${pidFile}'; true` })
+  // run.mjs en su propio grupo, como un trabajo lanzado desde un terminal.
+  const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), 'check'], { cwd: dir, env: gitEnv, stdio: 'ignore', detached: true })
+  const closed = new Promise(resolve => child.on('close', code => resolve(code)))
+  let grandchild = null
+  try {
+    grandchild = await poll(() => {
+      const pid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8')) : 0
+      return pid > 0 ? pid : null
+    })
+    assert.ok(grandchild, 'el nieto no llegó a escribir su pid')
+    process.kill(-child.pid, 'SIGKILL')
+    await closed
+    const dead = await poll(() => (alive(grandchild) ? null : true))
+    assert.equal(dead, true, `el nieto ${grandchild} sigue vivo tras matar run.mjs con SIGKILL`)
+    assert.deepEqual(await poll(() => (leftovers(path.basename(pidDir)).length ? null : [])), [], 'quedan procesos del comando')
+    assert.deepEqual(records(dir), [])
+  } finally {
+    await stop(child, closed, grandchild)
+  }
+})
+
+test('runs a command that waits for its own background jobs without waiting for the watcher', { timeout: 15_000 }, t => {
+  const { dir } = repo(t, { check: 'sleep 0.2 & sleep 0.1 & wait' })
+  const started = Date.now()
+  // Si el comando esperase también al vigía, se colgaría: el plazo lo corta con SIGTERM (run.mjs lo reenvía).
+  const result = spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), 'check'], {
+    encoding: 'utf8',
+    cwd: dir,
+    env: gitEnv,
+    timeout: 5000,
+    killSignal: 'SIGTERM',
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(Date.now() - started < 4000, `tardó ${Date.now() - started} ms`)
+  assert.equal(records(dir)[0].ok, true)
+})
+
+test('records the exit code of the command itself (3), not that of the shell around it', t => {
+  const { dir } = repo(t, { check: 'echo rojo; exit 3' })
+  assert.equal(runIn(dir, ['check']).status, 1)
+  assert.equal(records(dir)[0].exitCode, 3)
+})
+
+test('leaves no watcher or other process behind after a normal green run', async t => {
+  const marker = `cuadrilla-mark-${process.pid}-${Date.now()}`
+  const { dir } = repo(t, { check: `echo ${marker}` })
+  const result = runIn(dir, ['check'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(await poll(() => (leftovers(marker).length ? null : []), 2000), [], 'quedan procesos del comando')
+})
 
 test('says when a green run does not count because the code changed while it ran', t => {
   const { dir } = repo(t, { check: 'mkdir -p src && echo x > src/new.js' })
