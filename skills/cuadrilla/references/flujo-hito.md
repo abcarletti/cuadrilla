@@ -159,10 +159,12 @@ ejecución en verde.
   verde solo cuenta si no hubo cambios de código sin commitear y su comando es el configurado hoy.
 - **Qué no se registra.** Una ejecución interrumpida (el script recibe SIGINT, SIGTERM o SIGHUP) o con un código de
   `closing.notRunExitCodes` (129, 130 y 143 por defecto, que incluye `hc kill`): no cuenta ni como verde ni como rojo y
-  sale con ese código sin escribir nada. Un crash del runner (SIGSEGV, 139) sí es un rojo. Si el código del árbol
-  cambia durante la ejecución, queda `dirty` y no cuenta; `run.mjs` lo dice. `run.mjs` sale con 0 en verde, con 1 en
-  rojo (la salida cita el código real del comando) y con 2 por uso, configuración o variables prohibidas; una ejecución
-  no registrada sale con su código.
+  sale con ese código sin escribir nada. El comando corre en su propia sesión, sin terminal y sin leer su entrada: el
+  script le reenvía la señal a todo su grupo de procesos (también al runner que lance `make` y a cada orden de
+  `cmd; otra`), Ctrl-Z solo para el script y, si el script muere sin reenviar nada (SIGKILL), un vigía mata el grupo.
+  Un crash del runner (SIGSEGV, 139) sí es un rojo. Si el código del árbol cambia durante la ejecución, queda `dirty`
+  y no cuenta; `run.mjs` lo dice. `run.mjs` sale con 0 en verde, con 1 en rojo (la salida cita el código real del
+  comando) y con 2 por uso, configuración o variables prohibidas; una ejecución no registrada sale con su código.
 - **Ver el estado.** `node .coordinacion/scripts/runs.mjs status`: código actual, verdes que lleva (cada `check`
   vale 1 y cada `stress` vale `closing.stressSuites`; el cierre pide `closing.minGreenRuns`, 30 por defecto), rojos sin
   explicar con la ruta de su log y las últimas ejecuciones. Una línea rota de `runs.jsonl` se ignora y se avisa.
