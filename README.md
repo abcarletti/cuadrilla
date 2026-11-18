@@ -171,7 +171,7 @@ por defecto.
 
 | Script | Quién | Qué hace |
 |---|---|---|
-| `task-done.mjs --task "<ÁREA> TASK <id>"` | Coordinador | Tras el merge: e2e si toca, evidencia y `DONE` |
+| `task-done.mjs --task "<ÁREA> TASK <id>"` | Coordinador | Tras el merge, en la rama base (en otra sale con 2): e2e si toca, evidencia y `DONE` |
 | `open-milestone.mjs --milestone <H#>` | Jefe | Abre el hito (`ABIERTO`) antes de crear sus ramas; rechaza si un cierre tiene código posterior |
 | `close-milestone.mjs --milestone <H#>` | Jefe | Hito abierto, limpieza, `skip-check`, check, e2e y stress hasta el mínimo de verdes; si todo pasa, `CERRADO` |
 | `reopen-milestone.mjs --milestone <H#>` | Jefe | Reabre un hito cerrado (`REABIERTO`) si entró código después o cayó un rojo |
