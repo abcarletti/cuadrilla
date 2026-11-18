@@ -307,15 +307,18 @@ test('kills the command tree when run.mjs dies without forwarding anything (SIGK
   }
 })
 
-// Lanza run.mjs con un plazo: si el comando se cuelga, el plazo lo corta con SIGTERM (run.mjs lo reenvía al grupo) y
-// el estado deja de ser 0. No se mide el tiempo: con la máquina cargada, un límite corto daría falsos rojos.
+// Lanza run.mjs con un plazo que lo mata con SIGKILL: no puede atraparlo, así que `spawnSync` vuelve seguro. Con
+// SIGTERM, run.mjs lo atrapa y lo reenvía al grupo; si lo que no termina es el vigía, que lo ignora, run.mjs seguiría
+// esperando y `spawnSync`, síncrono, no volvería nunca (ni el plazo de la prueba podría saltar). Al morir run.mjs, el
+// vigía recibe EOF y mata el grupo del comando: no quedan huérfanos. No se mide el tiempo: con la máquina cargada, un
+// límite corto daría falsos rojos.
 const runWithin = (dir, args, timeout = 10_000) =>
   spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), ...args], {
     encoding: 'utf8',
     cwd: dir,
     env: gitEnv,
     timeout,
-    killSignal: 'SIGTERM',
+    killSignal: 'SIGKILL',
   })
 
 test('runs a command that waits for its own background jobs without waiting for the watcher', { timeout: 15_000 }, t => {
@@ -328,7 +331,8 @@ test('runs a command that waits for its own background jobs without waiting for 
 test('runs a program that reaps all its children without waiting for the watcher', { timeout: 15_000 }, t => {
   if (spawnSync('perl', ['-e', '1'], { stdio: 'ignore' }).status !== 0) return t.skip('no hay perl')
   // Un programa que recoge hijos hasta ECHILD esperaría al vigía si este fuese hijo suyo: se colgaría hasta el plazo.
-  const { dir } = repo(t, { check: `perl -e '1 while wait() != -1; print "ok\\n"'` })
+  // `exec` para que perl sea el proceso del comando con cualquier shell, no solo con las que hacen `exec` solas.
+  const { dir } = repo(t, { check: `exec perl -e '1 while wait() != -1; print "ok\\n"'` })
   const result = runWithin(dir, ['check'])
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /^ok$/m)
@@ -343,7 +347,7 @@ test('records the exit code of the command itself (3), not that of the shell aro
 
 // Tras un verde no puede quedar el vigía: `runShell` no resuelve hasta que se cierra su fd 3, es decir, hasta que el
 // vigía recibe la línea y sale. Lo que guarda esta prueba es que el script termina (si el vigía no se liberase, run.mjs
-// se colgaría y el plazo lo cortaría) y que no deja nada del comando vivo.
+// se colgaría y el SIGKILL del plazo lo cortaría) y que no deja nada del comando vivo.
 test('finishes a green run and leaves no watcher or other process behind', { timeout: 15_000 }, async t => {
   const marker = `cuadrilla-mark-${process.pid}-${Date.now()}`
   const { dir } = repo(t, { check: `echo ${marker}` })
