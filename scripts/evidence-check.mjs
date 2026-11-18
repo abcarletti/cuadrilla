@@ -9,8 +9,12 @@
 //     entran líneas de estado nuevas encima.
 //   - Todas las evidencias de `.coordinacion/evidencias/`, también las de líneas de encima del marcador: cada una es la
 //     de una línea de estado.md, ninguna se borra y cada una es idéntica a la que escribió el commit de su línea.
-//   - `screens` de cada DONE cuyo commit desciende del de la primera apertura se recalcula con el cuadrilla.json de su
-//     commit (los anteriores los escribió un task-done de otra versión).
+//   - `screens` de cada DONE que entró en la rama después de la primera apertura (su commit no es ancestro del de la
+//     apertura, venga de la rama que venga) se recalcula con el cuadrilla.json de su commit (los anteriores a la
+//     apertura los escribió un task-done de otra versión). Un DONE escrito fuera de la rama base y mergeado tras la
+//     apertura se recalcula aunque lo escribiera un task-done antiguo (desde 0.3.1, task-done solo corre en la base).
+//   - Un resultado pendiente de H0 (`{ pending }`) de un DONE o CERRADO vale si el comando estaba a null en el
+//     cuadrilla.json del commit de su línea (o ese commit no tiene uno válido): configurarlo después no lo invalida.
 //   - Para cada CERRADO vigente y estricto (posterior a la primera apertura): sin código nuevo entre su commit y el
 //     final de su tramo, y sin ejecuciones en rojo con pruebas identificadas sobre su código que nadie haya
 //     explicado. La memoria de ejecuciones está en `<git common dir>/cuadrilla/runs.jsonl`. La salida es
@@ -28,7 +32,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, validateConfig } from './lib/config.mjs'
-import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, milestoneState, parsePorcelain, statusEntries, statusLineRegex, touchesE2E } from './lib/evidence.mjs'
+import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, milestoneState, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
 import { changedPaths, lineCommit } from './lib/status-commit.mjs'
@@ -147,7 +151,13 @@ export function validateWithNotes({
       errors.push(`${line}\n  sin evidencia: falta ${file}`)
       continue
     }
-    let problems = checkEvidence(line, evidence, config)
+    const commit = lineCommit(line)
+    // Un pendiente de H0 se valida con el cuadrilla.json del commit que escribió la línea y su evidencia (null si no lo
+    // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
+    // Solo esa regla; el resto, con la configuración de hoy. Una línea sin commitear usa la de hoy, que es la que se
+    // commiteará. Solo se lee si hay algún pendiente.
+    const pendingConfig = commit !== null && pendingKeys(evidence).length > 0 ? configAt(commit) : config
+    let problems = checkEvidence(line, evidence, config, { pendingConfig })
     if (kind === 'ABIERTO' || kind === 'REABIERTO') {
       // ABIERTO solo abre un hito sin líneas anteriores; REABIERTO solo reabre un CERRADO.
       const before = milestoneState(entries.filter(e => e.index < position), label)
@@ -158,7 +168,6 @@ export function validateWithNotes({
       const closed = entries.findLast(e => e.kind === 'CERRADO' && e.label === label && e.index < position)
       if (!closed || typeof evidence.closedSha !== 'string' || !evidence.closedSha.startsWith(closed.sha)) problems.push(`closedSha no es el del último cierre de ${label}`)
     }
-    const commit = lineCommit(line)
     if (commit === null) {
       // El estado del script justo antes de commitear: exactamente la línea y la evidencia sin commitear.
       if (!sameSet(dirtyPaths, [ESTADO, file])) problems.push(`línea sin commit propio (¿entró en un merge o a mano?): el árbol tampoco tiene exactamente ${ESTADO} y ${file} modificados`)
@@ -168,9 +177,10 @@ export function validateWithNotes({
       // La evidencia es la que escribió el commit de su línea, no otra editada después.
       if (readRaw(file) !== evidenceAt(commit, file)) problems.push(`evidencia modificada después del commit de su línea: ${file}`)
       // Solo si el commit de la línea cuelga del merge de la evidencia: así `evidence.sha` es un commit real.
-      // `screens` solo se recalcula en los DONE cuyo commit desciende del de la primera apertura: los anteriores los
-      // escribió un task-done de otra versión (decisión 9). Se decide por commits, no por la posición de la línea.
-      if (kind === 'DONE' && openingCommit !== null && isAncestor(openingCommit, commit) && info.parents.length === 1 && info.parents[0] === evidence.sha) {
+      // `screens` se recalcula en todo DONE cuyo commit no es ancestro del de la primera apertura: lo que entró en la
+      // rama después de ella, también desde una rama que salió antes y se mergeó después. Los ancestros de la apertura
+      // los escribió un task-done de otra versión (decisión 9). Se decide por commits, no por la posición de la línea.
+      if (kind === 'DONE' && openingCommit !== null && !isAncestor(commit, openingCommit) && info.parents.length === 1 && info.parents[0] === evidence.sha) {
         problems.push(...screensProblems(evidence, configAt(commit), commitInfo, changedPaths))
       }
     }

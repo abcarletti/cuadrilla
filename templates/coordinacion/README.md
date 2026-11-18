@@ -46,7 +46,7 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 - `commands.check`: el check único del proyecto (lint, typecheck, test, `evidence-check` y, si hay UI web, el detector
   de impeccable). Obligatorio.
 - `commands.e2e` y `commands.stress`: cadena o `null`. `null` = infraestructura pendiente del H0: el cierre queda
-  «pendiente de H0», nunca en verde.
+  «pendiente de H0», nunca en verde. Configurar el comando después no invalida los pendientes ya escritos.
 - `e2eTriggers`: prefijos de ruta; si un merge los toca, `task-done` corre antes `commands.e2e`.
 - `closing`: lo que exige el cierre y qué recorta las pruebas; todo con valor por defecto, y un `cuadrilla.json`
   de una versión anterior sin esta clave sigue siendo válido. `minGreenRuns` (30): verdes seguidos sobre el mismo código que pide el
@@ -73,7 +73,7 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 
 | Orden | Qué hace |
 |---|---|
-| `node .coordinacion/scripts/task-done.mjs --task "<ÁREA> TASK <id>"` | Justo tras el merge `--no-ff` (`merge: <hito> <área> task <id> <título>`, en minúsculas salvo el título; si el asunto no nombra la tarea, sale con 2): e2e si toca rutas de `e2eTriggers`, evidencia y línea `DONE` con hash y hora reales. `<ÁREA> HOTFIX <id>` para correcciones fuera de plan |
+| `node .coordinacion/scripts/task-done.mjs --task "<ÁREA> TASK <id>"` | Justo tras el merge `--no-ff` (`merge: <hito> <área> task <id> <título>`, en minúsculas salvo el título; si el asunto no nombra la tarea, sale con 2), en el árbol principal y en la rama base (en otra rama sale con 2): e2e si toca rutas de `e2eTriggers`, evidencia y línea `DONE` con hash y hora reales. `<ÁREA> HOTFIX <id>` para correcciones fuera de plan |
 | `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Lo lanza el jefe tras la revisión final de diseño y de docs, en el árbol principal, limpio y en la rama base. El hito debe estar abierto (`ABIERTO` o `REABIERTO`; uno no abierto o ya cerrado sale con 2). Sin variables prohibidas, `clean-check`, `skip-check`, check, e2e y stress hasta `closing.minGreenRuns` verdes, rojos saldados; solo si todo pasa, evidencia v2 y línea `CERRADO`. Un hito reabierto se vuelve a cerrar |
 | `node .coordinacion/scripts/evidence-check.mjs` | Enganchado al check del proyecto: rechaza un `DONE`, `CERRADO`, `ABIERTO` o `REABIERTO` sin evidencia ni commit del script, código posterior a un cierre y un rojo con pruebas sobre el código de un cierre vigente |
 | `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Worktrees y ramas sobrantes (fuera de `baseBranch`, `keepBranches` y los `--allow`); nunca borra nada |
