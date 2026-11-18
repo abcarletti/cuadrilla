@@ -39,7 +39,7 @@ contexto previo, siga exactamente donde se quedó la anterior.
 ```json
 {
   "version": 1,
-  "cuadrillaVersion": "0.3.0",
+  "cuadrillaVersion": "0.3.1",
   "areas": ["BACKEND", "FRONTEND"],
   "baseBranch": "main",
   "keepBranches": ["develop", "release/*"],
@@ -104,7 +104,7 @@ contexto previo, siga exactamente donde se quedó la anterior.
 | `node .coordinacion/scripts/runs.mjs status` | Código actual, verdes que lleva, rojos sin explicar (con su log) y últimas ejecuciones |
 | `node .coordinacion/scripts/runs.mjs explain --run <id> --reason "<motivo>"` | Anota un rojo del entorno, de una prueba que ya no existe o de una rama abandonada; el motivo queda en la evidencia del cierre |
 | `node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>] [--command "<orden>"]` o `--pending --milestone <H#> [--list]` | Repite una prueba con la plantilla `repeat.<runner>` (o las que un hito aún debe) y lo registra; `--command` solo si el runner no tiene plantilla o esta no puede construir la orden de ese id; una vuelta que no ejecuta pruebas o que trae un `flaky` falla |
-| `node .coordinacion/scripts/skip-check.mjs [--print]` | Parte del check: falla con cualquier `.only`, con un salto que no esté en `tests.expectedSkips` o con reintentos en la configuración de Vitest o Playwright (no ve los reintentos por prueba ni por `describe`). `--print` imprime el mapa actual |
+| `node .coordinacion/scripts/skip-check.mjs [--print]` | Parte del check: falla con cualquier `.only`, con un salto que no esté en `tests.expectedSkips` o con reintentos en la configuración de Vitest o Playwright o por prueba o por `describe` (`test.describe.configure({ retries })`, `test.info().retry`, `{ retry: N }`, `.retry(N)`). `--print` imprime el mapa actual |
 | `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agente> \| --exit-on-stale --as <nombre>)... [--branch <rama>]... [--once]` | Latido sin sesión de modelo: avisa de las ramas de tarea sin actividad desde hace `heartbeat.staleMinutes`; solo escribe su estado en `<git common dir>/cuadrilla/`. Es un proceso de larga duración: sin `--once` hace una pasada cada `heartbeat.everyMinutes` y no termina |
 
 Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto (p. ej. un segundo `task-done` sobre
