@@ -17,6 +17,13 @@ const gitEnv = {
   GIT_COMMITTER_EMAIL: 't@example.com',
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
+  // Sin mantenimiento automático: el `git maintenance --detach` de cada commit puede escribir en el repo
+  // mientras `rmSync` lo borra (ENOTEMPTY).
+  GIT_CONFIG_COUNT: '2',
+  GIT_CONFIG_KEY_0: 'maintenance.auto',
+  GIT_CONFIG_VALUE_0: 'false',
+  GIT_CONFIG_KEY_1: 'gc.auto',
+  GIT_CONFIG_VALUE_1: '0',
 }
 delete gitEnv.E2E_ARGS
 
@@ -80,10 +87,11 @@ test('records a green check with sha, code, branch and no failures', t => {
   assert.match(result.stdout, /run: check en verde/)
 })
 
-test('records a red e2e with its failures, keeps its log and exits with the command\'s code', t => {
+test('records a red e2e with its failures, keeps its log and exits with 1', t => {
   const { dir } = repo(t, { e2e: "printf '  ✘   1 [desktop] › e2e/x.spec.ts:3:1 › t\\n'; exit 3" })
   const result = runIn(dir, ['e2e'])
-  assert.equal(result.status, 3, result.stderr)
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stdout, /run: e2e en ROJO \(id [^)]+, código 3\)/)
   const [record] = records(dir)
   assert.equal(record.kind, 'e2e')
   assert.equal(record.ok, false)
@@ -178,12 +186,13 @@ test('records runs of a secondary worktree in the shared memory', t => {
 test('records a runner that crashes with a signal as a red run', t => {
   const { dir } = repo(t, { e2e: "sh -c 'kill -SEGV $$'" })
   const result = runIn(dir, ['e2e'])
-  assert.equal(result.status, 139, result.stderr)
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stdout, /código 139\)/)
   const [record] = records(dir)
   assert.equal(record.ok, false)
   assert.equal(record.exitCode, 139)
   const compound = repo(t, { e2e: "true; sh -c 'kill -SEGV $$'" })
-  assert.equal(runIn(compound.dir, ['e2e']).status, 139)
+  assert.equal(runIn(compound.dir, ['e2e']).status, 1)
   assert.equal(records(compound.dir)[0].exitCode, 139)
 })
 
@@ -206,6 +215,145 @@ test('does not record a Ctrl-C to a runner that traps SIGINT and exits with anot
   const code = await closed
   assert.equal(code, 1)
   assert.deepEqual(records(dir), [])
+})
+
+// Sondea `check` cada 50 ms hasta que devuelva algo distinto de null o venza el plazo (entonces devuelve null).
+async function poll(check, ms = 5000) {
+  const deadline = Date.now() + ms
+  for (;;) {
+    const value = check()
+    if (value !== null || Date.now() > deadline) return value
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+}
+
+const alive = pid => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code !== 'ESRCH'
+  }
+}
+
+for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+  test(`forwards ${signal} to the whole command tree and kills a grandchild in the foreground`, { timeout: 15_000 }, async t => {
+    const pidDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-pid-'))
+    t.after(() => fs.rmSync(pidDir, { recursive: true, force: true }))
+    const pidFile = path.join(pidDir, 'nieto.pid')
+    // El `; true` impide que `sh` haga `exec` del node: así el node es nieto del script, no hijo directo.
+    const script = "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)"
+    const { dir } = repo(t, { check: `'${process.execPath}' -e "${script}" '${pidFile}'; true` })
+    const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), 'check'], { cwd: dir, env: gitEnv, stdio: 'ignore' })
+    const closed = new Promise(resolve => child.on('close', code => resolve(code)))
+    let grandchild = null
+    try {
+      grandchild = await poll(() => {
+        const pid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8')) : 0
+        return pid > 0 ? pid : null
+      })
+      assert.ok(grandchild, 'el nieto no llegó a escribir su pid')
+      child.kill(signal)
+      const dead = await poll(() => (alive(grandchild) ? null : true))
+      assert.equal(dead, true, `el nieto ${grandchild} sigue vivo tras ${signal}`)
+      assert.equal(await closed, exitCode)
+      assert.deepEqual(records(dir), [])
+    } finally {
+      await stop(child, closed, grandchild)
+    }
+  })
+}
+
+// Ningún huérfano aunque la prueba falle: SIGTERM a run.mjs (lo reenvía al grupo del comando), una espera corta a que
+// cierre y solo entonces SIGKILL (el vigía de `runShell` mata entonces el grupo); por último, el nieto si sigue vivo.
+async function stop(child, closed, grandchild) {
+  const running = () => child.exitCode === null && child.signalCode === null
+  if (running()) child.kill('SIGTERM')
+  if (running()) await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 2000))])
+  if (running()) child.kill('SIGKILL')
+  await closed
+  if (grandchild && alive(grandchild)) process.kill(grandchild, 'SIGKILL')
+}
+
+// Procesos vivos cuya línea de órdenes contiene `marker` (el vigía la comparte con el comando que lanza).
+const leftovers = marker =>
+  spawnSync('pgrep', ['-f', marker], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number)
+
+test('kills the command tree when run.mjs dies without forwarding anything (SIGKILL to its group)', { timeout: 15_000 }, async t => {
+  const pidDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-pid-'))
+  t.after(() => fs.rmSync(pidDir, { recursive: true, force: true }))
+  const pidFile = path.join(pidDir, 'nieto.pid')
+  // Un nieto silencioso que atrapa SIGTERM: no le llega SIGPIPE ni muere con la señal amable de un supervisor.
+  const script = "require('fs').writeFileSync(process.argv[1], String(process.pid)); process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"
+  const { dir } = repo(t, { check: `'${process.execPath}' -e "${script}" '${pidFile}'; true` })
+  // run.mjs en su propio grupo, como un trabajo lanzado desde un terminal.
+  const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), 'check'], { cwd: dir, env: gitEnv, stdio: 'ignore', detached: true })
+  const closed = new Promise(resolve => child.on('close', code => resolve(code)))
+  let grandchild = null
+  try {
+    grandchild = await poll(() => {
+      const pid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, 'utf8')) : 0
+      return pid > 0 ? pid : null
+    })
+    assert.ok(grandchild, 'el nieto no llegó a escribir su pid')
+    process.kill(-child.pid, 'SIGKILL')
+    await closed
+    const dead = await poll(() => (alive(grandchild) ? null : true))
+    assert.equal(dead, true, `el nieto ${grandchild} sigue vivo tras matar run.mjs con SIGKILL`)
+    assert.deepEqual(await poll(() => (leftovers(path.basename(pidDir)).length ? null : [])), [], 'quedan procesos del comando')
+    assert.deepEqual(records(dir), [])
+  } finally {
+    await stop(child, closed, grandchild)
+  }
+})
+
+// Lanza run.mjs con un plazo que lo mata con SIGKILL: no puede atraparlo, así que `spawnSync` vuelve seguro. Con
+// SIGTERM, run.mjs lo atrapa y lo reenvía al grupo; si lo que no termina es el vigía, que lo ignora, run.mjs seguiría
+// esperando y `spawnSync`, síncrono, no volvería nunca (ni el plazo de la prueba podría saltar). Al morir run.mjs, el
+// vigía recibe EOF y mata el grupo del comando: no quedan huérfanos. No se mide el tiempo: con la máquina cargada, un
+// límite corto daría falsos rojos.
+const runWithin = (dir, args, timeout = 10_000) =>
+  spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts/run.mjs'), ...args], {
+    encoding: 'utf8',
+    cwd: dir,
+    env: gitEnv,
+    timeout,
+    killSignal: 'SIGKILL',
+  })
+
+test('runs a command that waits for its own background jobs without waiting for the watcher', { timeout: 15_000 }, t => {
+  const { dir } = repo(t, { check: 'sleep 0.2 & sleep 0.1 & wait' })
+  const result = runWithin(dir, ['check'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(records(dir)[0].ok, true)
+})
+
+test('runs a program that reaps all its children without waiting for the watcher', { timeout: 15_000 }, t => {
+  if (spawnSync('perl', ['-e', '1'], { stdio: 'ignore' }).status !== 0) return t.skip('no hay perl')
+  // Un programa que recoge hijos hasta ECHILD esperaría al vigía si este fuese hijo suyo: se colgaría hasta el plazo.
+  // `exec` para que perl sea el proceso del comando con cualquier shell, no solo con las que hacen `exec` solas.
+  const { dir } = repo(t, { check: `exec perl -e '1 while wait() != -1; print "ok\\n"'` })
+  const result = runWithin(dir, ['check'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /^ok$/m)
+  assert.equal(records(dir)[0].ok, true)
+})
+
+test('records the exit code of the command itself (3), not that of the shell around it', t => {
+  const { dir } = repo(t, { check: 'echo rojo; exit 3' })
+  assert.equal(runIn(dir, ['check']).status, 1)
+  assert.equal(records(dir)[0].exitCode, 3)
+})
+
+// Tras un verde no puede quedar el vigía: `runShell` no resuelve hasta que se cierra su fd 3, es decir, hasta que el
+// vigía recibe la línea y sale. Lo que guarda esta prueba es que el script termina (si el vigía no se liberase, run.mjs
+// se colgaría y el SIGKILL del plazo lo cortaría) y que no deja nada del comando vivo.
+test('finishes a green run and leaves no watcher or other process behind', { timeout: 15_000 }, async t => {
+  const marker = `cuadrilla-mark-${process.pid}-${Date.now()}`
+  const { dir } = repo(t, { check: `echo ${marker}` })
+  const result = runWithin(dir, ['check'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(await poll(() => (leftovers(marker).length ? null : []), 2000), [], 'quedan procesos del comando')
 })
 
 test('says when a green run does not count because the code changed while it ran', t => {
@@ -246,4 +394,32 @@ test('keeps only the retried files in a flaky run, not an expected failure elsew
   const { dir } = repo(t, { e2e })
   assert.equal(runIn(dir, ['e2e']).status, 1)
   assert.deepEqual(records(dir)[0].failures, ['playwright::m:e2e/x.spec.ts'])
+})
+
+test('exits with 1, not with the command code, on a red run, and says the real code', t => {
+  const two = repo(t, { check: 'exit 2' })
+  const result = runIn(two.dir, ['check'])
+  assert.equal(result.status, 1, result.stderr)
+  const [record] = records(two.dir)
+  assert.equal(record.ok, false)
+  assert.equal(record.exitCode, 2)
+  assert.match(result.stdout, /run: check en ROJO \(id [^)]+, código 2\)/)
+  const three = repo(t, { check: 'exit 3' })
+  assert.equal(runIn(three.dir, ['check']).status, 1)
+  assert.equal(records(three.dir)[0].exitCode, 3)
+})
+
+test('exits with 1 on a flaky run and keeps 2 for usage and configuration errors', t => {
+  const { dir } = repo(t, { e2e: "printf '  1 flaky\n'; exit 0" })
+  assert.equal(runIn(dir, ['e2e']).status, 1)
+  assert.equal(runIn(dir, ['build']).status, 2)
+  fs.writeFileSync(path.join(dir, '.coordinacion', 'cuadrilla.json'), '{')
+  assert.equal(runIn(dir, ['check']).status, 2)
+})
+
+test('exits with the code of a run that is not recorded (notRunExitCodes 130)', t => {
+  const { dir } = repo(t, { check: 'exit 130' })
+  const result = runIn(dir, ['check'])
+  assert.equal(result.status, 130, result.stderr)
+  assert.deepEqual(records(dir), [])
 })

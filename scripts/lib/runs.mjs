@@ -221,20 +221,46 @@ export function parseFailures(output, root) {
   return { failures: [...failures].sort(), unidentified: [...unidentified].sort() }
 }
 
+// Vigía del grupo del comando: un proceso en segundo plano que espera una línea por el fd 3, una tubería con el
+// script. Si el script muere sin poder reenviar nada (SIGKILL, SIGQUIT…), llega EOF sin línea y mata el grupo entero;
+// cuando el comando ha terminado, el script le manda la línea y el vigía sale sin tocar nada. Ignora SIGINT, SIGTERM y
+// SIGHUP para seguir armado mientras un runner que atrapó la señal reenviada termina de cerrarse. Se lanza con doble
+// fork (`( (…) & )`: el subshell intermedio sale en el acto) para que no sea hijo de nadie del comando: ni un `wait`
+// sin argumentos de la shell ni un programa que recoge a todos sus hijos hasta ECHILD (`Process.waitall` de Ruby,
+// `os.wait()` en bucle…) lo esperan, porque si lo esperasen se colgarían: el vigía espera al script, que espera al
+// comando. Sigue en el grupo, así que `kill -KILL 0` lo alcanza igual. `exec 3<&-` deja el fd 3 fuera del comando, que
+// corre en un `sh` nuevo (`exec sh -c "$1"`, el comando como argumento, sin interpolarlo en el texto del script). El
+// espacio de `( (` es necesario: `((` es aritmética en bash.
+const WATCH = "( (trap '' INT TERM HUP; read -r _ <&3 || kill -KILL 0) </dev/null >/dev/null 2>&1 & ); exec 3<&-\n"
+
 // Lanza `sh -c <command>`, copiando la salida (a la salida propia si `echo`). Mientras corre escucha SIGINT, SIGTERM
-// y SIGHUP: los reenvía al hijo y marca `interrupted`.
+// y SIGHUP: los reenvía al grupo de procesos del comando y marca `interrupted`. El comando corre en su propio grupo
+// (`detached`) para que la señal llegue a todo su árbol (`make` y su runner, `cmd; otra`…) y no solo a `sh`.
+// `detached` lo pone además en una sesión nueva, sin terminal de control: las señales del terminal (Ctrl-C, Ctrl-\,
+// Ctrl-Z, el cuelgue) solo le llegan a través del script (Ctrl-Z para el script, no el comando), y si el script muere
+// sin reenviar (SIGKILL) lo mata el vigía (`WATCH`). `stdin` se ignora: heredado, el comando leería del terminal a la
+// vez que la shell y un runner lo vería como TTY (Vitest entraría en modo watch). `child.pid` es el `sh` que ejecuta el
+// comando (el `exec` no cambia el pid ni el código de salida).
 export function runShell(command, { cwd, env = process.env, echo = true }) {
   return new Promise(resolve => {
     const started = Date.now()
     let output = ''
     let interrupted = false
     let received = null
-    const child = spawn('sh', ['-c', command], { cwd, env, stdio: ['inherit', 'pipe', 'pipe'] })
+    // Los manejadores se registran antes del `spawn`: el `sh` hijo arranca en cuanto se lanza y puede mandar una señal
+    // al script (`kill -INT $PPID`) antes de que vuelva `spawn`; sin manejador, Node moriría con la acción por defecto.
+    // El manejador corre después, ya con `child` asignado; si el hijo no llegó a lanzarse, solo marca `interrupted`.
+    let child
     const forwarders = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => {
       const forward = () => {
         interrupted = true
         received ??= signal
-        child.kill(signal)
+        if (child?.pid === undefined) return
+        try {
+          process.kill(-child.pid, signal)
+        } catch {
+          // ESRCH: el grupo ya no existe.
+        }
       }
       process.on(signal, forward)
       return [signal, forward]
@@ -242,6 +268,27 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
     const release = () => {
       for (const [signal, forward] of forwarders) process.off(signal, forward)
     }
+    try {
+      child = spawn('sh', ['-c', `${WATCH}exec sh -c "$1"`, 'sh', command], {
+        cwd,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+        detached: true,
+      })
+    } catch (error) {
+      // Un argumento inválido hace fallar `spawn` en el acto: los manejadores no se quedan escuchando.
+      release()
+      throw error
+    }
+    // El vigía se libera cuando el comando ha terminado de verdad: ha salido `sh` y se han cerrado stdout y stderr.
+    child.stdio[3]?.on('error', () => {})
+    let pending = 3
+    const settle = () => {
+      if (--pending === 0) child.stdio[3]?.end('\n')
+    }
+    child.on('exit', settle)
+    child.stdout.on('close', settle)
+    child.stderr.on('close', settle)
     for (const [stream, sink] of [
       [child.stdout, process.stdout],
       [child.stderr, process.stderr],

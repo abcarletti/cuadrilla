@@ -74,8 +74,9 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    un `HOTFIX`). `task-done` rechaza un merge cuyo asunto no contenga `<área> task <id>` de su tarea, para no
    registrar el merge de otro coordinador. Borrar worktree y rama (`git worktree remove`, `git branch -d`); cerrar
    las sesiones que creó.
-8. Justo después, con el árbol limpio: `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`.
-   Si sale con 1 (p. ej. e2e en rojo), se corrige con una tarea `fix/` antes de seguir. Sigue sin parar.
+8. Justo después, con el árbol limpio, en el árbol principal y en la rama base:
+   `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`. En otra rama (o con HEAD desacoplado) sale
+   con 2 y no escribe nada. Si sale con 1 (p. ej. e2e en rojo), se corrige con una tarea `fix/` antes de seguir. Sigue sin parar.
 9. Avisos entre áreas cuando una tarea desbloquea a otra (`<AREA>: <aviso>`).
 
 ## 4. Registrar una tarea
@@ -106,8 +107,10 @@ formada. La prosa con esas palabras va encima del marcador o en minúsculas.
    repeticiones pendientes (§8). Si una variable recorta las pruebas o un rojo no está saldado, para sin cerrar. Al
    cerrar imprime los otros hitos que sigan abiertos: ciérralos o reábrelos si no deben estarlo (§2.7).
 4. **Comprobación propia del jefe** sobre el HEAD final, sin fiarse del DONE ni del CERRADO: repite el check, el e2e
-   y el stress si están configurados con `node .coordinacion/scripts/run.mjs check|e2e|stress`. Con `make`, un
-   rojo sale con 2, igual que un rechazo de uso (`run.mjs` devuelve el código del comando): la salida dice cuál fue.
+   y el stress si están configurados con `node .coordinacion/scripts/run.mjs check|e2e|stress`. `run.mjs` sale
+   con 0 en verde y con 1 en rojo (también en un intermitente), no con el código del comando (una ejecución no
+   registrada sale con el suyo, §8), para que un rojo de `make` (2) no se confunda con un rechazo de uso (2): la
+   salida dice qué código devolvió el comando.
    Si da rojo con pruebas identificadas sobre el código cerrado, `evidence-check` (y con él el check del proyecto)
    falla hasta reabrir el hito o explicar el rojo (§9). Además `git worktree list` sin sobrantes, ningún commit con
    atribución y procesos huérfanos de worktrees borrados. Pega hash, recuentos y hora de `date` en `estado.md`.
@@ -156,9 +159,12 @@ ejecución en verde.
   verde solo cuenta si no hubo cambios de código sin commitear y su comando es el configurado hoy.
 - **Qué no se registra.** Una ejecución interrumpida (el script recibe SIGINT, SIGTERM o SIGHUP) o con un código de
   `closing.notRunExitCodes` (129, 130 y 143 por defecto, que incluye `hc kill`): no cuenta ni como verde ni como rojo y
-  sale con ese código sin escribir nada. Un crash del runner (SIGSEGV, 139) sí es un rojo. Si el código del árbol
-  cambia durante la ejecución, queda `dirty` y no cuenta; `run.mjs` lo dice. Con `make`, `run.mjs` devuelve el código
-  del comando: un rojo sale con 2, igual que un rechazo por uso o por variables prohibidas.
+  sale con ese código sin escribir nada. El comando corre en su propia sesión, sin terminal y sin leer su entrada: el
+  script le reenvía la señal a todo su grupo de procesos (también al runner que lance `make` y a cada orden de
+  `cmd; otra`), Ctrl-Z solo para el script y, si el script muere sin reenviar nada (SIGKILL), un vigía mata el grupo.
+  Un crash del runner (SIGSEGV, 139) sí es un rojo. Si el código del árbol cambia durante la ejecución, queda `dirty`
+  y no cuenta; `run.mjs` lo dice. `run.mjs` sale con 0 en verde, con 1 en rojo (la salida cita el código real del
+  comando) y con 2 por uso, configuración o variables prohibidas; una ejecución no registrada sale con su código.
 - **Ver el estado.** `node .coordinacion/scripts/runs.mjs status`: código actual, verdes que lleva (cada `check`
   vale 1 y cada `stress` vale `closing.stressSuites`; el cierre pide `closing.minGreenRuns`, 30 por defecto), rojos sin
   explicar con la ruta de su log y las últimas ejecuciones. Una línea rota de `runs.jsonl` se ignora y se avisa.
@@ -169,7 +175,7 @@ ejecución en verde.
   está en verde**: el rojo sigue en la memoria. Un verde con un recuento `N flaky` de Playwright (falló y pasó al
   reintentar) se registra en rojo, con `flaky`, y `run.mjs` sale con 1; una prueba con `test.fail()` que falla como
   se espera no es un intermitente. Vitest no deja rastro de sus reintentos: por eso `retry: 0` es obligatorio en su
-  configuración y `skip-check` rechaza otro valor.
+  configuración y `skip-check` rechaza otro valor, también los reintentos por prueba o por `describe`.
 - **Cómo se salda un rojo.** Sobre el código del cierre: cualquier rojo sin explicar impide cerrar; o fue del entorno
   y se explica, o es un intermitente y se corrige con código nuevo. Sobre código anterior, desde la apertura del
   hito: un rojo sin pruebas identificadas (lint, tipos, compilación) no se cuenta, porque se corrigió cambiando el

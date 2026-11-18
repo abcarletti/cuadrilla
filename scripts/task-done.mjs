@@ -2,10 +2,12 @@
 // con el hash y la hora reales, en un commit propio. Si la tarea toca rutas de `e2eTriggers`, antes pasa el
 // comando `commands.e2e` de `.coordinacion/cuadrilla.json` (si es null, la evidencia queda con e2e pendiente en H0).
 //
-// Uso: node .coordinacion/scripts/task-done.mjs --task "BACKEND TASK B9"   (justo después del merge --no-ff, en el árbol principal)
+// Uso: node .coordinacion/scripts/task-done.mjs --task "BACKEND TASK B9"
+//   (justo después del merge --no-ff, en el árbol principal y en la rama base; en otra rama sale con 2)
 //
 // Pasos (se para en el primero que falla y no escribe nada):
-//   1. --task cumple /^(<ÁREA>) (TASK|HOTFIX) [A-Za-z0-9-]+$/ con el área en config.areas.   2. Árbol principal y limpio.
+//   1. --task cumple /^(<ÁREA>) (TASK|HOTFIX) [A-Za-z0-9-]+$/ con el área en config.areas; la rama actual es
+//      `baseBranch` (no vale un HEAD desacoplado).   2. Árbol principal y limpio.
 //   3. HEAD es un merge (tiene HEAD^2) cuyo asunto empieza por `merge:` y contiene la tarea en minúsculas como
 //      palabras completas (`merge: <hito> <área> task <id> <título>`), para no registrar el merge de otra tarea.
 //   4. Rutas de HEAD^1..HEAD.
@@ -13,15 +15,16 @@
 //      o con un código de `closing.notRunExitCodes` para aquí con su código, sin escribir nada; uno intermitente
 //      cuenta como rojo).
 //   6. Evidencia.   7. Línea de estado.md y commit.
-// Antes de nada rechaza las variables de `closing.forbiddenEnv` (en el entorno o en `closing.envFiles`).
-// Códigos de salida: 0 bien, 1 falló una comprobación, 2 uso, configuración, variables prohibidas, árbol equivocado o sucio,
-// o HEAD no es el merge; el código del e2e si se interrumpió.
+// Nada más cargar la configuración exige la rama base y rechaza las variables de `closing.forbiddenEnv` (en el entorno
+// o en `closing.envFiles`).
+// Códigos de salida: 0 bien, 1 falló una comprobación, 2 uso, configuración, rama que no es la base, variables
+// prohibidas, árbol equivocado o sucio, o HEAD no es el merge; el código del e2e si se interrumpió.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, parseE2E, stamp, touchesE2E } from './lib/evidence.mjs'
-import { changedPaths } from './lib/status-commit.mjs'
+import { changedPaths, requireBaseBranch } from './lib/status-commit.mjs'
 import { cleanEnv, forbiddenEnvProblems, readEnvFiles, runAndRecord } from './lib/runs.mjs'
 
 const USAGE = 'uso: task-done.mjs --task "BACKEND TASK B9"'
@@ -57,6 +60,9 @@ async function main() {
   } catch (error) {
     fail(2, `task-done: ${error.message}`)
   }
+  // Solo en la rama base: así la configuración del commit de un DONE (con la que evidence-check juzga un pendiente
+  // de H0) es la que tenía la base al registrarlo.
+  requireBaseBranch(config, 'task-done')
   const forbidden = forbiddenEnvProblems({ forbidden: config.closing.forbiddenEnv, env: process.env, envFiles: readEnvFiles(top, config) })
   if (forbidden.length > 0) fail(2, `task-done: no se hace nada:\n  ${forbidden.join('\n  ')}`)
   if (!config.areas.includes(m[1])) fail(2, `task-done: el área «${m[1]}» no está en config.areas (${config.areas.join(', ')})`)
