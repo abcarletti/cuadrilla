@@ -74,8 +74,9 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    un `HOTFIX`). `task-done` rechaza un merge cuyo asunto no contenga `<área> task <id>` de su tarea, para no
    registrar el merge de otro coordinador. Borrar worktree y rama (`git worktree remove`, `git branch -d`); cerrar
    las sesiones que creó.
-8. Justo después, con el árbol limpio: `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`.
-   Si sale con 1 (p. ej. e2e en rojo), se corrige con una tarea `fix/` antes de seguir. Sigue sin parar.
+8. Justo después, con el árbol limpio, en el árbol principal y en la rama base:
+   `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`. En otra rama (o con HEAD desacoplado) sale
+   con 2 y no escribe nada. Si sale con 1 (p. ej. e2e en rojo), se corrige con una tarea `fix/` antes de seguir. Sigue sin parar.
 9. Avisos entre áreas cuando una tarea desbloquea a otra (`<AREA>: <aviso>`).
 
 ## 4. Registrar una tarea

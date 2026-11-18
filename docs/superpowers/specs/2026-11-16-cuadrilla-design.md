@@ -226,7 +226,8 @@ proyecto 0.2.1 (`version` del esquema sigue en `1`): `closing` (`minGreenRuns` 3
 (plantillas `go`, `js`, `node` y `playwright` para repetir una prueba), `tests` (`expectedSkips`) y `heartbeat`
 (`everyMinutes` 10, `staleMinutes` 20, `repeatMinutes` 30).
 - `task-done`: escribe la línea `DONE` de `estado.md` con hash y hora reales y su evidencia. Solo acepta como HEAD
-  el merge de su propia tarea: el asunto debe contener `<área> task <id>` (o `hotfix`) en minúsculas.
+  el merge de su propia tarea: el asunto debe contener `<área> task <id>` (o `hotfix`) en minúsculas. Se lanza en el
+  árbol principal y en la rama base; en otra rama sale con 2.
 - `close-milestone`: árbol principal limpio y en la rama base, hito abierto, sin variables de `closing.forbiddenEnv`,
   cero rojos sin explicar, `clean-check`, `skip-check`, check, e2e y stress hasta `closing.minGreenRuns` y las
   repeticiones pendientes; si todo va en verde, evidencia v2 y línea `CERRADO`. Un paso sin comando configurado no
