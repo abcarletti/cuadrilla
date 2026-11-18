@@ -80,10 +80,11 @@ test('records a green check with sha, code, branch and no failures', t => {
   assert.match(result.stdout, /run: check en verde/)
 })
 
-test('records a red e2e with its failures, keeps its log and exits with the command\'s code', t => {
+test('records a red e2e with its failures, keeps its log and exits with 1', t => {
   const { dir } = repo(t, { e2e: "printf '  ✘   1 [desktop] › e2e/x.spec.ts:3:1 › t\\n'; exit 3" })
   const result = runIn(dir, ['e2e'])
-  assert.equal(result.status, 3, result.stderr)
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stdout, /run: e2e en ROJO \(id [^)]+, código 3\)/)
   const [record] = records(dir)
   assert.equal(record.kind, 'e2e')
   assert.equal(record.ok, false)
@@ -178,12 +179,13 @@ test('records runs of a secondary worktree in the shared memory', t => {
 test('records a runner that crashes with a signal as a red run', t => {
   const { dir } = repo(t, { e2e: "sh -c 'kill -SEGV $$'" })
   const result = runIn(dir, ['e2e'])
-  assert.equal(result.status, 139, result.stderr)
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stdout, /código 139\)/)
   const [record] = records(dir)
   assert.equal(record.ok, false)
   assert.equal(record.exitCode, 139)
   const compound = repo(t, { e2e: "true; sh -c 'kill -SEGV $$'" })
-  assert.equal(runIn(compound.dir, ['e2e']).status, 139)
+  assert.equal(runIn(compound.dir, ['e2e']).status, 1)
   assert.equal(records(compound.dir)[0].exitCode, 139)
 })
 
@@ -296,4 +298,32 @@ test('keeps only the retried files in a flaky run, not an expected failure elsew
   const { dir } = repo(t, { e2e })
   assert.equal(runIn(dir, ['e2e']).status, 1)
   assert.deepEqual(records(dir)[0].failures, ['playwright::m:e2e/x.spec.ts'])
+})
+
+test('exits with 1, not with the command code, on a red run, and says the real code', t => {
+  const two = repo(t, { check: 'exit 2' })
+  const result = runIn(two.dir, ['check'])
+  assert.equal(result.status, 1, result.stderr)
+  const [record] = records(two.dir)
+  assert.equal(record.ok, false)
+  assert.equal(record.exitCode, 2)
+  assert.match(result.stdout, /run: check en ROJO \(id [^)]+, código 2\)/)
+  const three = repo(t, { check: 'exit 3' })
+  assert.equal(runIn(three.dir, ['check']).status, 1)
+  assert.equal(records(three.dir)[0].exitCode, 3)
+})
+
+test('exits with 1 on a flaky run and keeps 2 for usage and configuration errors', t => {
+  const { dir } = repo(t, { e2e: "printf '  1 flaky\n'; exit 0" })
+  assert.equal(runIn(dir, ['e2e']).status, 1)
+  assert.equal(runIn(dir, ['build']).status, 2)
+  fs.writeFileSync(path.join(dir, '.coordinacion', 'cuadrilla.json'), '{')
+  assert.equal(runIn(dir, ['check']).status, 2)
+})
+
+test('exits with the code of a run that is not recorded (notRunExitCodes 130)', t => {
+  const { dir } = repo(t, { check: 'exit 130' })
+  const result = runIn(dir, ['check'])
+  assert.equal(result.status, 130, result.stderr)
+  assert.deepEqual(records(dir), [])
 })

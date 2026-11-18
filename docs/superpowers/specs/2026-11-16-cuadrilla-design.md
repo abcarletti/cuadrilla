@@ -243,7 +243,8 @@ proyecto 0.2.1 (`version` del esquema sigue en `1`): `closing` (`minGreenRuns` 3
   interrumpida. Un verde con una prueba intermitente cuenta como rojo: un intermitente es de gravedad media como
   mínimo. Un rojo se salda con código nuevo, con una repetición en verde de las pruebas que fallaron o explicándolo.
 - `skip-check`: escaneo estático de los ficheros de prueba: cualquier `.only` falla, los saltos se comparan con
-  `tests.expectedSkips` y una configuración de Vitest o Playwright con reintentos activados falla.
+  `tests.expectedSkips`, y falla una configuración de Vitest o Playwright con reintentos activados o un reintento por
+  prueba o por `describe`.
 - `heartbeat`: latido sin tokens que avisa de las ramas de tarea paradas más de `heartbeat.staleMinutes` minutos, en
   los tres modos (§11).
 - `evidence-check`: rechaza un `DONE`, `CERRADO`, `ABIERTO` o `REABIERTO` sin evidencia (se engancha al check del

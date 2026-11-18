@@ -1,9 +1,15 @@
 // Guarda de pruebas saltadas y `.only`: escaneo estático de los ficheros de prueba del repositorio. No distingue
-// comentarios ni cadenas: un falso positivo se resuelve reescribiendo el texto.
+// comentarios ni cadenas, salvo al separar los argumentos de una llamada: un falso positivo se resuelve reescribiendo
+// el texto.
 //  - Cualquier `.only` falla, esté o no listado.
 //  - Los saltos por fichero se comparan con `tests.expectedSkips` de `.coordinacion/cuadrilla.json`.
 //  - Una configuración de Vitest o Playwright con reintentos activados falla: Vitest no imprime sus reintentos, así
-//    que un intermitente que pasa al segundo intento saldría idéntico a un verde.
+//    que un intermitente que pasa al segundo intento saldría idéntico a un verde. También fallan los reintentos por
+//    prueba o por `describe` en los ficheros de prueba JS/TS (`test.describe.configure({ retries: N })`,
+//    `test.info().retry`, `it('x', { retry: N }, f)`, `.retry(N)`). No ve la forma abreviada en la configuración
+//    (`const retries = 2; export default { retries }`), ni `{ retry: N }` tras una expresión regular con `//` o con
+//    `` ` `` dentro de la misma llamada (no entiende los literales de expresión regular), ni un runner o helper propio
+//    que reintente.
 //
 // Uso: node .coordinacion/scripts/skip-check.mjs [--print]
 // Sin `--print` compara con lo esperado; con `--print` imprime el mapa actual (ruta → saltos) como JSON, listo para
@@ -24,6 +30,13 @@ const GO_SKIPS = [/\.Skip(?:f|Now)?\s*\(/g]
 
 const RUNNER_CONFIG = /^(?:vitest|vite|playwright)\.config\.[cm]?[jt]s$/
 const RETRIES = /\bretr(?:y|ies)\s*:\s*(?!0\b)\S/
+// Reintentos por prueba o por `describe` (ficheros de prueba JS/TS). `N` es cualquier valor que no sea el literal `0`.
+const DESCRIBE_RETRIES = /\bdescribe\s*\.\s*configure\s*\(\s*\{(?:[^{}]|\{[^{}]*\})*?\bretries\s*:\s*(?!0\b)\S/g
+const INFO_RETRY = /\b(?:test\s*\.\s*info\s*\(\s*\)|testInfo)\s*\.\s*retry\b/g
+const CALL_RETRY = /\.\s*retry\s*\(\s*(?!0\s*\))[^\s)]/g
+const TEST_FN = /(?<![.\w$])(?:it|test|describe|suite)(?![\w$])/g
+const RETRY_OPTION = /\bretry\s*:\s*(?!0\b)\S/
+const CLOSERS = { '(': ')', '[': ']', '{': '}' }
 
 const count = (text, patterns) => patterns.reduce((n, re) => n + (text.match(re)?.length ?? 0), 0)
 
@@ -52,10 +65,101 @@ export function compareSkips(found, expected) {
   return out
 }
 
-// → string[] con un problema si `file` es la configuración de un runner con reintentos activados; vacío si no.
+// Recorre `text` desde `start` (justo después de un `(`, `[` o `{`) hasta su cierre, saltando cadenas, plantillas y
+// comentarios. → { end, args }: `end` es la posición del cierre (o el final del texto si no cierra) y `args` los
+// argumentos de primer nivel separados por comas, recortados.
+function scanGroup(text, start, closer) {
+  const args = []
+  let from = start
+  let i = start
+  const push = to => {
+    const arg = text.slice(from, to).trim()
+    if (arg) args.push(arg)
+  }
+  while (i < text.length) {
+    const c = text[i]
+    if (c === closer) {
+      push(i)
+      return { end: i, args }
+    }
+    if (c === "'" || c === '"') {
+      i++
+      while (i < text.length && text[i] !== c && text[i] !== '\n') i += text[i] === '\\' ? 2 : 1
+    } else if (c === '`') {
+      i++
+      while (i < text.length && text[i] !== '`') {
+        if (text[i] === '\\') i += 2
+        else if (text[i] === '$' && text[i + 1] === '{') i = scanGroup(text, i + 2, '}').end + 1
+        else i++
+      }
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++
+    } else if (c === '/' && text[i + 1] === '*') {
+      const close = text.indexOf('*/', i + 2)
+      i = close === -1 ? text.length : close + 1
+    } else if (CLOSERS[c]) {
+      i = scanGroup(text, i + 1, CLOSERS[c]).end
+    } else if (c === ',' && closer === ')') {
+      push(i)
+      from = i + 1
+    }
+    i++
+  }
+  push(text.length)
+  return { end: text.length, args }
+}
+
+// Un objeto de opciones `{ …, retry: N, … }`: solo cuenta la clave de primer nivel.
+function hasRetryOption(arg) {
+  if (!arg.startsWith('{')) return false
+  let inner = arg.slice(1)
+  for (let prev = ''; prev !== inner;) {
+    prev = inner
+    inner = inner.replace(/\{[^{}]*\}/g, '')
+  }
+  return RETRY_OPTION.test(inner)
+}
+
+// Cuántas llamadas a `it`, `test`, `describe` o `suite` (con modificadores, `.each(…)` o `.skipIf(…)` delante) llevan
+// `{ retry: N }` como segundo o tercer argumento.
+function countRetryOptions(text) {
+  let n = 0
+  for (const m of text.matchAll(TEST_FN)) {
+    let i = m.index + m[0].length
+    let found = false
+    for (;;) {
+      while (/\s/.test(text[i] ?? '')) i++
+      if (text[i] === '.') {
+        i++
+        while (/\s/.test(text[i] ?? '')) i++
+        while (/[\w$]/.test(text[i] ?? '')) i++
+      } else if (text[i] === '(') {
+        const { end, args } = scanGroup(text, i + 1, ')')
+        if (args.slice(1, 3).some(hasRetryOption)) found = true
+        i = end + 1
+      } else if (text[i] === '`') {
+        i++
+        while (i < text.length && text[i] !== '`') i += text[i] === '\\' ? 2 : 1
+        i++
+      } else break
+    }
+    if (found) n++
+  }
+  return n
+}
+
+// → string[] con un problema por fichero con reintentos que escondan intermitentes; vacío si no. Dos casos: la
+// configuración de un runner con reintentos activados, y un fichero de prueba JS/TS con reintentos por prueba o por
+// `describe`.
 export function retryProblems(file, text) {
-  if (!RUNNER_CONFIG.test(path.basename(file)) || !RETRIES.test(text)) return []
-  return [`${file}: reintentos activados: esconden intermitentes (pon 0)`]
+  if (RUNNER_CONFIG.test(path.basename(file))) {
+    return RETRIES.test(text) ? [`${file}: reintentos activados: esconden intermitentes (pon 0)`] : []
+  }
+  // Los cinco patrones necesitan `retry` o `retries`: sin esa palabra no se escanea (el escáner es costoso con
+  // entradas feas).
+  if (testKind(file) !== 'js' || !/\bretr(?:y|ies)\b/.test(text)) return []
+  const uses = count(text, [DESCRIBE_RETRIES, INFO_RETRY, CALL_RETRY]) + countRetryOptions(text)
+  return uses > 0 ? [`${file}: reintentos por prueba o por describe: esconden intermitentes (quítalos)`] : []
 }
 
 function parseArgs(args) {

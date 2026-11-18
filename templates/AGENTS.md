@@ -39,7 +39,7 @@ Salen de `.coordinacion/cuadrilla.json`; si cambian allí, se cambian aquí en e
   - `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H#>`: reabre un hito cerrado si entró código después o cayó un rojo; escribe la línea `REABIERTO`.
   - `node .coordinacion/scripts/run.mjs check|e2e|stress`: ejecuta el comando configurado y lo registra en la memoria de ejecuciones; `node .coordinacion/scripts/runs.mjs status` muestra los verdes y los rojos sin explicar (`runs.mjs explain` anota uno del entorno).
   - `node .coordinacion/scripts/repeat.mjs --id <id>`: repite N veces una prueba que falló (o, con `--pending --milestone <H#>`, las que el hito aún debe).
-  - `node .coordinacion/scripts/skip-check.mjs`: parte del check; rechaza `.only`, saltos no esperados y reintentos en la configuración del runner.
+  - `node .coordinacion/scripts/skip-check.mjs`: parte del check; rechaza `.only`, saltos no esperados y reintentos en la configuración del runner o por prueba o por `describe`.
   - `node .coordinacion/scripts/heartbeat.mjs`: latido sin tokens que avisa de las ramas de tarea paradas.
   - `node .coordinacion/scripts/evidence-check.mjs`: parte del check; rechaza una línea `DONE`, `ABIERTO`, `REABIERTO` o `CERRADO` sin evidencia ni commit del script, código posterior a un cierre y un rojo sobre un cierre vigente.
   - `node .coordinacion/scripts/clean-check.mjs`: worktrees y ramas sobrantes (nunca borra nada).
