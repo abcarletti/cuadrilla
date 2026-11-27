@@ -38,8 +38,14 @@ cada revisión de lote (cómo verlo depende del modo).
 6. **Tareas de tamaño medio.** Lo del mismo tema o fichero (bajas, linters, retoques) va junto; cada tarea tiene un
    coste fijo de arranque, lectura y revisión.
 7. **Planificación proporcionada.** Hitos pequeños o de correcciones: un planificador y una pasada del revisor de
-   planes. Dos planificadores y dos pasadas solo en hitos con pieza central.
-8. **No se recorta nunca**: la revisión de seguridad en opus, el auditor de cierre ni la revisión global de
+   planes. Con varias áreas, un planificador por área en paralelo, no uno que lo escriba todo. Dos pasadas solo en
+   hitos con pieza central.
+8. **Una llamada por paso.** Lo que se hace siempre junto (crear el worktree y escribir el encargo; comprobar
+   `git diff --stat`, el check y los commits; mergear, limpiar y registrar con `task-merge`) va en un solo Bash.
+   Cada llamada de más es un turno que relee todo el contexto.
+9. **El coordinador no relee el trabajo de otros.** No lee diffs enteros ni el código de la tarea: lo hacen el
+   implementador y el revisor, cada uno en su sesión corta. Lee solo resúmenes, recuentos y veredictos.
+10. **No se recorta nunca**: la revisión de seguridad en opus, el auditor de cierre ni la revisión global de
    diseño. Son una parte pequeña del consumo y cazan lo que importa.
 
 ## Esperas

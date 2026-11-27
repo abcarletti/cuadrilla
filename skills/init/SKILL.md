@@ -82,7 +82,7 @@ montaje: pregunta.
    comando de worktrees del modo (fichero de modo del paso 2). Todo el montaje ocurre ahí; el árbol principal y las
    ramas abiertas no se tocan.
 2. **Guardas**: copia a `.coordinacion/scripts/` todos los `.mjs` de `${CLAUDE_PLUGIN_ROOT}/scripts/` salvo
-   `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests (hoy `task-done`, `close-milestone`, `evidence-check`,
+   `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests (hoy `task-merge`, `task-done`, `close-milestone`, `evidence-check`,
    `clean-check`, `run`, `runs`, `repeat`, `open-milestone`, `reopen-milestone`, `skip-check` y `heartbeat`). Nada más.
    Si el proyecto usa knip u otro detector de exports sin uso, añade su excepción (párrafo «Detector de exports o
    ficheros sin uso» de `diagnostico.md` §8; ojo: un `entry` propio de knip sustituye a sus entradas por defecto).

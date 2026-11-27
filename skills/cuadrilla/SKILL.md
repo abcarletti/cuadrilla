@@ -30,16 +30,10 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/preflight.mjs
 ```
 
 Devuelve JSON `{mode, installed, gates: {impeccable, superpowers}, install}`; sale con 0 solo si las dos puertas
-pasan. Si sale con otro código, **para** y ofrece al propietario, por cada puerta caída, las dos vías:
-- (a) **«Instálalo tú»**: pide confirmación y, solo con ella, ejecuta uno a uno los comandos de
-  `install.<plugin>.cli`. Un plugin recién instalado no se carga hasta reiniciar la sesión: díselo
-  (`install.nota`) y **para** hasta que reinicie y vuelva a pedirlo.
-- (b) **«Lo instalo yo»**: dale los pasos de `install.<plugin>.manual` y la nota `install.nota`, y para.
-
-Tras el reinicio, se vuelve a lanzar el preflight; sin las dos puertas en verde no se sigue. Los agentes lanzados
-por la cuadrilla no lo repiten: el jefe escribe `mode` en el brief de cada coordinador, y el coordinador carga el
-mismo fichero de modo de la tabla de abajo para lanzar y esperar a implementadores y revisores. Implementadores y
-revisores no lanzan a nadie.
+pasan. Si sale con otro código, **para** y sigue `references/preflight.md`. Los agentes lanzados por la cuadrilla
+no lo repiten: el jefe escribe `mode` en el brief de cada coordinador, y el coordinador carga el mismo fichero de modo
+de la tabla de abajo para lanzar y esperar a implementadores y revisores. Implementadores y revisores no lanzan a
+nadie.
 
 Con las puertas en verde, carga el fichero del modo y dilo en una línea:
 
@@ -95,34 +89,13 @@ Excepción: la confirmación de correcciones va con haiku `medium` cuando todos 
 mecánicos y ninguno era alto (nunca en diseño ni tras una revisión opus). Los umbrales de contexto van en tokens, no
 en porcentaje (`references/contexto-y-tokens.md`). Detalle en `references/roles.md` y `references/revision.md`.
 
-## 5. El ciclo del hito en una página
+## 5. El ciclo del hito
 
-**Antes de abrir, ejecutar o cerrar un hito, lee `references/flujo-hito.md` entero**: este resumen no basta.
-
-1. **Abrir** (jefe): leer `.coordinacion/` entero, `AGENTS.md`, la spec del hito, la última auditoría y los
-   `pendientes.md` que entran; mirar `git log`, `git worktree list` y las sesiones vivas, y retomar antes lo que
-   esté a medias → preguntas de producto o datos al propietario, todas juntas (lo que responda va a
-   `decisiones.md` y a la spec en el mismo commit) → planificador:
-   plan **cerrado** por área (sin «valorar», «decidir» ni «o bien»; APIs y versiones verificadas con herramientas)
-   → revisor-plan independiente → correcciones aplicadas y diff leído → commit de planes →
-   `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` (las ramas de las tareas salen **después** de la
-   línea `ABIERTO`) → latido → briefs → coordinadores.
-2. **Ejecutar** (coordinador, por tarea): worktree propio → encargo de la tarea → implementador con TDD → revisión
-   propia (diff y `node .coordinacion/scripts/run.mjs check`, que ejecuta `commands.check` y lo registra) →
-   revisor independiente (más revisor de diseño si crea o rehace una pantalla)
-   hasta cero hallazgos altos y medios → integrar la rama base y repetir el check → merge `--no-ff` con asunto
-   `merge: <hito> <área> task <id> <título>` (minúsculas salvo el título) → borrar worktree y rama →
-   `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` en el árbol principal y en la rama base (en
-   otra rama sale con 2).
-3. **Cerrar**: cada coordinador termina su área (verificación en un worktree limpio desde la rama base, no en un
-   clon; docs al día; sin worktrees ni ramas suyos) con `<HITO>-<AREA> DONE` → con todas las áreas en DONE, el jefe
-   encarga la revisión de diseño de toda la app (si hay UI) y la pasada de docs, y sus tareas `fix/` se mergean →
-   **el jefe** lanza `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` (rechaza un hito que no esté
-   abierto, o que esté cerrado y sin reabrir) → comprobación propia del jefe con `run.mjs` sobre el HEAD final →
-   `.coordinacion/` al día → auditor → resumen al propietario → **parar** hasta su orden. Si entra código tras un
-   cierre o cae un rojo sobre su código, se reabre con `reopen-milestone`.
-
-Protocolo de mensajes y relevo: `references/flujo-hito.md`. Revisión: `references/revision.md`.
+**Antes de abrir, ejecutar o cerrar un hito, lee `references/flujo-hito.md`**: abrir (§2, el jefe), ejecutar
+cada tarea (§3, el coordinador), cerrar (§5). Cada rol lee las secciones que le indica su agente. En resumen:
+plan cerrado y revisado → `open-milestone` → coordinadores que ejecutan tarea a tarea con implementador, revisor y
+`task-merge` → `<HITO>-<AREA> DONE` → revisión global de diseño y docs → `close-milestone` → auditor → resumen al
+propietario y **parar** hasta su orden.
 
 ## 6. Protocolo de mensajes
 
@@ -179,6 +152,7 @@ Todas en `${CLAUDE_SKILL_DIR}/references/`. Léelas cuando toque, no de golpe.
 | `diseno.md` | la tarea toque interfaz (web o móvil) o se cierre un hito con UI |
 | `contexto-y-tokens.md` | lances o supervises sesiones largas, o un agente se acerque a su umbral de contexto |
 | `modo-hc.md` · `modo-herdr.md` · `modo-subagentes.md` | según `mode` del preflight (§2) |
+| `preflight.md` | el preflight salga con un código distinto de 0 |
 | `diagnostico.md` | lo usa `/cuadrilla:init` para diagnosticar y montar un proyecto |
 
 ## 9. Errores típicos

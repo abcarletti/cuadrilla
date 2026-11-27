@@ -30,7 +30,8 @@ Las referencias están en `skills/cuadrilla/references/` del plugin (`${CLAUDE_P
 ## Qué haces
 - **Abrir** (`flujo-hito.md` §2): preguntas de producto o datos al propietario, todas juntas, con opciones y
   recomendación; su respuesta va a `decisiones.md` y a la spec en el mismo commit. Lo técnico lo decides tú y lo
-  apuntas. Encargas el plan cerrado a `cuadrilla:planificador` y su revisión a `cuadrilla:revisor-plan`; con su informe y
+  apuntas. Encargas el plan cerrado a `cuadrilla:planificador` (uno por área cuando hay varias, en paralelo y con el
+  contrato entre áreas; `flujo-hito.md` §2) y su revisión a `cuadrilla:revisor-plan`; con su informe y
   tus decisiones sobre las opciones abiertas, pides al planificador que aplique las correcciones en el sitio y
   **lees el diff**; commit de planes. Después, **abres el hito** con
   `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` en el árbol principal (las ramas de las tareas
