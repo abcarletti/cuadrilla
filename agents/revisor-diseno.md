@@ -1,7 +1,7 @@
 ---
 name: revisor-diseno
-description: Revisor estricto e independiente de diseño en cada tarea que crea o rehace una pantalla, y del conjunto de la app al cerrar un hito con UI. Comprueba en navegador real (360 px y escritorio, claro y oscuro) o en simuladores iOS y Android con impeccable y web-design-guidelines, y juzga la calidad real del diseño. Lo lanza el coordinador (o el jefe al cierre).
-model: opus
+description: Revisor estricto e independiente de diseño en cada tarea que crea o rehace una pantalla, y del conjunto de la app al cerrar un hito con UI. Comprueba en navegador real (360 px y escritorio, claro y oscuro) o en simuladores iOS y Android con impeccable y web-design-guidelines, y juzga la calidad real del diseño. Lo lanza el coordinador con sonnet en cada tarea, o el jefe con opus al cierre.
+model: sonnet
 effort: high
 color: pink
 skills: [cuadrilla:cuadrilla]

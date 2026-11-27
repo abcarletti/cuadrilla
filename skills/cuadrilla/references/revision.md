@@ -24,7 +24,7 @@ otro valor, también por prueba o por `describe`.
 **Confirmación de correcciones.** Revisa solo lo que cambió y si cierra cada hallazgo, con el mismo modelo que la
 revisión original salvo en un caso: si **todos** los hallazgos a confirmar son mecánicos (un texto, un import o una
 variable sobrante, un nombre, el formato, un comentario desactualizado) y ninguno era alto, la confirmación va con
-`haiku` `medium`. Nunca con haiku en diseño, ni si la revisión original era opus `xhigh`. Si el diff de la
+`haiku` `medium`. Nunca con haiku en diseño, ni si la revisión original era opus. Si el diff de la
 corrección toca algo más que esos hallazgos, el revisor haiku no aprueba: lo dice, y el coordinador relanza la
 confirmación con el modelo original.
 
@@ -52,10 +52,9 @@ confirmación con el modelo original.
     reintente (un `retryTest(...)` de la casa, un bucle que repite la prueba): búscalos en el diff, porque esconden
     intermitentes.
 
-Revisor opus `xhigh` cuando la tarea toca seguridad, esquema, permisos, propiedad, sesión, aislamiento o contrato,
-o fija un patrón nuevo que otras heredarán (p. ej. componentes base). En las de seguridad y datos responde además
-explícitamente: «¿puede un usuario u organización ver o escribir datos de otro?» y «¿puede alguien escalar
-privilegios?».
+Revisor opus `high` solo cuando la tarea toca seguridad, permisos, sesión o aislamiento entre usuarios u
+organizaciones; el resto, sonnet `high` (`roles.md`). En las de seguridad y datos responde además explícitamente:
+«¿puede un usuario u organización ver o escribir datos de otro?» y «¿puede alguien escalar privilegios?».
 
 El revisor escribe el informe en un fichero (scratchpad o worktree sin versionar), por gravedad, cada hallazgo con
 fichero y línea, por qué importa y la corrección concreta, y **responde solo con la ruta y el recuento por
@@ -76,7 +75,7 @@ la letra. Comprueba **con herramientas, no de memoria**:
 6. Huecos respecto a lo que la spec exige para el hito.
 7. Pasos ambiguos donde el implementador tendría que adivinar algo que importa; un «valorar» o un «o bien» es un
    hallazgo.
-8. Que cada tarea fija el modelo de implementador y revisor y cabe en el 55 % del contexto.
+8. Que cada tarea fija el modelo de implementador y revisor y cabe en unos 100 k tokens de contexto.
 
 No modifica el repo: informe por gravedad en el scratchpad y responde solo con la ruta y el recuento por gravedad.
 No aplica correcciones: las aplica el planificador a partir de su informe, en el sitio (sin addendums), con las

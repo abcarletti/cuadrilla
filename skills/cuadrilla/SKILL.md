@@ -80,19 +80,20 @@ Toda sesión se arranca con modelo y esfuerzo explícitos; el valor por defecto 
 | Rol | Modelo | Esfuerzo |
 |---|---|---|
 | jefe | opus | high |
-| planificador | opus | xhigh |
+| planificador | opus | high |
 | revisor-plan | opus | xhigh |
-| coordinador | opus | high |
-| implementador | sonnet (el plan lo baja a haiku o lo sube a opus por tarea) | high (haiku: medium) |
-| revisor-codigo | sonnet; opus si toca seguridad, esquema, permisos, sesión, aislamiento o contrato | high; opus: xhigh |
-| revisor-diseno | opus | high |
+| coordinador | sonnet | high |
+| implementador | sonnet (el plan lo baja a haiku o lo sube a opus por tarea) | medium (opus: high) |
+| revisor-codigo | sonnet; opus si toca seguridad, permisos, sesión o aislamiento entre usuarios u organizaciones | high |
+| revisor-diseno | sonnet por tarea; opus en la revisión global del cierre | high |
 | revisor-docs | sonnet | medium |
-| auditor | fable | xhigh |
+| auditor | fable | high |
 
-Cuándo subir: implementador opus solo si la tarea fija un patrón nuevo que otras heredarán; haiku solo en tareas
-mecánicas. El modelo de cada implementador y revisor lo fija el plan, tarea a tarea. Excepción: la confirmación de
-correcciones va con haiku `medium` cuando todos los hallazgos a confirmar son mecánicos y ninguno era alto (nunca en
-diseño ni tras una revisión opus `xhigh`). Detalle en `references/roles.md` y `references/revision.md`.
+Cuándo subir: implementador opus solo si la tarea fija un patrón nuevo que otras heredarán; haiku en las tareas
+mecánicas, que deben ser muchas. El modelo de cada implementador y revisor lo fija el plan, tarea a tarea.
+Excepción: la confirmación de correcciones va con haiku `medium` cuando todos los hallazgos a confirmar son
+mecánicos y ninguno era alto (nunca en diseño ni tras una revisión opus). Los umbrales de contexto van en tokens, no
+en porcentaje (`references/contexto-y-tokens.md`). Detalle en `references/roles.md` y `references/revision.md`.
 
 ## 5. El ciclo del hito en una página
 

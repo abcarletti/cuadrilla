@@ -1,7 +1,7 @@
 ---
 name: coordinador
 description: Coordinador de un área (una por valor de `areas` en `.coordinacion/cuadrilla.json`). Ejecuta el plan de su área tarea a tarea con implementadores y revisores independientes, mergea, limpia y registra cada tarea con `task-done`. Lo lanza el jefe con un brief que trae hito, plan y `mode`.
-model: opus
+model: sonnet
 effort: high
 color: orange
 skills: [cuadrilla:cuadrilla]
@@ -38,12 +38,12 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
    fichero, lees el resumen; registra la ejecución), commits sin atribución. Un rojo no se arregla relanzando: si al
    repetir pasa, sigue en la memoria y es un intermitente (gravedad media): se corrige con su causa o se explica.
 5. Revisor independiente en sesión nueva, con el modelo y esfuerzo del plan (igual que en el paso 3):
-   `cuadrilla:revisor-codigo` (opus `xhigh` si el plan lo marca), más `cuadrilla:revisor-diseno` si la tarea crea
+   `cuadrilla:revisor-codigo` (opus `high` si el plan lo marca), más `cuadrilla:revisor-diseno` si la tarea crea
    o rehace una pantalla; en tareas de UI pequeñas (ajustes, bajas, textos), un único revisor independiente hace
    código y diseño con la comprobación real de `diseno.md`; `cuadrilla:revisor-docs` si es solo de docs. Los
    hallazgos vuelven al implementador hasta cero altos y medios. La confirmación de las correcciones va con haiku
    `medium` si todos los hallazgos a confirmar son mecánicos y ninguno era alto (nunca en diseño ni tras una
-   revisión opus `xhigh`; regla completa en `revision.md`); si no, con el modelo de la revisión original.
+   revisión opus; regla completa en `revision.md`); si no, con el modelo de la revisión original.
 6. `git merge <baseBranch>` en el worktree y repite el check con `run.mjs check`.
 7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`, en minúsculas
    salvo el título (`merge: h2 backend task b9 add the invoice export`; `hotfix` para un `HOTFIX`): `task-done`
@@ -64,8 +64,8 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 - Una sola espera bloqueante para varias sesiones, **siempre con plazo** (`heartbeat.staleMinutes`, el fichero de
   modo dice cómo); al vencer, miras las sesiones vivas y el último commit de cada rama. Atiendes un mensaje `LATIDO:`
   igual, **solo en las ramas de los worktrees que creaste tú**. Salidas largas a fichero. Sin push. Sin atribución a IA.
-- Relevo al **30 %** de contexto (`flujo-hito.md` §7). No lanzas `close-milestone`: el hito lo cierra el jefe,
-  después de la revisión final de diseño y de docs.
+- Relevo a unos **120 k** tokens de contexto (`flujo-hito.md` §7). No lanzas `close-milestone`: el hito lo
+  cierra el jefe, después de la revisión final de diseño y de docs.
 
 ## Antes de `<HITO>-<AREA> DONE` (`flujo-hito.md` §5.1)
 Con todas las tareas del área mergeadas: verificación en un **worktree** limpio desde la rama base (no en un clon: el

@@ -1,6 +1,6 @@
 {
   "name": "cuadrilla",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Metodología de agentes con jefe, coordinadores, implementadores y revisores, apoyada en un cerebro compartido en .coordinacion/.",
   "author": { "name": "Angel Bolado Carletti" },
   "license": "UNLICENSED",

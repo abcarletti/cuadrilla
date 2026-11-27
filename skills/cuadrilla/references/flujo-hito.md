@@ -30,13 +30,13 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    por área con coordinador; interfaces explícitas entre áreas (el contrato es la frontera). Cada API y versión
    citada se verifica con herramientas y la huella de dependencias se mide en un módulo de prueba.
 4. Tamaño: tareas medias (cada una tiene un coste fijo de arranque, lectura y revisión); lo del mismo tema o fichero
-   va junto. Cada tarea debe caber en el 55 % del contexto de su implementador.
+   va junto. Cada tarea debe caber en unos 100 k tokens de contexto de su implementador.
 5. Revisión independiente del plan (`cuadrilla:revisor-plan`, ver `revision.md`). Las correcciones las aplica el
    planificador a partir del informe, con las decisiones del jefe sobre las opciones abiertas; el jefe **lee el
    diff**. Hitos pequeños: una pasada; hitos con pieza
    central: dos planificadores y dos pasadas.
 6. Commit de los planes. Brief de cada coordinador: el agente `cuadrilla:coordinador` más hito, plan, tareas,
-   dependencias entre áreas, revisores opus por tarea, el `mode` del preflight (el coordinador carga el mismo
+   dependencias entre áreas, el modelo de cada revisor por tarea, el `mode` del preflight (el coordinador carga el mismo
    fichero de modo de la tabla de `SKILL.md` §2 para lanzar y esperar a implementadores y revisores, que no lanzan a nadie) y los añadidos de
    `.coordinacion/briefs/`.
 7. **Abrir el hito**, tras commitear los planes y antes de lanzar a nadie: en el árbol principal, limpio y en la
@@ -94,7 +94,7 @@ formada. La prosa con esas palabras va encima del marcador o en minúsculas.
    (`clean-check`), y termina con `<HITO>-<AREA> DONE` y su resumen de 10 líneas. Un coordinador no sabe si es el
    último ni cierra el hito: no lanza `close-milestone`.
 2. Con todas las áreas en DONE, el jefe encarga, si el hito tiene UI, la revisión estricta de diseño de **toda** la
-   app antes de enseñarla (`cuadrilla:revisor-diseno`, `diseno.md`) y, siempre, la pasada de docs
+   app antes de enseñarla (`cuadrilla:revisor-diseno` con opus `high`, `diseno.md`) y, siempre, la pasada de docs
    (`cuadrilla:revisor-docs`) sobre `.coordinacion/`, spec y docs frente al código. Los hallazgos se corrigen con
    tareas `fix/` de un coordinador (mergeadas y registradas con `task-done` como cualquier tarea) hasta que ninguna
    de las dos tenga altos ni medios.
