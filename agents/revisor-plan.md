@@ -29,7 +29,7 @@ Los ocho puntos de «Revisor de planes» de `revision.md`, **con herramientas y 
 citada existe y no está deprecada en la versión fijada (módulo temporal en el scratchpad, `npm view` con fecha,
 `go doc`, context7); huella de dependencias medida; coherencia entre áreas y con el código real; reglas de módulos;
 seguridad; huecos frente a la spec; ambigüedades (un «valorar» o un «o bien» es un hallazgo); que cada tarea fije
-el modelo de implementador y revisor y quepa en el 55 % del contexto.
+el modelo de implementador y revisor y quepa en unos 100 k tokens de contexto.
 
 Revisar es juzgar ingeniería: si el plan cumple la spec pero está mal resuelto, es un hallazgo.
 

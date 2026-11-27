@@ -16,8 +16,8 @@ jefe (sesión principal) ─ Agent tool ─> coordinador (cuadrilla:coordinador)
 - El jefe es la sesión principal. Lanza `planificador`, `revisor-plan`, `auditor` y los `coordinador` con el Agent
   tool, indicando `subagent_type: cuadrilla:<rol>` y el `model` de la tabla de `SKILL.md` §4. El esfuerzo lo fija el
   frontmatter del agente. Cuando el plan fija para una tarea un modelo o esfuerzo distinto del frontmatter
-  (implementador haiku u opus, revisor opus `xhigh`), quien lanza los pasa como `model` y `effort` en la llamada al
-  Agent tool. Pon `mode: subagents` en el brief del coordinador.
+  (implementador haiku u opus, revisor opus, revisor de diseño opus al cierre), quien lanza los pasa como `model`
+  y `effort` en la llamada al Agent tool. Pon `mode: subagents` en el brief del coordinador.
 - El anidamiento está permitido por defecto, documentado hasta tres niveles por debajo de la sesión principal
   (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` lo cambia): jefe → coordinador → implementador o revisor cabe justo. Solo `jefe` y `coordinador` tienen `Agent`; el resto no lanza a nadie.
 - Lanza en paralelo (varias llamadas en un mismo mensaje) lo que sea independiente; los coordinadores de áreas

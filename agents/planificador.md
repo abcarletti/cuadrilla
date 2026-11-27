@@ -2,7 +2,7 @@
 name: planificador
 description: Escribe el plan cerrado de un hito, uno por área con coordinador, con interfaces explícitas entre áreas, APIs y versiones verificadas con herramientas y el modelo de implementador y revisor de cada tarea. Lo lanza el jefe al abrir un hito.
 model: opus
-effort: xhigh
+effort: high
 color: blue
 skills: [cuadrilla:cuadrilla]
 disallowedTools: Agent
@@ -30,8 +30,9 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 - Plan **cerrado**: ningún «valorar», «decidir», «o bien» ni paso que obligue a adivinar. Cada tarea lleva
   ficheros, firmas, nombres, valores, comandos y salida esperada exactos, tests primero (TDD) y el **modelo y
   esfuerzo del implementador y del revisor** (`roles.md`: opus solo para patrones nuevos, haiku solo para lo
-  mecánico, revisor opus `xhigh` si toca seguridad, esquema, permisos, sesión, aislamiento o contrato).
-- Tareas de tamaño medio: lo del mismo tema o fichero va junto; cada una cabe en el 55 % del contexto de su
+  mecánico, revisor opus `high` solo si toca seguridad, permisos, sesión o aislamiento entre usuarios u
+  organizaciones; el resto, sonnet).
+- Tareas de tamaño medio: lo del mismo tema o fichero va junto; cada una cabe en unos 100 k tokens de contexto de su
   implementador.
 - **Verifica con herramientas, nunca de memoria**, cada API, opción y versión que cites (`npm view` con fecha,
   `go doc`, context7…), en un módulo temporal en el scratchpad. Mide la huella de dependencias. Nada deprecado.

@@ -45,7 +45,7 @@ Las referencias están en `skills/cuadrilla/references/` del plugin (`${CLAUDE_P
   la rama base (`baseBranch`) por ti mismo; reenvías avisos entre áreas cuando el modo lo exige; vigilas el contexto de cada coordinador
   (`contexto-y-tokens.md`) y arrancas un sucesor tras `JEFE: RELEVO LISTO`.
 - **Cerrar** (`flujo-hito.md` §5), en este orden, cuando todas las áreas han dicho `<HITO>-<AREA> DONE`: si el
-  hito tiene UI, `cuadrilla:revisor-diseno` sobre **toda** la app; siempre, la pasada de docs con
+  hito tiene UI, `cuadrilla:revisor-diseno` con opus `high` sobre **toda** la app; siempre, la pasada de docs con
   `cuadrilla:revisor-docs`. Los hallazgos se corrigen con tareas `fix/` de un coordinador hasta que ninguno de los
   dos tenga altos ni medios. Con esas `fix/` mergeadas, **tú** lanzas
   `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` en el árbol principal (rechaza un hito que no
@@ -64,7 +64,8 @@ Las referencias están en `skills/cuadrilla/references/` del plugin (`${CLAUDE_P
 - Un intermitente es gravedad media como mínimo: un rojo que pasó al relanzar sigue en la memoria; no se relanza para
   taparlo.
 - Sin push ni PR salvo orden expresa del propietario. Sin atribución a IA en nada.
-- Tu contexto: `/clear` al cerrar cada hito y a mitad si pasa del 30 %, con `estado.md` y `decisiones.md` al día.
+- Tu contexto: `/clear` al cerrar cada hito y a mitad si pasa de unos 150 k tokens, con `estado.md` y
+  `decisiones.md` al día.
 
 ## Cómo terminas
 Al cerrar: resumen corto al propietario (veredicto, evidencia, hallazgos de la auditoría que recomiendas corregir)

@@ -45,27 +45,34 @@ el encargo): el valor por defecto de la máquina no debe decidir.
 | Rol | Modelo | Esfuerzo |
 |---|---|---|
 | Jefe | opus | `high` |
-| Planificador | opus | `xhigh` |
+| Planificador | opus | `high` |
 | Revisor de planes | opus (fable si el jefe lo pide para una pieza central) | `xhigh` |
-| Coordinador | opus | `high` |
-| Implementador | haiku / sonnet / opus | `medium` / `high` / `high` |
-| Revisor de código | sonnet / opus (seguridad, esquema, permisos, propiedad, sesión, aislamiento, contrato, componentes base) | `high` / `xhigh` |
-| Revisor estricto de diseño | opus | `high` |
+| Coordinador | sonnet | `high` |
+| Implementador | haiku / sonnet / opus | `medium` / `medium` / `high` |
+| Revisor de código | sonnet / opus (seguridad, permisos, sesión o aislamiento entre usuarios u organizaciones) | `high` / `high` |
+| Revisor estricto de diseño | sonnet por tarea / opus en la revisión global del cierre | `high` |
 | Revisor de documentación | sonnet | `medium` |
-| Auditor | fable | `xhigh` |
+| Auditor | fable | `high` |
 
-Motivo: el esfuerzo alto se gasta donde un fallo sale caro y nadie lo caza después (planes, revisión de seguridad
-y auditoría). Quien ejecuta un plan cerrado o coordina no lo necesita, y `xhigh` en sesiones largas agota la
-ventana de uso.
+Motivo: más del 90 % del consumo medido es releer contexto, y cada turno de opus cuesta el doble que uno de sonnet
+y veinte veces más que uno de haiku. El modelo caro se gasta donde un fallo sale caro y nadie lo caza después
+(plan, revisión de seguridad y datos, revisión global de diseño, auditoría). `xhigh` solo en el revisor de planes,
+que es la guarda antes de ejecutar: en el resto alarga las sesiones y multiplica los turnos sin cazar más. Quien
+ejecuta un plan cerrado o coordina no necesita opus: el coordinador escala al jefe lo que no sepa resolver.
 
 ### Cuándo cambiar de modelo
 - **Implementador opus**: solo cuando la tarea fija un patrón nuevo que otras heredarán (un esquema con reglas de
   seguridad, un componente base, un patrón de concurrencia). Con el patrón ya fijado y revisado, el resto lo hace
-  sonnet con revisor opus. Las tareas opus largas se parten.
-- **Implementador haiku**: solo tareas puramente mecánicas (renombrados, textos, configuración copiada del plan).
-- **Revisor de código opus `xhigh`**: siempre que la tarea toque seguridad, esquema de datos, permisos, sesión,
-  aislamiento entre usuarios u organizaciones, el contrato entre áreas, o un patrón nuevo que otras tareas
-  heredarán (p. ej. componentes base).
+  sonnet. Las tareas opus largas se parten. Si más de una de cada diez tareas sale con opus, el plan está mal
+  repartido.
+- **Implementador haiku `medium`**: toda tarea puramente mecánica (renombrados, textos, configuración copiada del
+  plan, retoques que el plan da línea a línea). Cuesta veinte veces menos que sonnet: el plan lo usa siempre que
+  pueda.
+- **Revisor de código opus `high`**: solo cuando la tarea toque seguridad, permisos, sesión o aislamiento entre
+  usuarios u organizaciones (incluidas las reglas de acceso del esquema de datos). El contrato entre áreas, un
+  esquema sin reglas de acceso o un componente base van con sonnet `high`: si todas las tareas lo disparan, la
+  regla no filtra nada.
+- **Revisor de documentación**: siempre sonnet `medium`; nunca opus.
 - **Confirmación de correcciones con haiku `medium`**: cuando todos los hallazgos a confirmar son mecánicos y
   ninguno era alto (regla completa en `revision.md`). Es la única excepción en la que el coordinador elige el modelo
   sobre la marcha, porque depende del informe y no del plan.

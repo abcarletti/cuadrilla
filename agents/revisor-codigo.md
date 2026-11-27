@@ -1,6 +1,6 @@
 ---
 name: revisor-codigo
-description: Revisor de código independiente de una tarea antes de su merge, con la checklist de la cuadrilla. Escribe el informe a fichero y responde solo con la ruta y el recuento por gravedad. Lo lanza el coordinador en una sesión nueva por tarea (opus xhigh si toca seguridad, esquema, permisos, sesión, aislamiento o contrato).
+description: Revisor de código independiente de una tarea antes de su merge, con la checklist de la cuadrilla. Escribe el informe a fichero y responde solo con la ruta y el recuento por gravedad. Lo lanza el coordinador en una sesión nueva por tarea (opus high si toca seguridad, permisos, sesión o aislamiento de datos).
 model: sonnet
 effort: high
 color: red

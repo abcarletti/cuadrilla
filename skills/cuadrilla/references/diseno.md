@@ -25,7 +25,7 @@ eso hay un revisor estricto de diseño independiente.
    web. Un hallazgo se corrige; solo se ignora con `impeccable ignores` y motivo, y se dice en la revisión.
 
 ## Revisor estricto de diseño
-- Sesión independiente (`cuadrilla:revisor-diseno`, opus `high`) en **cada tarea que crea o rehace una pantalla**,
+- Sesión independiente (`cuadrilla:revisor-diseno`, sonnet `high`) en **cada tarea que crea o rehace una pantalla**,
   además del revisor de código. En tareas de UI pequeñas (ajustes, bajas, textos), un único revisor independiente
   hace código y diseño con las mismas skills y la misma comprobación real.
 - Trabaja sobre la app real en las anchuras y temas de arriba, con `impeccable` y `web-design-guidelines`.
