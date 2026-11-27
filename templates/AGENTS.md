@@ -33,7 +33,8 @@ Salen de `.coordinacion/cuadrilla.json`; si cambian allí, se cambian aquí en e
 - Stress (`commands.stress`): `<<comando de stress, o «pendiente de H0»>>`.
 - Arranque en local: <<comandos para levantar dependencias, API, web o app móvil>>.
 - Guardas de cuadrilla, desde la raíz del árbol principal:
-  - `node .coordinacion/scripts/task-done.mjs --task "<ÁREA> TASK <id>"`: justo tras cada merge, en la rama base; escribe la línea `DONE` con evidencia.
+  - `node .coordinacion/scripts/task-merge.mjs --task "<ÁREA> TASK <id>" --milestone <H#> --branch <rama> --title "<título>"`: cierre de una tarea revisada, en la rama base; mergea con el asunto correcto, borra worktree y rama y lanza `task-done`.
+  - `node .coordinacion/scripts/task-done.mjs --task "<ÁREA> TASK <id>"`: justo tras cada merge, en la rama base; escribe la línea `DONE` con evidencia (`task-merge` ya lo lanza).
   - `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>`: cierre de hito, lo lanza el jefe y rechaza un hito no abierto; escribe la evidencia y la línea `CERRADO`.
   - `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>`: apertura de hito, la lanza el jefe en la rama base antes de crear las ramas de las tareas; escribe la línea `ABIERTO` con su evidencia.
   - `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H#>`: reabre un hito cerrado si entró código después o cayó un rojo; escribe la línea `REABIERTO`.

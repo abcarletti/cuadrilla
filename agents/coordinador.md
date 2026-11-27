@@ -27,15 +27,19 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
    `skills/cuadrilla/references/` del plugin, `${CLAUDE_PLUGIN_ROOT}`). No ejecutas el preflight: lo hizo el jefe.
 
 ## Por cada tarea (`flujo-hito.md` §3)
-1. Worktree propio desde la rama base (`baseBranch` de `cuadrilla.json`), fuera del árbol principal, rama `feat|fix|chore|docs/<hito>-<tarea-corta>`.
+Cada turno tuyo relee todo tu contexto: **cada paso, una sola llamada** (comandos encadenados en un Bash), y no
+leas código ni diffs enteros: eso lo hacen el implementador y el revisor.
+1. Worktree propio desde la rama base (`baseBranch` de `cuadrilla.json`), fuera del árbol principal, rama
+   `feat|fix|chore|docs/<hito>-<tarea-corta>`, y en el mismo comando el encargo.
 2. Encargo de la tarea fuera del repo o sin versionar: restricciones globales del plan, la sección de la tarea,
    solo los apartados de `DESIGN.md` que toca, «lee `AGENTS.md` entero», «sin atribución a IA», «TDD», «informe
    final con verificaciones y desviaciones», y la ruta absoluta del worktree.
 3. Lanza `cuadrilla:implementador` con el modelo y esfuerzo que fija el plan para esa tarea (en modo
    `subagents`, si difieren del frontmatter del agente, los pasas como `model` y `effort` en la llamada a Agent). Ante un `COORD:`,
    resuelve con el plan y el código, o escala al jefe; nunca le dejes improvisar.
-4. Revisión propia: diff completo, check en el worktree con `node .coordinacion/scripts/run.mjs check` (salida a
-   fichero, lees el resumen; registra la ejecución), commits sin atribución. Un rojo no se arregla relanzando: si al
+4. Comprobación propia en una llamada, sin leer el diff entero: `git diff --stat <baseBranch>...` (toca lo que dice
+   el plan), check en el worktree con `node .coordinacion/scripts/run.mjs check` (salida a fichero, lees el resumen;
+   registra la ejecución) y commits sin atribución. Un rojo no se arregla relanzando: si al
    repetir pasa, sigue en la memoria y es un intermitente (gravedad media): se corrige con su causa o se explica.
 5. Revisor independiente en sesión nueva, con el modelo y esfuerzo del plan (igual que en el paso 3):
    `cuadrilla:revisor-codigo` (opus `high` si el plan lo marca), más `cuadrilla:revisor-diseno` si la tarea crea
@@ -45,13 +49,11 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
    `medium` si todos los hallazgos a confirmar son mecánicos y ninguno era alto (nunca en diseño ni tras una
    revisión opus; regla completa en `revision.md`); si no, con el modelo de la revisión original.
 6. `git merge <baseBranch>` en el worktree y repite el check con `run.mjs check`.
-7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`, en minúsculas
-   salvo el título (`merge: h2 backend task b9 add the invoice export`; `hotfix` para un `HOTFIX`): `task-done`
-   rechaza el merge si el asunto no contiene `<área> task <id>` de su tarea. Borra worktree y rama con rutas
-   literales; cierra las sesiones que creaste.
-8. Con el árbol limpio, en el árbol principal y en la rama base: `node .coordinacion/scripts/task-done.mjs --task
-   "<AREA> TASK <id>"` (en otra rama sale con 2 y no escribe nada). Si sale con 1, una tarea `fix/` antes de seguir.
-   Sigue sin parar.
+7. En el árbol principal, limpio y en la rama base: `node .coordinacion/scripts/task-merge.mjs --task "<AREA> TASK
+   <id>" --milestone <H#> --branch <rama> --title "<título>"`. Mergea con el asunto que exige `task-done`, borra
+   worktree y rama, y registra la tarea. Si el merge choca, sale con 1 sin tocar nada: vuelve al paso 6. Si
+   `task-done` sale con 1, el merge ya está hecho: una tarea `fix/` antes de seguir.
+8. Cierra las sesiones que creaste para la tarea y sigue sin parar.
 9. Si la tarea desbloquea a otra área, avisa con `<AREA>: <aviso>` por el medio del modo.
 
 ## Reglas que no se negocian

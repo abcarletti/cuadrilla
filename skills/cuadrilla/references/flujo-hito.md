@@ -29,10 +29,15 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    firmas, nombres, valores, comandos y salida esperada exactos, y el modelo del implementador y del revisor. Un plan
    por área con coordinador; interfaces explícitas entre áreas (el contrato es la frontera). Cada API y versión
    citada se verifica con herramientas y la huella de dependencias se mide en un módulo de prueba.
+   **Con varias áreas, un planificador por área**, en paralelo, cada uno con su área, la ruta de su plan y el
+   contrato entre áreas: una sola sesión que escribe todos los planes acaba releyendo el código de todas las áreas
+   en cada turno. Si la spec no fija el contrato, lo escribe primero el planificador del área que lo expone (p. ej.
+   el backend) y los demás arrancan con él ya commiteado.
 4. Tamaño: tareas medias (cada una tiene un coste fijo de arranque, lectura y revisión); lo del mismo tema o fichero
    va junto. Cada tarea debe caber en unos 100 k tokens de contexto de su implementador.
-5. Revisión independiente del plan (`cuadrilla:revisor-plan`, ver `revision.md`). Las correcciones las aplica el
-   planificador a partir del informe, con las decisiones del jefe sobre las opciones abiertas; el jefe **lee el
+5. Revisión independiente del plan (`cuadrilla:revisor-plan`, ver `revision.md`), de todos los planes juntos para
+   ver la coherencia entre áreas. Las correcciones las aplica el planificador de cada área en su plan a partir del
+   informe, con las decisiones del jefe sobre las opciones abiertas; el jefe **lee el
    diff**. Hitos pequeños: una pasada; hitos con pieza
    central: dos planificadores y dos pasadas.
 6. Commit de los planes. Brief de cada coordinador: el agente `cuadrilla:coordinador` más hito, plan, tareas,
@@ -53,30 +58,36 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    Vigila el contexto de cada coordinador (`contexto-y-tokens.md`).
 
 ## 3. Ejecutar (coordinador, por tarea)
-1. Worktree propio desde la rama base (`baseBranch`; `superpowers:using-git-worktrees` o el comando del modo), fuera del árbol
-   principal, con rama `feat|fix|chore|docs/<hito>-<tarea-corta>`.
-2. Encargo de la tarea (fuera del repo o sin versionar): restricciones globales del plan, la sección de la tarea,
+Cada turno del coordinador relee todo su contexto, así que **cada paso es una sola llamada**: los comandos de un
+mismo paso van encadenados en un único Bash, y no se lee nada que no vaya a cambiar una decisión.
+1. Worktree propio desde la rama base (`baseBranch`), fuera del árbol principal, con rama
+   `feat|fix|chore|docs/<hito>-<tarea-corta>`, y en el mismo comando el encargo de la tarea (fuera del repo o sin
+   versionar).
+2. El encargo lleva: restricciones globales del plan, la sección de la tarea,
    solo los apartados de `DESIGN.md` que toca, «lee `AGENTS.md` entero», «sin atribución a IA», «TDD», «informe
    final con verificaciones y desviaciones».
 3. Implementador con el modelo y esfuerzo que fija el plan. Si escala con `COORD:`, el coordinador resuelve con el
    plan y el código o escala al jefe; nunca deja que improvise.
-4. Revisión propia del coordinador: diff completo, check en el worktree con
-   `node .coordinacion/scripts/run.mjs check` (ejecuta `commands.check` y lo registra en la memoria, §8), commits sin
-   atribución. Un rojo no se «arregla» relanzando: si al repetir pasa, el rojo sigue en la memoria y es un
+4. Comprobación propia del coordinador, en una llamada y **sin leer el diff entero** (eso es trabajo del revisor):
+   `git diff --stat <baseBranch>...` para ver que la tarea toca lo que dice el plan, check en el worktree con
+   `node .coordinacion/scripts/run.mjs check` (ejecuta `commands.check` y lo registra en la memoria, §8) y commits
+   sin atribución. Un rojo no se «arregla» relanzando: si al repetir pasa, el rojo sigue en la memoria y es un
    intermitente (gravedad media): hotfix con su causa o, si fue del entorno, `runs.mjs explain` con su motivo.
 5. Revisor independiente (sesión nueva) con la checklist; revisor de diseño si crea o rehace una pantalla. Los
    hallazgos vuelven al implementador hasta que no quede ninguno alto ni medio. Si todos los hallazgos a confirmar
    son mecánicos, la confirmación va con haiku `medium` (`revision.md`).
 6. Integrar la rama base en el worktree (`git merge <baseBranch>`) y repetir el check con `run.mjs check`. Mismas
    reglas: un rojo no se arregla relanzando; se corrige con su causa o se explica.
-7. En el árbol principal: `git merge --no-ff <rama> -m "merge: <hito> <área> task <id> <título>"`, todo en
-   minúsculas salvo el título (`merge: h2 backend task b9 add the invoice export`; `hotfix` en lugar de `task` para
-   un `HOTFIX`). `task-done` rechaza un merge cuyo asunto no contenga `<área> task <id>` de su tarea, para no
-   registrar el merge de otro coordinador. Borrar worktree y rama (`git worktree remove`, `git branch -d`); cerrar
-   las sesiones que creó.
-8. Justo después, con el árbol limpio, en el árbol principal y en la rama base:
-   `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`. En otra rama (o con HEAD desacoplado) sale
-   con 2 y no escribe nada. Si sale con 1 (p. ej. e2e en rojo), se corrige con una tarea `fix/` antes de seguir. Sigue sin parar.
+7. En el árbol principal, limpio y en la rama base, una sola orden:
+   `node .coordinacion/scripts/task-merge.mjs --task "<AREA> TASK <id>" --milestone <H#> --branch <rama> --title "<título>"`.
+   Hace el merge `--no-ff` con el asunto `merge: <hito> <área> task <id> <título>`, en minúsculas salvo el título
+   (`merge: h2 backend task b9 add the invoice export`; `hotfix` para un `HOTFIX`), borra el worktree y la rama y
+   lanza `task-done`, que registra la tarea. Si el merge choca, lo aborta y sale con 1 sin tocar nada: se integra la
+   base en el worktree y se repite el paso 6. Si `task-done` sale con 1 (p. ej. e2e en rojo), el merge ya está
+   hecho: se corrige con una tarea `fix/` antes de seguir. A mano, el equivalente es el merge con ese asunto, borrar
+   worktree y rama y `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`, que rechaza un merge cuyo
+   asunto no nombre su tarea.
+8. Cerrar las sesiones que creó para la tarea y seguir sin parar.
 9. Avisos entre áreas cuando una tarea desbloquea a otra (`<AREA>: <aviso>`).
 
 ## 4. Registrar una tarea
