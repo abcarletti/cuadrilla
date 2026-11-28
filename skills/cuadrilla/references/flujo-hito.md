@@ -34,12 +34,15 @@ detector de impeccable…), el siguiente hito es el H0 y se ejecuta con este mis
    en cada turno. Si la spec no fija el contrato, lo escribe primero el planificador del área que lo expone (p. ej.
    el backend) y los demás arrancan con él ya commiteado.
 4. Tamaño: tareas medias (cada una tiene un coste fijo de arranque, lectura y revisión); lo del mismo tema o fichero
-   va junto. Cada tarea debe caber en unos 100 k tokens de contexto de su implementador.
+   va junto. Cada tarea debe caber en unos 100 k tokens de contexto de su implementador, y cada plan tiene **como
+   mucho 10 tareas**: si salen más, el hito se parte. Implementador opus **como mucho en una tarea por hito**.
 5. Revisión independiente del plan (`cuadrilla:revisor-plan`, ver `revision.md`), de todos los planes juntos para
    ver la coherencia entre áreas. Las correcciones las aplica el planificador de cada área en su plan a partir del
    informe, con las decisiones del jefe sobre las opciones abiertas; el jefe **lee el
    diff**. Hitos pequeños: una pasada; hitos con pieza
-   central: dos planificadores y dos pasadas.
+   central: dos planificadores y dos pasadas, siempre con opus (fable solo en el auditor). Si una respuesta del
+   propietario llega con los planes ya escritos, el planificador **edita** solo las tareas afectadas y el revisor
+   revisa solo ese diff; nunca se rehace un plan entero.
 6. Commit de los planes. Brief de cada coordinador: el agente `cuadrilla:coordinador` más hito, plan, tareas,
    dependencias entre áreas, el modelo de cada revisor por tarea, el `mode` del preflight (el coordinador carga el mismo
    fichero de modo de la tabla de `SKILL.md` §2 para lanzar y esperar a implementadores y revisores, que no lanzan a nadie) y los añadidos de
@@ -147,7 +150,8 @@ formada. La prosa con esas palabras va encima del marcador o en minúsculas.
 - El transporte (panel, `hc send`, notificación del subagente) lo da el fichero de modo.
 
 ## 7. Relevo
-Cuando un agente se acerca a su umbral de contexto (`contexto-y-tokens.md`):
+Un coordinador hace el relevo **cada 3 tareas mergeadas**, o antes si el jefe se lo pide porque ve su contexto por
+encima de la referencia (`contexto-y-tokens.md`):
 1. Termina lo que tiene en revisión y no lanza nada nuevo.
 2. Escribe en su plan una sección «Relevo del coordinador»: tareas hechas y pendientes, reglas de ejecución, notas
    para tareas futuras, acuerdos con otras áreas, trampas aprendidas.

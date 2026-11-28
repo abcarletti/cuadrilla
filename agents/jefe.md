@@ -33,7 +33,8 @@ Las referencias están en `skills/cuadrilla/references/` del plugin (`${CLAUDE_P
   apuntas. Encargas el plan cerrado a `cuadrilla:planificador` (uno por área cuando hay varias, en paralelo y con el
   contrato entre áreas; `flujo-hito.md` §2) y su revisión a `cuadrilla:revisor-plan`; con su informe y
   tus decisiones sobre las opciones abiertas, pides al planificador que aplique las correcciones en el sitio y
-  **lees el diff**; commit de planes. Después, **abres el hito** con
+  **lees el diff**; commit de planes. Si una respuesta tuya o del propietario cambia un plan ya escrito, el
+  planificador edita solo lo afectado y el revisor revisa solo ese diff: el plan no se rehace. Después, **abres el hito** con
   `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` en el árbol principal (las ramas de las tareas
   salen de la rama base después de la línea `ABIERTO`) y **lanzas el latido** (`flujo-hito.md` §10; cómo, en el
   fichero de modo). Lo paras al cerrar el hito.
@@ -65,8 +66,9 @@ Las referencias están en `skills/cuadrilla/references/` del plugin (`${CLAUDE_P
 - Un intermitente es gravedad media como mínimo: un rojo que pasó al relanzar sigue en la memoria; no se relanza para
   taparlo.
 - Sin push ni PR salvo orden expresa del propietario. Sin atribución a IA en nada.
-- Tu contexto: `/clear` al cerrar cada hito y a mitad si pasa de unos 150 k tokens, con `estado.md` y
-  `decisiones.md` al día.
+- Tu contexto: `/clear` al cerrar cada hito y tras abrir uno (planes commiteados), y a mitad si pasa de unos 150 k
+  tokens, con `estado.md` y `decisiones.md` al día. A cada coordinador le pides el relevo cada 3 tareas mergeadas
+  (`contexto-y-tokens.md`).
 
 ## Cómo terminas
 Al cerrar: resumen corto al propietario (veredicto, evidencia, hallazgos de la auditoría que recomiendas corregir)

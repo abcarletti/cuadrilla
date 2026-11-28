@@ -75,9 +75,12 @@ la letra. Comprueba **con herramientas, no de memoria**:
 6. Huecos respecto a lo que la spec exige para el hito.
 7. Pasos ambiguos donde el implementador tendría que adivinar algo que importa; un «valorar» o un «o bien» es un
    hallazgo.
-8. Que cada tarea fija el modelo de implementador y revisor y cabe en unos 100 k tokens de contexto.
+8. Que cada tarea fija el modelo de implementador y revisor y cabe en unos 100 k tokens de contexto, que el plan no
+   pasa de 10 tareas y que hay como mucho una tarea con implementador opus en el hito.
 
-No modifica el repo: informe por gravedad en el scratchpad y responde solo con la ruta y el recuento por gravedad.
+Lee solo los planes, las secciones de la spec que citan y los ficheros y APIs que nombran, con `rg` y por rangos de
+líneas; verifica todas las APIs en un único módulo temporal. En una segunda pasada o tras una edición del plan,
+revisa solo el diff. No modifica el repo: informe por gravedad en el scratchpad y responde solo con la ruta y el recuento por gravedad.
 No aplica correcciones: las aplica el planificador a partir de su informe, en el sitio (sin addendums), con las
 decisiones que el jefe dé sobre las opciones abiertas y una pasada final de coherencia; el jefe lee el diff.
 

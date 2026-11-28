@@ -10,14 +10,20 @@ pierde nada si antes escribe lo que solo tiene en la cabeza.
 En **tokens**, no en porcentaje: con ventanas de 1M, un 30 % son 300 k releídos en cada turno. Medido en dos
 proyectos, más del 90 % del consumo es releer contexto en caché; la salida y el razonamiento son lo de menos.
 
-| Rol | Umbral |
-|---|---|
-| Coordinador | relevo a unos **120 k** tokens (`flujo-hito.md` §7) |
-| Jefe | `/clear` al cerrar cada hito, y a mitad si pasa de unos **150 k** (con `estado.md` y `decisiones.md` al día) |
-| Implementador y revisores | de un solo uso por tarea; la tarea debe caber en unos **100 k**. Si no cabe, está mal troceada y se parte en el plan |
+Un agente no ve cuántos tokens lleva, así que cada umbral va con una **regla que pueda contar**; la cifra en tokens
+es la referencia para el jefe y el propietario (`/context` o la barra de estado). Medido en un proyecto real: sin
+reglas contables, coordinadores a 335 k, planificadores a 720 k y revisores de planes a 520 k.
 
-El contexto se lee en tokens con `/context` o en la barra de estado. El jefe vigila el de cada coordinador en
-cada revisión de lote (cómo verlo depende del modo).
+| Rol | Regla contable | Referencia |
+|---|---|---|
+| Coordinador | relevo **cada 3 tareas mergeadas** (`flujo-hito.md` §7), o antes si el jefe ve más de 120 k | ~120 k |
+| Planificador | lee solo lo que cita el brief y los ficheros que tocan sus tareas (por rangos); **como mucho 10 tareas por plan**; escribe por bloques | ~150 k |
+| Revisor de planes | lee los planes, la spec citada y solo lo que los planes nombran (por rangos); un único módulo de verificación | ~150 k |
+| Jefe | `/clear` al cerrar cada hito y tras abrir uno (planes commiteados), con `estado.md` y `decisiones.md` al día | ~150 k |
+| Implementador y revisores | de un solo uso por tarea; la tarea debe caber en unos **100 k**. Si no cabe, está mal troceada y se parte en el plan | ~100 k |
+
+El jefe mira el contexto de cada coordinador en cada revisión de lote (cómo verlo depende del modo) y pide el relevo
+si pasa de la referencia aunque no toque por la cuenta.
 
 ## Reglas de ahorro
 
@@ -39,7 +45,10 @@ cada revisión de lote (cómo verlo depende del modo).
    coste fijo de arranque, lectura y revisión.
 7. **Planificación proporcionada.** Hitos pequeños o de correcciones: un planificador y una pasada del revisor de
    planes. Con varias áreas, un planificador por área en paralelo, no uno que lo escriba todo. Dos pasadas solo en
-   hitos con pieza central.
+   hitos con pieza central. Planificador y revisor de planes no exploran: leen lo que cita el brief y los ficheros
+   que nombran las tareas, con `rg` y por rangos de líneas, nunca directorios enteros. Si una respuesta del
+   propietario cambia algo de un plan ya escrito, se **edita** solo lo afectado y el revisor revisa solo ese diff;
+   el plan no se rehace.
 8. **Una llamada por paso.** Lo que se hace siempre junto (crear el worktree y escribir el encargo; comprobar
    `git diff --stat`, el check y los commits; mergear, limpiar y registrar con `task-merge`) va en un solo Bash.
    Cada llamada de más es un turno que relee todo el contexto.
