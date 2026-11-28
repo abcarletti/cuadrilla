@@ -17,7 +17,7 @@
 - **Revisor de planes** (`cuadrilla:revisor-plan`): busca lo que haría que un implementador construyera algo
   incorrecto siguiendo el plan al pie de la letra. No modifica el repo ni aplica correcciones: las aplica el
   planificador a partir de su informe, en el sitio (sin addendums). En hitos que fijan una pieza central de producto o de
-  datos, el jefe puede pedir un revisor de más nivel (fable) y dos pasadas.
+  datos, el jefe puede pedir dos pasadas (siempre opus: fable solo en el auditor).
 - **Coordinador** (`cuadrilla:coordinador`, uno por valor de `areas`): ejecuta el plan de su área tarea a tarea con
   implementadores, revisa, mergea, limpia y registra cada tarea con `task-done`. Decide lo técnico de su área y lo
   documenta; escala al jefe solo producto, datos o bloqueos. Es dueño de lo que su área expone a las otras (p. ej.
@@ -46,7 +46,7 @@ el encargo): el valor por defecto de la máquina no debe decidir.
 |---|---|---|
 | Jefe | opus | `high` |
 | Planificador | opus | `high` |
-| Revisor de planes | opus (fable si el jefe lo pide para una pieza central) | `xhigh` |
+| Revisor de planes | opus | `high` |
 | Coordinador | sonnet | `high` |
 | Implementador | haiku / sonnet / opus | `medium` / `medium` / `high` |
 | Revisor de código | sonnet / opus (seguridad, permisos, sesión o aislamiento entre usuarios u organizaciones) | `high` / `high` |
@@ -56,15 +56,16 @@ el encargo): el valor por defecto de la máquina no debe decidir.
 
 Motivo: más del 90 % del consumo medido es releer contexto, y cada turno de opus cuesta el doble que uno de sonnet
 y veinte veces más que uno de haiku. El modelo caro se gasta donde un fallo sale caro y nadie lo caza después
-(plan, revisión de seguridad y datos, revisión global de diseño, auditoría). `xhigh` solo en el revisor de planes,
-que es la guarda antes de ejecutar: en el resto alarga las sesiones y multiplica los turnos sin cazar más. Quien
+(plan, revisión de seguridad y datos, revisión global de diseño, auditoría). Ningún rol usa `xhigh`: alarga las
+sesiones y multiplica los turnos sin cazar más. **Fable solo en el auditor**, una vez por hito: ni el revisor de
+planes ni la revisión de seguridad suben a fable; si una pieza lo merece, dos pasadas de opus. Quien
 ejecuta un plan cerrado o coordina no necesita opus: el coordinador escala al jefe lo que no sepa resolver.
 
 ### Cuándo cambiar de modelo
 - **Implementador opus**: solo cuando la tarea fija un patrón nuevo que otras heredarán (un esquema con reglas de
   seguridad, un componente base, un patrón de concurrencia). Con el patrón ya fijado y revisado, el resto lo hace
-  sonnet. Las tareas opus largas se parten. Si más de una de cada diez tareas sale con opus, el plan está mal
-  repartido.
+  sonnet. Las tareas opus largas se parten. **Como mucho una tarea opus por hito**: si hacen falta más, el hito
+  fija demasiados patrones a la vez y se parte; las demás tareas que fijan algo van con sonnet `high`.
 - **Implementador haiku `medium`**: toda tarea puramente mecánica (renombrados, textos, configuración copiada del
   plan, retoques que el plan da línea a línea). Cuesta veinte veces menos que sonnet: el plan lo usa siempre que
   pueda.

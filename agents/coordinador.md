@@ -66,7 +66,8 @@ leas código ni diffs enteros: eso lo hacen el implementador y el revisor.
 - Una sola espera bloqueante para varias sesiones, **siempre con plazo** (`heartbeat.staleMinutes`, el fichero de
   modo dice cómo); al vencer, miras las sesiones vivas y el último commit de cada rama. Atiendes un mensaje `LATIDO:`
   igual, **solo en las ramas de los worktrees que creaste tú**. Salidas largas a fichero. Sin push. Sin atribución a IA.
-- Relevo a unos **120 k** tokens de contexto (`flujo-hito.md` §7). No lanzas `close-milestone`: el hito lo
+- Relevo **cada 3 tareas mergeadas** con `task-merge` (`flujo-hito.md` §7), o antes si el jefe te lo pide: no ves
+  tus tokens, pero sí cuántas tareas llevas. No lanzas `close-milestone`: el hito lo
   cierra el jefe, después de la revisión final de diseño y de docs.
 
 ## Antes de `<HITO>-<AREA> DONE` (`flujo-hito.md` §5.1)

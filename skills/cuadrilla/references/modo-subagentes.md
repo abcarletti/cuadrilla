@@ -62,5 +62,5 @@ pasa por el jefe, que lo reenvía en el brief o al relevar. Para continuar a un 
 le responde con `SendMessage` en lugar de lanzar uno nuevo.
 
 ## Relevo
-Un coordinador que llega a su umbral de contexto escribe el relevo, lo commitea y termina con
+Un coordinador al que le toca el relevo (cada 3 tareas mergeadas) escribe el relevo, lo commitea y termina con
 `JEFE: RELEVO LISTO`; el jefe lanza un `coordinador` nuevo con el plan y esa sección (`flujo-hito.md` §7).

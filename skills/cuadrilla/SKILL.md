@@ -75,7 +75,7 @@ Toda sesión se arranca con modelo y esfuerzo explícitos; el valor por defecto 
 |---|---|---|
 | jefe | opus | high |
 | planificador | opus | high |
-| revisor-plan | opus | xhigh |
+| revisor-plan | opus | high |
 | coordinador | sonnet | high |
 | implementador | sonnet (el plan lo baja a haiku o lo sube a opus por tarea) | medium (opus: high) |
 | revisor-codigo | sonnet; opus si toca seguridad, permisos, sesión o aislamiento entre usuarios u organizaciones | high |
@@ -83,11 +83,12 @@ Toda sesión se arranca con modelo y esfuerzo explícitos; el valor por defecto 
 | revisor-docs | sonnet | medium |
 | auditor | fable | high |
 
-Cuándo subir: implementador opus solo si la tarea fija un patrón nuevo que otras heredarán; haiku en las tareas
-mecánicas, que deben ser muchas. El modelo de cada implementador y revisor lo fija el plan, tarea a tarea.
-Excepción: la confirmación de correcciones va con haiku `medium` cuando todos los hallazgos a confirmar son
-mecánicos y ninguno era alto (nunca en diseño ni tras una revisión opus). Los umbrales de contexto van en tokens, no
-en porcentaje (`references/contexto-y-tokens.md`). Detalle en `references/roles.md` y `references/revision.md`.
+Cuándo subir: implementador opus solo si la tarea fija un patrón nuevo que otras heredarán, y **como mucho en una
+tarea por hito**; haiku en las tareas mecánicas, que deben ser muchas. Fable solo en el auditor. El modelo de cada
+implementador y revisor lo fija el plan, tarea a tarea. Excepción: la confirmación de correcciones va con haiku
+`medium` cuando todos los hallazgos a confirmar son mecánicos y ninguno era alto (nunca en diseño ni tras una revisión
+opus). Los umbrales de contexto van con reglas que el agente puede contar y su referencia en tokens
+(`references/contexto-y-tokens.md`). Detalle en `references/roles.md` y `references/revision.md`.
 
 ## 5. El ciclo del hito
 
@@ -105,7 +106,7 @@ Un coordinador termina su turno **solo** con una de estas líneas; el resto del 
 |---|---|---|
 | `JEFE: <pregunta, opciones y recomendación>` | coordinador → jefe | decisión de producto o datos |
 | `JEFE: BLOQUEADO <qué y qué se ha probado>` | coordinador → jefe | bloqueo real |
-| `JEFE: RELEVO LISTO` | coordinador → jefe | relevo escrito y commiteado (contexto en su umbral) |
+| `JEFE: RELEVO LISTO` | coordinador → jefe | relevo escrito y commiteado (cada 3 tareas mergeadas o a petición del jefe) |
 | `<HITO>-<AREA> DONE` + resumen de 10 líneas | coordinador → jefe | todas las tareas del área mergeadas |
 | `COORD: <qué>` | implementador → coordinador | hueco, incoherencia o bloqueo del plan |
 | `<AREA>: <aviso>` | coordinador → coordinador | p. ej. `BACKEND: contrato mergeado en la rama base (<sha>)` |
@@ -150,7 +151,7 @@ Todas en `${CLAUDE_SKILL_DIR}/references/`. Léelas cuando toque, no de golpe.
 | `revision.md` | revises un plan, una tarea o un cierre, o escribas el encargo de un revisor |
 | `buenas-practicas.md` | planifiques o revises datos, sesión, dependencias, contratos o tests |
 | `diseno.md` | la tarea toque interfaz (web o móvil) o se cierre un hito con UI |
-| `contexto-y-tokens.md` | lances o supervises sesiones largas, o un agente se acerque a su umbral de contexto |
+| `contexto-y-tokens.md` | lances o supervises sesiones largas, o toque un relevo |
 | `modo-hc.md` · `modo-herdr.md` · `modo-subagentes.md` | según `mode` del preflight (§2) |
 | `preflight.md` | el preflight salga con un código distinto de 0 |
 | `diagnostico.md` | lo usa `/cuadrilla:init` para diagnosticar y montar un proyecto |

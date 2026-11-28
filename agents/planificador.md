@@ -20,7 +20,9 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 1. `AGENTS.md` del proyecto entero; carga las skills de su sección «Stack de cuadrilla».
 2. `.coordinacion/`: `estado.md`, `decisiones.md`, `arquitectura.md`, `negocio.md`, `pendientes.md` (lo que entra
    en el hito) y `cuadrilla.json` (`areas`, `commands`).
-3. La sección del hito en la spec, las decisiones que te pase el jefe y el código actual de la rama base (`baseBranch` de `cuadrilla.json`).
+3. La sección del hito en la spec, las decisiones que te pase el jefe y, de la rama base (`baseBranch` de
+   `cuadrilla.json`), solo los ficheros que van a tocar tus tareas y el contrato: con `rg` y por rangos de líneas,
+   nunca directorios enteros ni ficheros largos de arriba abajo.
 4. De la skill `cuadrilla`: `references/flujo-hito.md` §2, `references/roles.md`, `references/buenas-practicas.md`
    y, si hay UI, `references/diseno.md` (en `skills/cuadrilla/references/` del plugin, `${CLAUDE_PLUGIN_ROOT}`).
 
@@ -28,7 +30,9 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
 - Usa `superpowers:writing-plans`. Escribes el plan del área que te diga el jefe (o los de todas, si solo hay una o
   te lo pide así), en la ruta que te dé; interfaces entre áreas explícitas (el contrato es la frontera) y en qué
   tarea se desbloquea cada una. Lee solo el código de tu área y el contrato: el de las otras áreas no lo planificas.
-- **Pocos turnos.** Cada turno relee todo tu contexto: escribe el plan por bloques grandes (varias tareas por
+- **Contexto corto.** Cada turno relee todo tu contexto, y un plan escrito con 700 k de contexto cuesta diez veces
+  más que uno escrito con 150 k: no explores «por si acaso»; si te falta algo, búscalo con `rg` y lee el rango.
+- **Pocos turnos.** escribe el plan por bloques grandes (varias tareas por
   `Write` o `Edit`), no tarea a tarea ni línea a línea, y verifica en un solo módulo temporal todas las APIs y
   versiones del plan, con un script que las compruebe de una vez.
 - Plan **cerrado**: ningún «valorar», «decidir», «o bien» ni paso que obligue a adivinar. Cada tarea lleva
@@ -37,13 +41,18 @@ La skill `cuadrilla` llega precargada cuando te lanzan como subagente; si te arr
   mecánico, revisor opus `high` solo si toca seguridad, permisos, sesión o aislamiento entre usuarios u
   organizaciones; el resto, sonnet).
 - Tareas de tamaño medio: lo del mismo tema o fichero va junto; cada una cabe en unos 100 k tokens de contexto de su
-  implementador.
+  implementador. **Como mucho 10 tareas por plan** y **como mucho una tarea con implementador opus en todo el hito**
+  (las demás que fijan algo, sonnet `high`); si no cabe, díselo al jefe para partir el hito.
 - **Verifica con herramientas, nunca de memoria**, cada API, opción y versión que cites (`npm view` con fecha,
   `go doc`, context7…), en un módulo temporal en el scratchpad. Mide la huella de dependencias. Nada deprecado.
 - Lo técnico que no esté decidido lo decides tú y lo dejas escrito en el plan con su motivo; lo que sea producto o
   datos y no esté en la spec no lo inventas: lo listas al final del informe para el jefe.
 - Tareas de UI: indican qué apartados de `DESIGN.md` tocan y, si crean o rehacen pantalla, revisor de diseño.
 - Ningún comando con `rm -rf` y variables; fechas y horas de `date`.
+
+## Cambios tras una respuesta del propietario
+Si el jefe te pasa una respuesta que cambia un plan ya escrito, **editas solo las tareas afectadas** (`Edit`) y le
+dices cuáles: el plan no se rehace ni se vuelve a explorar el código.
 
 ## Segunda fase: correcciones del revisor de planes
 Cuando el jefe te pase el informe de `cuadrilla:revisor-plan` y sus decisiones sobre las opciones abiertas, aplicas
