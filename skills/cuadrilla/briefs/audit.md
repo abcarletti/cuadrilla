@@ -30,8 +30,8 @@ and `{{cuadrilla}}/method/work.md`. Judge against what was intended, not against
 1. Architecture: module boundaries, coupling that will hurt in the next milestones, over-engineering.
 2. Stability: `node .coordinacion/scripts/runs.mjs status` and the close's evidence (memory, explained reds and their
    reasons, repetitions); run the whole check and test suite, not only the changed tests, several times (with a race
-   detector if the stack has one). A red of yours with `run.mjs` on closed code forces a reopen. Distrust «stabilising» measures: do they fix the cause or
-   hide it? Does any explanation silence an intermittent test?
+   detector if the stack has one). A red of yours with `run.mjs` on closed code forces a reopen. Distrust
+   «stabilising» measures: do they fix the cause or hide it? Does any explanation silence an intermittent test?
 3. Performance: N+1 queries, indexes against the real queries, pools, bundle size, requests per screen.
 4. Security: isolation between users or organisations (look for leaks), session, tokens, rate limits, headers, secrets
    in logs or queues, dependencies with advisories.
