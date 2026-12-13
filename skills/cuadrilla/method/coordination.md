@@ -22,7 +22,6 @@ file names stay as they are (`estado.md`…). The guards read the markers of tha
 | `arquitectura.md` | Map of the system: modules, flows, invariants, dependency rules | whoever merges a change to it |
 | `flujo-agentes.md` | Only what is specific to this project's process | the lead |
 | `pendientes.md` | What is left for later milestones, with the milestone it enters and its trigger | whoever finds or defers it |
-| `briefs/` | The project's additions to cuadrilla's briefs | the lead |
 | `auditorias/` | One audit report per milestone | the auditor |
 | `evidencias/` | Evidence of every `DONE`, `ABIERTO`, `REABIERTO` and `CERRADO`; never deleted | the scripts |
 | `scripts/` | The guards, copied from cuadrilla so they run without it | `install.mjs` |
@@ -86,7 +85,7 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock busy, 124 dea
 | `task-verify.mjs --branch <b> --base <sha>` | The branch has commits and a clean worktree |
 | `open-milestone.mjs` · `close-milestone.mjs` · `reopen-milestone.mjs --milestone <H>` | `ABIERTO` · `CERRADO` · `REABIERTO` |
 | `pendientes-check.mjs [--opening <H>] [--closing <H>] [--touching <base>...<b>]` | Pending entries that this step triggers |
-| `quiet-check.mjs` | No foreign test or build process running |
+| `quiet-check.mjs` | No foreign test or build process on the whole machine (`closing.quietPatterns`, `commands.quietCheck`) |
 | `evidence-check.mjs` | Part of the check: status lines with evidence, no code after a close, merges with `DONE` |
 | `skip-check.mjs [--print]` · `clean-check.mjs [--allow <wt>]` | Skips, `.only`, retries · leftover worktrees and branches |
 | `merge-check-guard.mjs` · `merge-lock-guard.mjs` · `hook.mjs` | Called by the hooks; the pre-commit hook also refuses a code commit on the base branch with no open milestone |

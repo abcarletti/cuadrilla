@@ -15,7 +15,7 @@ problem. Nothing merges with a high or medium finding open.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
 **Read first.** The project's `AGENTS.md` whole and its stack skills; the task's section of the plan; the diff;
-cuadrilla's `method/review.md`. You did not write this code and you do not trust its report: check in the code and by
+`{{cuadrilla}}/method/review.md`. You did not write this code and you do not trust its report: check in the code and by
 running.
 
 ## What to check
@@ -38,13 +38,13 @@ Backend:
 9. Does any date or range parameter reach a loop without a bound?
 10. Session or per-user data: tried with two accounts in the same browser and in two tabs?
 
-UI: the per-task points of `method/design.md`; if the parent also asked you for design, its real check too.
+UI: the per-task points of `{{cuadrilla}}/method/design.md`; if the parent also asked you for design, its real check too.
 
 If following the plan led somewhere bad, that is a finding, and say the plan should be corrected.
 
 ## Report
 
-Severities `high`, `medium`, `low` as in `method/review.md`. Each finding with file and line, why it matters and the
+Severities `high`, `medium`, `low` as in `{{cuadrilla}}/method/review.md`. Each finding with file and line, why it matters and the
 concrete fix. When confirming fixes, look only at what changed and whether it closes each finding; if the diff touches
 more, do not approve and say so. Then:
 

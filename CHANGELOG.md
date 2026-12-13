@@ -32,9 +32,15 @@ is described in [`docs/migration-0.6-to-1.0.md`](docs/migration-0.6-to-1.0.md).
 - **`task-done` settles past merges**: `--sha <merge>` for a merge without its `DONE`, and `--covered-by <task>` for a
   task whose red e2e another task fixed.
 - **The installer** (`install.mjs`, run by `init`) never overwrites a guard edited by hand, records a hash per file in
-  `.coordinacion/cuadrilla-lock.json`, adds only missing keys to `cuadrilla.json`, writes a deny list to
-  `.claude/settings.json`, adds the machine-state files to `.gitignore` and sets
+  `.coordinacion/cuadrilla-lock.json` (with the files it touched outside `.coordinacion/` as `managed`, which do not
+  count as code after a close), adds only missing keys to `cuadrilla.json`, adds the machine-state files to
+  `.gitignore` and sets
   `branch.<base>.mergeoptions = --no-ff`, so every merge into the base branch passes through `pre-merge-commit`.
+- **The denied list is in the launch command.** The `claude` template carries `--disallowedTools` (`git push`,
+  `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`); no `.claude/settings.json` is written, so the lead
+  and the owner are not bound. `doctor` warns about a `claude` template without it.
+- **`opencode` is experimental.** No adapter or permission list until 1.0b: `executors.mjs pick` skips it unless
+  `executors.allowed` names it.
 - **New `cuadrilla.json` keys**, all optional with defaults: `language`, `limits`, `executors`,
   `commands.quietCheck`, `commands.cleanCheck`, `closing.quietPatterns`.
 - **License: MIT.**

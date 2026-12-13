@@ -99,7 +99,7 @@ What the setup adds to a project:
 ├── auditorias/ · evidencias/
 ├── scripts/              the guards
 └── hooks/                pre-commit and pre-merge-commit
-AGENTS.md · PRODUCT.md · DESIGN.md (with UI) · .claude/settings.json (deny list)
+AGENTS.md · PRODUCT.md · DESIGN.md (with UI)
 ```
 
 ## When something goes wrong

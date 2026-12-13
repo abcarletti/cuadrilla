@@ -68,7 +68,7 @@ also get `--outlive-parent`, so they survive if the lead's session ends; workers
 ## Hearing back
 
 - Sessions report with `hc send <parent> '<line>'` (`SKILL.md`, Messages). The parent writes its own id, already
-  expanded, into the brief as `{{parent}}`.
+  expanded, into the brief as `{{parent}}`; the absolute path of this method, as `{{cuadrilla}}`.
 - Every wait has a deadline: `hc wait --children any --timeout <heartbeat.staleMinutes × 60>`. One wait for all
   children, never one per session, never `sleep` in a loop. A timeout is the moment to look: `hc ls`, the last commit
   of each branch, `hc read --lines <n> <t>` of whoever is not moving. Then nudge, interrupt or escalate.
@@ -94,10 +94,13 @@ desktop. `attention.mjs list` and `clear --index <n>` manage it.
 
 ## Permissions without supervision
 
-Sessions run unattended with a permission list per project, written by `init` for each tool:
+Sessions run unattended, and the denied list travels in each executor's launch command (the template in
+`executors-known.mjs`), not in a project settings file: a project rule would also bind the lead and the owner.
 - allowed: editing and running commands inside the worktree;
-- denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`, anything outside the worktree;
+- denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`; the lead or the owner pushes;
 - anything else: ask, and the heartbeat reports the session as `waiting-permission`.
+An executor without a denied list in its template (`opencode`, experimental in 1.0a) is not picked unless
+`executors.allowed` names it; `doctor.mjs` warns about a `claude` template that lacks the list.
 Permission checks are never switched off. Folder trust for the project and its worktrees folder is settled before
 launching; `doctor.mjs` reports it. Without `hc` there is a single executor: the lead's own tool, delegating its own
 way if it can; say so at the start.

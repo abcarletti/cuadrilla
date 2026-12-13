@@ -1,26 +1,28 @@
 # `.coordinacion/`: el cerebro compartido
 
-Memoria de trabajo común para el propietario, el jefe, los coordinadores y los implementadores de <<nombre del proyecto>>.
+Memoria de trabajo común para el propietario y todos los agentes de <<nombre del proyecto>>.
 Contiene lo que **no** se deduce del código: en qué punto está el proyecto, por qué se decidió cada cosa, cómo está
 organizado el sistema, qué reglas de negocio mandan y cómo se trabaja. Objetivo: que una sesión nueva del jefe, sin
 ningún contexto previo, siga exactamente donde se quedó la anterior. La metodología general (roles, ciclo de hito,
-guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del proyecto.
+guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyecto.
 
 ## Ficheros
 
 | Fichero | Qué contiene | Quién lo actualiza y cuándo |
 |---|---|---|
-| `cuadrilla.json` | Configuración de cuadrilla del proyecto: áreas, rama base, ramas que se conservan, comandos, rutas que disparan el e2e, y lo que exige el cierre (`closing`), la repetición de pruebas (`repeat`), los saltos esperados (`tests`) y el latido (`heartbeat`) | `/cuadrilla:init`; el jefe si cambian áreas o comandos |
+| `cuadrilla.json` | Configuración de cuadrilla del proyecto: áreas, rama base, ramas que se conservan, comandos, rutas que disparan el e2e, y lo que exige el cierre (`closing`), la repetición de pruebas (`repeat`), los saltos esperados (`tests`) y el latido (`heartbeat`) | `/cuadrilla:init`; quien lleve el hito si cambian áreas o comandos |
 | `estado.md` | Hitos hechos, hito en curso con sus tareas, bloqueos, último merge y **«## Por dónde continuar»**. Debajo del marcador `<!-- evidencia obligatoria desde aquí -->` solo escriben `task-done`, `open-milestone`, `reopen-milestone` y `close-milestone`; ninguna línea de prosa de debajo empieza por `<H#> ABIERTO\|REABIERTO\|CERRADO` ni por `<ÁREA> TASK\|HOTFIX`, o se rechaza por mal formada | Coordinadores en cada merge (vía `task-done`); el jefe al abrir y cerrar hitos |
 | `decisiones.md` | Registro cronológico de decisiones de producto y datos (propietario) y técnicas relevantes (jefe y coordinadores), con el porqué | Quien decide, en el momento |
 | `negocio.md` | Glosario del dominio y reglas de negocio vigentes, resumidas para operar | El jefe al cerrar cada hito; cualquiera que descubra una regla que falta |
 | `arquitectura.md` | Mapa del sistema: estructura, flujos, dónde vive cada cosa, invariantes, reglas de dependencias | El coordinador del área al mergear algo que lo cambie |
-| `flujo-agentes.md` | Solo lo propio del proyecto (áreas, umbrales distintos, excepciones aprobadas); lo general está en la skill | El jefe cuando el proceso del proyecto cambie |
+| `flujo-agentes.md` | Solo lo propio del proyecto (áreas, umbrales distintos, excepciones aprobadas); lo general está en el método | El jefe cuando el proceso del proyecto cambie |
 | `pendientes.md` | Lo que queda para hitos futuros, con el hito en que entra; mitigaciones con su experimento | Quien lo detecte o lo aplace |
-| `briefs/` | Añadidos del proyecto a los briefs base del plugin (ver `briefs/LEEME.md`) | El jefe |
 | `auditorias/` | Informe de auditoría por hito (`<fecha>-<hito>.md`) | El auditor |
 | `evidencias/` | `<H#>-<sha7>.json` de cada `CERRADO`, `<H#>-ABIERTO-<sha7>.json`, `<H#>-REABIERTO-<sha7>.json` y `tareas/` de cada `DONE`; solo los escriben los scripts, y ninguna se borra | `close-milestone`, `open-milestone`, `reopen-milestone` y `task-done` |
-| `scripts/` | Guardas copiadas del plugin (con `lib/`), para que funcionen sin él | `/cuadrilla:init` (y su modo actualización) |
+| `scripts/` | Guardas copiadas de cuadrilla (con `lib/`), para que funcionen sin ella | `/cuadrilla:init` (y su modo actualización) |
+| `hooks/` | `pre-commit` y `pre-merge-commit`, que llaman a `scripts/hook.mjs`: la rama base solo admite código con un hito abierto y el merge exige un check verde | `/cuadrilla:init` |
+| `cuadrilla-lock.json` | Un hash por fichero instalado y las rutas de fuera de `.coordinacion/` que tocó el instalador (`managed`) | el instalador |
+| `asignaciones.jsonl`, `ATENCION.md`, `encargos/` | Estado de esta máquina (asignaciones, avisos al propietario, briefs rellenados): no se versionan | `executors.mjs`, `attention.mjs`, el jefe |
 
 ## Reglas
 
@@ -32,7 +34,7 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 4. **Decisiones, no debates.** En `decisiones.md` entra lo decidido y su motivo; lo descartado, una línea como mucho.
 5. **Antes de cualquier tarea** se leen `estado.md`, `arquitectura.md` y `negocio.md`. Antes de abrir un hito, el
    jefe lee además `pendientes.md`, `flujo-agentes.md`, `decisiones.md` y la última auditoría.
-6. Se versiona en git y entra en las revisiones como cualquier otro fichero.
+6. Se versiona en git (salvo lo de estado de máquina de la tabla) y entra en las revisiones como cualquier otro fichero.
 7. Nunca se escribe a mano una línea `DONE`, `ABIERTO`, `REABIERTO` ni `CERRADO` bajo el marcador de `estado.md`.
 
 ## `cuadrilla.json`
@@ -66,8 +68,12 @@ guardas) está en la skill `cuadrilla` del plugin; aquí solo vive lo propio del
 - `tests.expectedSkips`: ruta de fichero de prueba a número de saltos esperados (`{}`); lo imprime
   `skip-check.mjs --print`. Cualquier `.only` falla y un salto que no esté aquí también.
 - `heartbeat`: `everyMinutes` (10), `staleMinutes` (20, plazo de toda espera) y `repeatMinutes` (30) del latido.
-- `cuadrillaVersion`: versión del plugin con la que se copiaron `scripts/`; `/cuadrilla:init` la compara para
-  proponer actualizaciones.
+- `cuadrillaVersion`: la versión de cuadrilla con la que se copiaron `scripts/`; la escribe el instalador (vacía hasta
+  entonces) y `/cuadrilla:init` la compara para proponer actualizaciones.
+- `language`: idioma de los marcadores de `estado.md` (`es` o `en`). `limits`: `reviewRounds` y `attempts` de cada
+  tarea. `executors`: `allowed` (`null` = todos los conocidos salvo los experimentales, como `opencode`) y `prefer`.
+- `commands.quietCheck` y `commands.cleanCheck`: comprobaciones propias de silencio y de limpieza; `closing.quietPatterns`:
+  procesos ajenos que `quiet-check` debe mirar en toda la máquina.
 
 ## Guardas (desde la raíz del árbol principal)
 

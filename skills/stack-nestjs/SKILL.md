@@ -9,7 +9,7 @@ Consultado el 2026-11-16 en docs.nestjs.com para **NestJS 12** (`npm view @nestj
 Antes de aplicar nada, comprueba la versión instalada y, si difiere, relee la doc de esa versión (context7 o
 docs.nestjs.com). Sin detalles de ORM, base de datos ni auth: los fija el `AGENTS.md` del proyecto. Lo transversal
 (deprecados, dependencias, TDD, secretos, check único) está en
-`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/method/work.md`.
+`method/work.md` de la skill `cuadrilla`.
 
 ## Módulos e inyección de dependencias
 - Un módulo por dominio (controladores + proveedores juntos), importado en el módulo raíz. Un módulo usa a otro solo

@@ -73,7 +73,7 @@ In this order, because each step relies on the one before:
    after checking their area in a clean worktree with `run.mjs check` and `clean-check`).
 2. If the milestone has UI: the global design review (`method/design.md`). Its high and medium findings are fixed as
    ordinary tasks, merged with `task-close`.
-3. Mark the milestone row in `estado.md` as done (the `done` marker of the project's language, «Hecho» or «Done») and
+3. Mark the milestone row in `estado.md` as done (the `done` marker of the project's language, **Hecho** or **Done**, in bold) and
    commit. Then `node .coordinacion/scripts/close-milestone.mjs --milestone <H>` on the main worktree, clean and on
    the base branch. It checks that every merge has its `DONE` (or a line in `decisiones.md` naming the merge subject),
    that no plan of the milestone is left under `docs/`, `pendientes-check --closing`, `quiet-check` before and after
