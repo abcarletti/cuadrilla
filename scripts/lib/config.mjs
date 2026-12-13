@@ -1,6 +1,7 @@
 // Lectura y validación de `.coordinacion/cuadrilla.json`, la configuración de cuadrilla de cada proyecto.
 import fs from 'node:fs'
 import path from 'node:path'
+import { unknownPlaceholders } from './e2e-task.mjs'
 
 export const CONFIG_FILE = '.coordinacion/cuadrilla.json'
 
@@ -156,7 +157,7 @@ function validateTests(tests) {
 }
 
 // Devuelve la configuración validada de un objeto ya leído, con `baseBranch` ("main"), `keepBranches` ([]),
-// `language` ("es"), `limits`, `executors`, `closing`, `repeat`, `tests`, `heartbeat` y `commands.quietCheck`/`cleanCheck`
+// `language` ("es"), `limits`, `executors`, `closing`, `repeat`, `tests`, `heartbeat` y `commands.quietCheck`/`cleanCheck`/`e2eTask`
 // (null) por defecto si faltan; lanza un Error si no cumple (prefijo en español, detalle de las claves nuevas en inglés).
 export function validateConfig(config) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) throw invalid('debe ser un objeto')
@@ -179,10 +180,15 @@ export function validateConfig(config) {
   for (const key of ['quietCheck', 'cleanCheck']) {
     if (commands[key] !== undefined && commands[key] !== null && !isCommand(commands[key])) throw invalid(`commands.${key} must be a non-empty string or null`)
   }
+  if (commands.e2eTask !== undefined && commands.e2eTask !== null) {
+    if (!isCommand(commands.e2eTask)) throw invalid('commands.e2eTask must be a non-empty string or null')
+    const unknown = unknownPlaceholders(commands.e2eTask)
+    if (unknown.length > 0) throw invalid(`commands.e2eTask only accepts the placeholders {base} and {files}, not ${unknown.map(n => `{${n}}`).join(', ')}`)
+  }
   if (config.language !== undefined && !LANGUAGES.includes(config.language)) throw invalid(`language must be one of ${LANGUAGES.join(', ')}`)
   return {
     ...config,
-    commands: { ...commands, quietCheck: commands.quietCheck ?? null, cleanCheck: commands.cleanCheck ?? null },
+    commands: { ...commands, quietCheck: commands.quietCheck ?? null, cleanCheck: commands.cleanCheck ?? null, e2eTask: commands.e2eTask ?? null },
     language: config.language ?? 'es',
     limits: validateLimits(config.limits),
     executors: validateExecutors(config.executors),
