@@ -4,13 +4,14 @@
     "name": "Angel Bolado Carletti"
   },
   "metadata": {
-    "description": "Marketplace privado del plugin cuadrilla."
+    "description": "A tool-agnostic way of working with several coding agents: a lead, workers and independent reviewers, with mechanical guards and shared state in .coordinacion/."
   },
   "plugins": [
     {
       "name": "cuadrilla",
       "source": "./",
-      "description": "Metodología de agentes con jefe, coordinadores, implementadores y revisores, apoyada en un cerebro compartido en .coordinacion/."
+      "description": "A tool-agnostic way of working with several coding agents: a lead, workers and independent reviewers, with mechanical guards and shared state in .coordinacion/.",
+      "version": "1.0.0-alpha.1"
     }
   ]
 }

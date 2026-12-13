@@ -14,8 +14,11 @@ de trabajo con varios agentes: jefe, coordinadores, implementadores y revisores,
 - `.claude/CLAUDE.md`: importa este fichero (un `CLAUDE.md` en la raíz hace fallar `validate --strict`).
 
 ## Convenciones
-- Contenido (skills, agentes, plantillas, docs, comentarios) en español con ortografía completa; identificadores,
+- Contenido en español con ortografía completa (agentes, plantillas, `docs/` internos); identificadores,
   nombres de fichero, claves JSON y comandos en inglés y sin tildes.
+- Desde la 1.0 van en inglés el método (`skills/cuadrilla/`), los encargos, `README.md`, `CHANGELOG.md`, los mensajes
+  nuevos de los scripts y los comentarios de código nuevos; los comentarios existentes en español no se traducen salvo
+  en el código que se reescribe.
 - Commits en inglés, Conventional Commits, sin ninguna línea de atribución a IA.
 - Ningún `rm -rf` con variables; rutas literales.
 - Las horas salen de `date`, nunca se escriben a mano.

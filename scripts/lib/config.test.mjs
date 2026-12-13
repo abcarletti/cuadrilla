@@ -39,26 +39,39 @@ const closingDefaults = {
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
 const testsDefaults = { expectedSkips: {} }
 const heartbeatDefaults = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
-const defaults = { baseBranch: 'main', keepBranches: [], closing: closingDefaults, repeat: repeatDefaults, tests: testsDefaults, heartbeat: heartbeatDefaults }
+const withQuiet = commands => ({ ...commands, quietCheck: null, cleanCheck: null })
+const limitsDefaults = { reviewRounds: 3, attempts: 2 }
+const executorsDefaults = { allowed: null, prefer: {} }
+const defaults = {
+  baseBranch: 'main',
+  keepBranches: [],
+  closing: { ...closingDefaults, quietPatterns: [] },
+  repeat: repeatDefaults,
+  tests: testsDefaults,
+  heartbeat: heartbeatDefaults,
+  language: 'es',
+  limits: limitsDefaults,
+  executors: executorsDefaults,
+}
 
 test('loadConfig reads a valid file and defaults baseBranch to main and keepBranches to []', t => {
-  assert.deepEqual(loadConfig(root(t, valid)), { ...valid, ...defaults })
+  assert.deepEqual(loadConfig(root(t, valid)), { ...valid, commands: { ...valid.commands, quietCheck: null, cleanCheck: null }, ...defaults })
 })
 
 test('loadConfig fills closing and repeat defaults', t => {
   const config = loadConfig(root(t, valid))
-  assert.deepEqual(config.closing, closingDefaults)
+  assert.deepEqual(config.closing, { ...closingDefaults, quietPatterns: [] })
   assert.deepEqual(config.repeat, repeatDefaults)
 })
 
 test('loadConfig merges a partial closing', t => {
   const config = loadConfig(root(t, { ...valid, closing: { minGreenRuns: 5 }, repeat: { go: 'go test -run {test} {pkg}' } }))
-  assert.deepEqual(config.closing, { ...closingDefaults, minGreenRuns: 5 })
+  assert.deepEqual(config.closing, { ...closingDefaults, quietPatterns: [], minGreenRuns: 5 })
   assert.deepEqual(config.repeat, { ...repeatDefaults, go: 'go test -run {test} {pkg}' })
 })
 
 test('validateConfig validates an object without reading the disk', () => {
-  assert.deepEqual(validateConfig(valid), { ...valid, ...defaults })
+  assert.deepEqual(validateConfig(valid), { ...valid, commands: withQuiet(valid.commands), ...defaults })
   assert.throws(() => validateConfig({ ...valid, version: 2 }), /cuadrilla\.json no válido: version debe ser 1/)
 })
 
@@ -92,7 +105,7 @@ test('loadConfig rejects invalid closing and repeat values', t => {
 
 test('loadConfig keeps baseBranch and keepBranches when present', t => {
   const config = { ...valid, baseBranch: 'develop', keepBranches: ['release', 'feat/*'] }
-  assert.deepEqual(loadConfig(root(t, config)), { ...config, closing: closingDefaults, repeat: repeatDefaults, tests: testsDefaults, heartbeat: heartbeatDefaults })
+  assert.deepEqual(loadConfig(root(t, config)), { ...config, commands: withQuiet(config.commands), ...defaults, baseBranch: 'develop', keepBranches: ['release', 'feat/*'] })
 })
 
 test('loadConfig without the file tells to run /cuadrilla:init', t => {
@@ -133,7 +146,7 @@ test('loadConfig rejects every invalid shape', t => {
 
 test('loadConfig accepts string commands for e2e and stress', t => {
   const config = { ...valid, commands: { check: 'a', e2e: 'b', stress: 'c' } }
-  assert.deepEqual(loadConfig(root(t, config)).commands, config.commands)
+  assert.deepEqual(loadConfig(root(t, config)).commands, withQuiet(config.commands))
 })
 
 test('loadConfig defaults tests.expectedSkips and rejects a non-positive count', t => {
@@ -200,4 +213,43 @@ test('loadConfig defaults heartbeat and rejects a zero interval', t => {
 test('loadConfig gives every config its own copy of the heartbeat defaults', t => {
   loadConfig(root(t, valid)).heartbeat.staleMinutes = 99
   assert.equal(loadConfig(root(t, valid)).heartbeat.staleMinutes, 20)
+})
+
+test('loadConfig accepts quietCheck, cleanCheck, language, limits and executors', t => {
+  const config = loadConfig(root(t, {
+    ...valid,
+    commands: { ...valid.commands, quietCheck: 'make quiet', cleanCheck: 'make clean' },
+    language: 'en',
+    limits: { reviewRounds: 5 },
+    executors: { allowed: ['claude-code'], prefer: { diseno: 'a', reviewer: 'b' } },
+    closing: { quietPatterns: ['^ok'] },
+  }))
+  assert.equal(config.commands.quietCheck, 'make quiet')
+  assert.equal(config.commands.cleanCheck, 'make clean')
+  assert.equal(config.language, 'en')
+  assert.deepEqual(config.limits, { reviewRounds: 5, attempts: 2 })
+  assert.deepEqual(config.executors, { allowed: ['claude-code'], prefer: { diseno: 'a', reviewer: 'b' } })
+  assert.deepEqual(config.closing.quietPatterns, ['^ok'])
+})
+
+test('loadConfig rejects bad limits', t => {
+  assert.throws(() => loadConfig(root(t, { ...valid, limits: { reviewRounds: 0 } })), /limits\.reviewRounds/)
+  assert.throws(() => loadConfig(root(t, { ...valid, limits: { attempts: 1.5 } })), /limits\.attempts/)
+  assert.throws(() => loadConfig(root(t, { ...valid, limits: { rounds: 2 } })), /limits\.rounds/)
+  assert.throws(() => loadConfig(root(t, { ...valid, limits: [] })), /limits/)
+})
+
+test('loadConfig rejects bad executors', t => {
+  assert.throws(() => loadConfig(root(t, { ...valid, executors: { prefer: { diseno: 3 } } })), /executors\.prefer\.diseno/)
+  assert.throws(() => loadConfig(root(t, { ...valid, executors: { prefer: { nonsense: 'a' } } })), /executors\.prefer\.nonsense/)
+  assert.throws(() => loadConfig(root(t, { ...valid, executors: { allowed: 'a' } })), /executors\.allowed/)
+  assert.throws(() => loadConfig(root(t, { ...valid, executors: { allowed: [1] } })), /executors\.allowed/)
+  assert.throws(() => loadConfig(root(t, { ...valid, executors: { other: 1 } })), /executors\.other/)
+})
+
+test('loadConfig rejects a bad language, quiet commands and quietPatterns', t => {
+  assert.throws(() => loadConfig(root(t, { ...valid, language: 'fr' })), /language/)
+  assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, quietCheck: '' } })), /commands\.quietCheck/)
+  assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, cleanCheck: 3 } })), /commands\.cleanCheck/)
+  assert.throws(() => loadConfig(root(t, { ...valid, closing: { quietPatterns: [1] } })), /closing\.quietPatterns/)
 })

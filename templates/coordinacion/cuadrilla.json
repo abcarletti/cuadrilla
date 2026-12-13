@@ -4,7 +4,8 @@
   "areas": ["APP"],
   "baseBranch": "main",
   "keepBranches": [],
-  "commands": { "check": "npm run check", "e2e": null, "stress": null },
+  "language": "es",
+  "commands": { "check": "npm run check", "quietCheck": null, "cleanCheck": null, "e2e": null, "stress": null },
   "e2eTriggers": [],
   "closing": {
     "minGreenRuns": 30,
@@ -16,9 +17,12 @@
     "forbiddenEnv": [],
     "recordEnv": [],
     "envFiles": [".env"],
-    "versions": { "node": "node --version", "git": "git --version" }
+    "versions": { "node": "node --version", "git": "git --version" },
+    "quietPatterns": []
   },
   "repeat": { "go": null, "js": null, "node": null, "playwright": null },
   "tests": { "expectedSkips": {} },
-  "heartbeat": { "everyMinutes": 10, "staleMinutes": 20, "repeatMinutes": 30 }
+  "heartbeat": { "everyMinutes": 10, "staleMinutes": 20, "repeatMinutes": 30 },
+  "limits": { "reviewRounds": 3, "attempts": 2 },
+  "executors": { "allowed": null, "prefer": {} }
 }
