@@ -48,6 +48,31 @@ test('does not flag the same tools with another subcommand', () => {
   }
 })
 
+test('does not flag processes that only mention a tool or live under a path with its name', () => {
+  for (const [command, pid] of [
+    ['npm exec @playwright/mcp@latest', 440],
+    ['node /Users/x/.npm/_npx/1/node_modules/.bin/playwright-mcp', 441],
+    ['/Users/x/Library/Caches/ms-playwright/chromium_headless_shell-1/chrome-headless-shell --headless', 442],
+    ['/Applications/Code.app/Contents/MacOS/Electron --ms-vitest-worker /Users/x/.vscode/extensions/vitest.explorer-1.2.0/dist/worker.js', 443],
+    ['node /Users/x/majestic/app', 444],
+    ['node /Users/x/projects/pytest-notes/server.js', 445],
+    ['node server.js --test-reporter=spec', 446],
+    ['vim notes-about-jest.md', 447],
+  ]) assert.deepEqual(busy(`  ${pid} 1 ${command}`), [], command)
+})
+
+test('finds real runs through npx, pnpm exec, node_modules/.bin and node --test', () => {
+  for (const [command, pid] of [
+    ['npx playwright test', 450],
+    ['pnpm exec playwright test --project=x', 451],
+    ['node node_modules/.bin/vitest run', 452],
+    ['node --test a.test.mjs', 453],
+    ['node --experimental-vm-modules node_modules/jest/bin/jest.js', 454],
+    ['python3 -m pytest -q', 455],
+    ['/usr/bin/python3 /usr/local/bin/pytest', 456],
+  ]) assert.deepEqual(busy(`  ${pid} 1 ${command}`), [pid], command)
+})
+
 test('closing.quietPatterns add substrings', () => {
   assert.deepEqual(busy('  430 1 node scripts/deploy-smoke.mjs'), [])
   assert.deepEqual(busy('  430 1 node scripts/deploy-smoke.mjs', 300, ['deploy-smoke.mjs']), [430])

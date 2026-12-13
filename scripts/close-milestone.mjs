@@ -68,7 +68,7 @@ const PENDIENTES_CHECK = fileURLToPath(new URL('./pendientes-check.mjs', import.
 const QUIET_CHECK = fileURLToPath(new URL('./quiet-check.mjs', import.meta.url))
 const PLAN_DIRS = ['docs/planes', 'docs/plans', 'docs/superpowers/plans']
 
-// Files under the plan folders whose name holds the milestone as a whole token (`h1` does not match `h11`).
+// Files under the plan folders whose relative path holds the milestone as a whole token (`h1` does not match `h11`).
 export function plansOfMilestone(top, milestone) {
   const token = new RegExp(`(^|[^a-z0-9])${milestone.toLowerCase()}([^a-z0-9]|$)`)
   const found = []
@@ -77,7 +77,7 @@ export function plansOfMilestone(top, milestone) {
     for (const entry of fs.readdirSync(path.join(top, dir), { withFileTypes: true })) {
       const rel = `${dir}/${entry.name}`
       if (entry.isDirectory()) walk(rel)
-      else if (token.test(entry.name.toLowerCase())) found.push(rel)
+      else if (token.test(rel.toLowerCase())) found.push(rel)
     }
   }
   PLAN_DIRS.forEach(walk)
@@ -100,10 +100,11 @@ function step(label, program, args, cwd, env) {
 
 // Runs a gate that is not recorded (pendientes-check, quiet-check, commands.cleanCheck…) inheriting its output; exits 1
 // with the `next:` line if it fails and with 128 + signal if a signal kills it.
-function gate(label, program, args, cwd, env, next) {
+function gate(label, program, args, cwd, env, next, exit2 = null) {
   console.log(`\n== ${NAME}: ${label}`)
   const result = spawnSync(program, args, { cwd, env, stdio: 'inherit' })
   if (result.signal) process.exit(128 + (os.constants.signals[result.signal] ?? 0))
+  if (result.status === 2 && exit2) fail(2, `${NAME}: "${label}" could not run; nothing is written\nnext: ${exit2}`)
   if (result.status !== 0) fail(1, `${NAME}: "${label}" failed; nothing is written\nnext: ${next}`)
 }
 
@@ -160,6 +161,9 @@ async function main() {
   const estadoText = fs.readFileSync(path.join(top, ESTADO), 'utf8')
 
   // The status row says it is done, and nothing says «H# closing».
+  if (!new RegExp(`^\\|\\s*${milestone}\\s*\\|`, 'm').test(estadoText)) {
+    fail(1, `${NAME}: ${milestone} has no row in the milestones table of ${ESTADO}; nothing is written\nnext: add the row of ${milestone} to the milestones table of estado.md marked **${m.done}**, commit, and rerun`)
+  }
   const rowFindings = closedRowFindings(estadoText, [milestone], m, config.areas).filter(f => f.milestone === milestone)
   if (rowFindings.length > 0) {
     const lines = rowFindings.map(f => `  ${ESTADO}:${f.line}: ${f.kind === 'row' ? `the row does not start with **${m.done}**` : `says "**${milestone} ${m.closing}**"`}: ${f.text.slice(0, 100)}`)
@@ -186,7 +190,7 @@ async function main() {
   }
 
   const env = cleanEnv()
-  gate(`pendientes-check --closing ${milestone}`, process.execPath, [PENDIENTES_CHECK, '--closing', milestone], top, env, 'fix the entries above, commit, and rerun')
+  gate(`pendientes-check --closing ${milestone}`, process.execPath, [PENDIENTES_CHECK, '--closing', milestone], top, env, 'fix the entries above, commit, and rerun', 'create .coordinacion/pendientes.md (and check .coordinacion/cuadrilla.json), then rerun')
   const quiet = label => {
     if (commands.quietCheck === null) gate('quiet-check', process.execPath, [QUIET_CHECK], top, env, 'wait for the other work to finish, then rerun the close')
     else gate(`commands.quietCheck (${label}): ${commands.quietCheck}`, 'sh', ['-c', commands.quietCheck], top, env, 'wait for the other work to finish, then rerun the close')

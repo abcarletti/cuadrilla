@@ -9,6 +9,7 @@
 // Códigos de salida: 0 bien, 1 hay código posterior a un cierre o las líneas de hito no siguen el orden de sus commits, 2 uso, configuración, árbol, rama o estado del hito.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { codeAfterCloseProblems } from './lib/closes.mjs'
 import { COMMIT_SUBJECT, milestoneState } from './lib/evidence.mjs'
@@ -34,6 +35,8 @@ function main() {
 
   // Entries of pendientes.md that wait for this opening, or too many for the next one, are settled before it opens.
   const pending = spawnSync(process.execPath, [PENDIENTES_CHECK, '--opening', milestone], { cwd: top, stdio: 'inherit' })
+  if (pending.signal) process.exit(128 + (os.constants.signals[pending.signal] ?? 0))
+  if (pending.status === 2) fail(2, `${NAME}: pendientes-check could not run; nothing is written\nnext: create .coordinacion/pendientes.md (and check .coordinacion/cuadrilla.json), then rerun`)
   if (pending.status !== 0) fail(1, `${NAME}: pendientes-check --opening ${milestone} failed; nothing is written\nnext: settle or rewrite the entries above in .coordinacion/pendientes.md, commit, and rerun`)
 
   writeMilestoneLine({

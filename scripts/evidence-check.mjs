@@ -257,7 +257,7 @@ function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCo
     // The one time reference, as in task-done: the commit time of the covering DONE (unknown while it is uncommitted).
     const coveringAt = coveringCommit === null ? Number.NaN : Date.parse(commitInfo(coveringCommit).time)
     const before = Number.isNaN(coveringAt) || Date.parse(red.at) < coveringAt
-    if (red.kind !== 'e2e' || red.ok !== false || red.dirty !== false || red.command !== e2eCommand || (code !== null && red.code !== code) || !before) {
+    if (red.kind !== 'e2e' || red.ok !== false || red.dirty !== false || red.flaky === true || red.command !== e2eCommand || (code !== null && red.code !== code) || !before) {
       problems.push(`${label}: redRun ${redRun} in the runs memory is not a clean red e2e of ${e2eCommand} on the code of its merge before the DONE of ${coveredBy}`)
     }
   }

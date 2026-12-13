@@ -556,7 +556,7 @@ test('a covered-by DONE whose redRun is in the runs memory must meet the rules o
   assert.deepEqual(runCovered({ records: [red()] }), [])
   // Not in the memory (another machine, an old project): nothing to say.
   assert.deepEqual(runCovered({ records: [] }), [])
-  for (const over of [{ ok: true }, { dirty: true }, { kind: 'check' }, { command: 'other' }, { code: 'other-code' }, { at: '2026-11-11T11:30:00.000Z' }]) {
+  for (const over of [{ ok: true }, { dirty: true }, { kind: 'check' }, { command: 'other' }, { code: 'other-code' }, { flaky: true }, { at: '2026-11-11T11:30:00.000Z' }]) {
     assert.match(runCovered({ records: [red(over)] }).join('\n'), /redRun red1/, JSON.stringify(over))
   }
   // The evidence must name a red run at all.
@@ -664,7 +664,7 @@ function repo(t) {
   copyScripts(coord)
   fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null, quietCheck: 'true' }, e2eTriggers: [] }))
   fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
-  fs.writeFileSync(path.join(coord, 'estado.md'), `## H1\nprevio\n${MARKER}\n\n## Por dónde continuar\n1. x\n`)
+  fs.writeFileSync(path.join(coord, 'estado.md'), `## H1\nprevio\n| H1 | x | **Hecho** | — |\n| H1B | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n| H3 | x | **Hecho** | — |\n${MARKER}\n\n## Por dónde continuar\n1. x\n`)
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
   return { dir, git }

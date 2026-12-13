@@ -250,7 +250,7 @@ export function withCoveredNotes({ entries, readEvidence, records, commitTime = 
     const limit = committed === null || committed === undefined ? instant(coveringEvidence.recordedAt, coveringEvidence.offset).getTime() + 60_000 : committed
     if (Number.isNaN(limit)) continue
     for (const run of records) {
-      if (run.kind === 'e2e' && run.ok === false && run.sha === evidence.sha && Date.parse(run.at) < limit) {
+      if (run.kind === 'e2e' && run.ok === false && run.flaky !== true && run.sha === evidence.sha && Date.parse(run.at) < limit) {
         notes.push({ v: 1, id: `covered-${run.id}`, at: run.at, kind: 'note', run: run.id, reason: `covered by ${entry.coveredBy}` })
       }
     }

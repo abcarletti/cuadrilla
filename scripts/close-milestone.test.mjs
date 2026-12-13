@@ -51,7 +51,7 @@ function repo(t, commands = {}, extra = {}, branch = 'main') {
   }
   fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra, commands: { ...config.commands, ...commands } }))
   fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
-  fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+  fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n| H1 | x | **Hecho** | — |\n| H1B | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n| H3 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
   return { dir, git }
@@ -687,9 +687,8 @@ test('refuses with 1 when the row of the milestone is not marked Hecho or says �
 test('a project in English closes with **Done** and refuses **Hecho** (focus 5)', t => {
   const { dir, git } = repo(t, {}, { language: 'en' })
   open(dir)
-  withEstado(dir, git, text => `| H1 | x | **Hecho** | — |\n${text}`)
   refused(t, dir, git, ['--milestone', 'H1'], /the row does not start with \*\*Done\*\*/)
-  withEstado(dir, git, text => text.replace('**Hecho**', '**Done**'))
+  withEstado(dir, git, text => text.replaceAll('**Hecho**', '**Done**'))
   assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
 })
 
@@ -719,6 +718,12 @@ test('refuses while a plan of the milestone stays under docs, and h1 does not ma
   commitFile(dir, git, 'docs/planes/h1-x.md', 'x', 'docs: plan')
   refused(t, dir, git, ['--milestone', 'H1'], /docs\/planes\/h1-x\.md/)
   git('rm', '-q', 'docs/planes/h1-x.md')
+  git('commit', '-q', '-m', 'docs: remove the plan')
+  // The pattern applies to the whole path: a folder named after the milestone counts, h11 still does not.
+  commitFile(dir, git, 'docs/planes/h11/plan.md', 'x', 'docs: other plan 3')
+  commitFile(dir, git, 'docs/planes/h1/plan.md', 'x', 'docs: plan in a folder')
+  refused(t, dir, git, ['--milestone', 'H1'], /docs\/planes\/h1\/plan\.md/)
+  git('rm', '-q', 'docs/planes/h1/plan.md')
   git('commit', '-q', '-m', 'docs: remove the plan')
   const ok = runIn(dir, '--milestone', 'H1')
   assert.equal(ok.status, 0, ok.stdout + ok.stderr)
@@ -785,4 +790,27 @@ test('the red e2e of a task covered-by another one does not block the close', t 
   const closed = runIn(dir, '--milestone', 'H1')
   assert.equal(closed.status, 0, closed.stdout + closed.stderr)
   assert.equal(evidenceCheck(dir).status, 0)
+})
+
+test('refuses with 1 when the milestone has no row in the milestones table of estado.md', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  withEstado(dir, git, text => text.replace('| H1 | x | **Hecho** | — |\n', ''))
+  refused(t, dir, git, ['--milestone', 'H1'], /next: add the row of H1 to the milestones table of estado\.md marked \*\*Hecho\*\*/)
+})
+
+test('a missing pendientes.md exits 2 with a next line, in open and in close', t => {
+  const { dir, git } = repo(t)
+  git('rm', '-q', '.coordinacion/pendientes.md')
+  git('commit', '-q', '-m', 'docs: drop pending')
+  const opened = script(dir, 'open-milestone', {}, '--milestone', 'H1')
+  assert.equal(opened.status, 2, opened.stdout + opened.stderr)
+  assert.match(opened.stderr, /next: create \.coordinacion\/pendientes\.md/)
+  const { dir: dir2, git: git2 } = repo(t)
+  open(dir2)
+  git2('rm', '-q', '.coordinacion/pendientes.md')
+  git2('commit', '-q', '-m', 'docs: drop pending')
+  const closed = runIn(dir2, '--milestone', 'H1')
+  assert.equal(closed.status, 2, closed.stdout + closed.stderr)
+  assert.match(closed.stderr, /next: create \.coordinacion\/pendientes\.md/)
 })

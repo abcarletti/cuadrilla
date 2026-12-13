@@ -19,18 +19,35 @@ const TOOLS = [
   { tool: /(^|\/)pnpm$/, sub: 'test' },
   { tool: /(^|\/)npm$/, sub: 'test' },
 ]
-// Substrings of the command line.
-const NEEDLES = ['vitest', 'playwright', 'jest', 'pytest', 'run-with-deadline.mjs', 'node --test']
+// Test runners recognised by the basename of the executable or of the script it runs (`vitest`, `vitest.mjs`, `jest.js`).
+const RUNNER = /^(vitest|jest|pytest)(\.(c|m)?js)?$/
+const PLAYWRIGHT = /(^|\/)(playwright|@playwright\/test)(\/cli)?(\.(c|m)?js)?$/
+const base = token => token.slice(token.lastIndexOf('/') + 1)
 
+// `closing.quietPatterns` stay substrings of the whole line: the project chose them. The built-in patterns look at the
+// executable and its arguments only, so a Playwright MCP server, a headless browser or a path like `majestic` do not count.
 function matches(command, extra) {
+  if (extra.some(needle => command.includes(needle))) return true
   const tokens = command.split(/\s+/)
-  if ([...NEEDLES, ...extra].some(needle => command.includes(needle))) return true
+  const [exe, ...args] = tokens
+  const firstArg = args.find(a => !a.startsWith('-'))
+  const afterM = args[args.indexOf('-m') + 1]
+  const launched = [exe, firstArg, args.includes('-m') ? afterM : undefined, ['exec', 'dlx', 'x'].includes(firstArg) ? args[args.indexOf(firstArg) + 1] : undefined]
+  if (launched.some(t => t !== undefined && RUNNER.test(base(t)))) return true
+  if (tokens.some(t => base(t) === 'run-with-deadline.mjs')) return true
+  if (/^node\d*$/.test(base(exe)) && args.includes('--test')) return true
+  const i = tokens.findIndex(t => PLAYWRIGHT.test(t))
+  if (i >= 0 && nextWord(tokens, i) === 'test') return true
   return TOOLS.some(({ tool, sub }) => {
-    const i = tokens.findIndex(t => tool.test(t))
-    if (i < 0) return false
-    const rest = tokens.slice(i + 1)
-    return rest.find((a, j) => !a.startsWith('-') && rest[j - 1] !== '-C') === sub
+    const j = tokens.findIndex(t => tool.test(t))
+    return j >= 0 && nextWord(tokens, j) === sub
   })
+}
+
+// The subcommand after position `i`: the first argument without `-`, skipping the value of `-C`.
+function nextWord(tokens, i) {
+  const rest = tokens.slice(i + 1)
+  return rest.find((a, j) => !a.startsWith('-') && rest[j - 1] !== '-C')
 }
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash'])
