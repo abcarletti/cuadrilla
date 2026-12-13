@@ -9,8 +9,9 @@
 //     (con el mismo comando); si no lo hay, sale con 1 y dice cómo obtenerlo. La línea lleva el sha de ese merge y su
 //     commit cuelga de HEAD.
 //   --covered-by "<otra tarea>": la tarea tuvo un e2e rojo que arregla otra tarea que ya tiene DONE, posterior al
-//     merge de esta. Escribe `<tarea> DONE <hora> <sha> covered-by <otra tarea>` y la evidencia con
-//     `e2e: { coveredBy }` en lugar de lanzar el e2e.
+//     merge de esta, y que tiene un e2e verde propio (ni pendiente ni cubierto). Exige en la memoria un e2e rojo, limpio,
+//     del mismo comando y sobre el código exacto del merge, anterior a ese DONE. Escribe `<tarea> DONE <hora> <sha>
+//     covered-by <otra tarea>` y la evidencia con `e2e: { coveredBy, redRun }` en lugar de lanzar el e2e.
 //
 // Pasos (se para en el primero que falla y no escribe nada):
 //   1. --task cumple /^(<ÁREA>) (TASK|HOTFIX) [A-Za-z0-9-]+$/ con el área en config.areas; la rama actual es
@@ -33,7 +34,7 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, mergeNamesTask, parseE2E, stamp, statusEntries, touchesE2E } from './lib/evidence.mjs'
-import { changedPaths, lineCommit, requireBaseBranch } from './lib/status-commit.mjs'
+import { changedPaths, lineCommit, readEvidenceOf, requireBaseBranch } from './lib/status-commit.mjs'
 import { cleanEnv, codeHash, exitOnEnvFault, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
 
 const USAGE = 'usage: task-done.mjs --task "BACKEND TASK B9" [--sha <merge>] [--covered-by "<other task>"]\nnext: pass --task and, if needed, --sha and --covered-by once each with their value'
@@ -103,12 +104,12 @@ async function main() {
   if (args.sha === undefined) {
     if (!isMerge || !subject.startsWith('merge:')) fail(2, 'task-done: HEAD no es el merge de la tarea')
     if (!mergeNamesTask(subject, task)) {
-      fail(2, `task-done: HEAD («${subject}») no es el merge de «${task}»: el asunto debe ser «merge: <hito> ${task.toLowerCase()} <título>»`)
+      fail(2, `task-done: HEAD («${subject}») no es el merge de «${task}»: el asunto debe ser «merge: <hito> ${task.toLowerCase()} <título>»\nnext: merge the task with task-close.mjs, which writes that subject, or register the right merge with --sha`)
     }
   } else {
     if (!isMerge) refuse(2, `${sha.slice(0, 7)} is not a merge`, 'pass the merge commit of the task, not one of its commits')
     if (!subject.startsWith('merge:') || !mergeNamesTask(subject, task)) {
-      refuse(2, `the subject of ${sha.slice(0, 7)} («${subject}») does not name «${task}»`, `pass the merge whose subject is «merge: <milestone> ${task.toLowerCase()} <title>»`)
+      refuse(2, `the subject of ${sha.slice(0, 7)} («${subject}») does not name «${task}» right after «merge: <milestone> »`, `pass the merge whose subject is «merge: <milestone> ${task.toLowerCase()} <title>»`)
     }
   }
 
@@ -117,6 +118,11 @@ async function main() {
   if (args.sha !== undefined && entries.some(e => e.kind === 'DONE' && e.label === task)) {
     refuse(2, `${task} already has a DONE line`, 'nothing to register; check estado.md')
   }
+  const evidenceFile = `.coordinacion/evidencias/tareas/${sha.slice(0, 7)}.json`
+  if (fs.existsSync(evidenceFile) || entries.some(e => e.kind === 'DONE' && sha.startsWith(e.sha))) {
+    refuse(1, `the merge ${sha.slice(0, 7)} is already registered (evidence file or a DONE line with its sha)`, 'nothing to register; check estado.md and .coordinacion/evidencias/tareas/')
+  }
+  let redRun = null
   if (args.coveredBy !== undefined) {
     const other = args.coveredBy
     if (!TASK_RE.test(other) || !config.areas.includes(other.split(' ')[0])) refuse(2, `--covered-by «${other}» is not a task of a configured area`, 'pass a task like "BACKEND TASK B10"')
@@ -127,6 +133,17 @@ async function main() {
     if (coveringCommit === null || coveringCommit === sha || !isAncestor(sha, coveringCommit, top)) {
       refuse(1, `the DONE of ${other} is not after the merge of ${task} (${sha.slice(0, 7)})`, 'a task is covered only by a task whose DONE came after its merge; register this one normally')
     }
+    // The covering task must have its own real green e2e (no pending, no chain), and this one a clean red on its merge.
+    const coveringE2E = readEvidenceOf(top, covering)?.e2e
+    if (!(coveringE2E && coveringE2E.exitCode === 0 && coveringE2E.pending === undefined && coveringE2E.coveredBy === undefined)) {
+      refuse(1, `${other} has no real green e2e in its evidence, so it cannot cover ${task}`, `cover a task only with one that ran its e2e green; run the e2e for ${task} instead`)
+    }
+    const coveringTime = Date.parse(git('log', '-1', '--format=%cI', coveringCommit))
+    const code = codeHash(sha, top)
+    redRun = readRuns(runsFile(top)).records.findLast(r => r.kind === 'e2e' && r.ok === false && r.dirty === false && r.command === config.commands.e2e && r.code === code && Date.parse(r.at) < coveringTime)
+    if (!redRun) {
+      refuse(1, `no clean red e2e of «${config.commands.e2e}» on the exact code of ${sha.slice(0, 7)}, before the DONE of ${other}, is in the run memory`, `a task is covered only if its e2e was red; run node .coordinacion/scripts/run.mjs e2e on that merge, or register ${task} with its own green e2e`)
+    }
   }
 
   // Las mismas rutas que recalcula evidence-check (`-z --no-renames`): un movimiento cuenta las dos rutas y las tildes no se entrecomillan.
@@ -134,14 +151,14 @@ async function main() {
   const screens = touchesE2E(paths, config.e2eTriggers)
   let e2e = null
   if (args.coveredBy !== undefined) {
-    e2e = { coveredBy: args.coveredBy }
+    e2e = { coveredBy: args.coveredBy, redRun: redRun.id }
   } else if (screens && config.commands.e2e === null) {
     // Sin comando de e2e configurado la tarea no falla: queda pendiente hasta que H0 lo defina.
     e2e = { pending: 'H0' }
   } else if (screens) {
     // With --sha, a green clean e2e of the same command on the exact code of that merge is reused.
     const code = args.sha === undefined ? null : codeHash(sha, top)
-    const green = args.sha === undefined ? undefined : readRuns(runsFile(top)).records.findLast(r => r.kind === 'e2e' && r.ok === true && r.dirty === false && r.flaky !== true && r.command === config.commands.e2e && r.code === code)
+    const green = args.sha === undefined ? undefined : readRuns(runsFile(top)).records.findLast(r => r.kind === 'e2e' && r.ok === true && r.dirty === false && r.flaky !== true && r.suspect !== true && r.command === config.commands.e2e && r.code === code)
     if (green) {
       console.log(`\n== task-done: reusing the green e2e ${green.id} on the code of ${sha.slice(0, 7)}`)
       e2e = { exitCode: 0, seconds: green.seconds, runId: green.id }
@@ -157,12 +174,11 @@ async function main() {
       const summary = parseE2E(result.output)
       // Solo Playwright da recuentos; otros runners guardan únicamente exitCode y seconds.
       const isPlaywright = Object.values(summary).some(n => n > 0)
-      e2e = { exitCode: result.exitCode, seconds: result.seconds, ...(isPlaywright ? summary : {}) }
+      e2e = { exitCode: result.exitCode, seconds: result.seconds, runId: result.record.id, ...(isPlaywright ? summary : {}) }
     }
   }
 
   const { recordedAt, offset } = stamp()
-  const evidenceFile = `.coordinacion/evidencias/tareas/${sha.slice(0, 7)}.json`
   const evidence = { kind: 'task', task, sha, recordedAt, offset, screens, e2e }
   // El e2e no debe haber movido HEAD ni ensuciado el árbol: la evidencia es de `sha` y el commit lleva solo dos ficheros.
   if (git('rev-parse', 'HEAD') !== head) fail(1, 'task-done: HEAD cambió durante el e2e; no se escribe nada')

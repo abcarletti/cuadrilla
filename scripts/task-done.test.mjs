@@ -137,6 +137,8 @@ test('refuses a merge: HEAD whose subject is not the merge of this task with exi
     'merge: h1 app hotfix b9 a hotfix, not the task',
     'merge: h1 APP TASK B9 uppercase',
     'merge: h1 app task b9-2 a longer id',
+    'merge: h1 app task b10 revert app task b9',
+    'merge: app task b9 without a milestone',
   ]
   for (const subject of subjects) {
     const { dir, git } = repo(t)
@@ -145,6 +147,7 @@ test('refuses a merge: HEAD whose subject is not the merge of this task with exi
     const result = runIn(dir, '--task', 'APP TASK B9')
     assert.equal(result.status, 2, `${subject}: ${result.stderr}`)
     assert.match(result.stderr, /no es el merge de «APP TASK B9»/, subject)
+    assert.match(result.stderr, /next: /, subject)
     assert.equal(git('rev-parse', 'HEAD'), head, subject)
   }
 })
@@ -259,7 +262,8 @@ test('a non-Playwright e2e runner stores only exitCode and seconds', t => {
   assert.equal(result.status, 0, result.stderr)
   const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
   const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/tareas/${sha}.json`), 'utf8'))
-  assert.deepEqual(Object.keys(evidence.e2e).sort(), ['exitCode', 'seconds'])
+  assert.deepEqual(Object.keys(evidence.e2e).sort(), ['exitCode', 'runId', 'seconds'])
+  assert.equal(evidence.e2e.runId, memoryRecords(dir)[0].id)
 })
 
 test('a failing e2e exits 1 and writes nothing', t => {
@@ -518,7 +522,7 @@ test('--sha does not reuse an e2e that is red, dirty, of another command or of o
   const old = oldAndNewer(git, dir, 'apps/web/old.tsx')
   const base = { kind: 'e2e', command: e2e, sha: old, code: codeHash(old, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 7, failures: [], unidentified: [] }
   const head = git('rev-parse', 'HEAD').trim()
-  for (const over of [{ ok: false }, { dirty: true }, { flaky: true }, { command: 'other' }, { code: 'other-code' }, { kind: 'check' }]) {
+  for (const over of [{ ok: false }, { dirty: true }, { flaky: true }, { suspect: true }, { command: 'other' }, { code: 'other-code' }, { kind: 'check' }]) {
     fs.rmSync(path.join(dir, '.git', 'cuadrilla'), { recursive: true, force: true })
     appendRun(runsFile(dir), { ...base, ...over })
     const result = runIn(dir, '--task', 'APP TASK B9', '--sha', old)
@@ -586,38 +590,94 @@ test('--covered-by refuses the task itself, a bad task and a --covered-by withou
   }
 })
 
-test('--covered-by writes the exact line and an evidence with e2e.coveredBy, and evidence-check passes', t => {
+// A clean red e2e of the configured command on the code of `sha`, recorded long before any DONE of the test.
+const redE2E = (dir, sha, over = {}) =>
+  appendRun(runsFile(dir), { kind: 'e2e', command: 'echo ok', sha, code: codeHash(sha, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 3, failures: [], unidentified: [], at: new Date(Date.now() - 3_600_000).toISOString(), ...over })
+
+test('--covered-by writes the exact line and an evidence with e2e.coveredBy and the red run, and evidence-check passes', t => {
   const { dir, git, covered, covering } = coveredSetup(t)
   assert.equal(runIn(dir, '--task', 'MOBILE TASK M1', '--sha', covering).status, 0)
-  const sentinelRuns = memoryRecords(dir).length
+  const red = redE2E(dir, covered)
+  const runsBefore = memoryRecords(dir).length
   const result = runIn(dir, '--task', 'APP TASK B9', '--sha', covered, '--covered-by', 'MOBILE TASK M1')
   assert.equal(result.status, 0, result.stderr)
   assert.match(estadoOf(dir), new RegExp(`^APP TASK B9 DONE \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} ${covered.slice(0, 7)} covered-by MOBILE TASK M1$`, 'm'))
   const evidence = evidenceOf(dir, covered)
-  assert.deepEqual(evidence.e2e, { coveredBy: 'MOBILE TASK M1' })
+  assert.deepEqual(evidence.e2e, { coveredBy: 'MOBILE TASK M1', redRun: red.id })
   assert.equal(evidence.screens, true)
-  assert.equal(memoryRecords(dir).length, sentinelRuns, 'no e2e is launched for a covered task')
+  assert.equal(memoryRecords(dir).length, runsBefore, 'no e2e is launched for a covered task')
   assert.equal(git('log', '-1', '--format=%s').trim(), 'docs: record app task b9 done')
   const check = spawnSync(process.execPath, [path.join(scriptsDir, 'evidence-check.mjs')], { encoding: 'utf8', cwd: dir, env: baseEnv })
   assert.equal(check.status, 0, check.stdout + check.stderr)
 })
 
-test('evidence-check fails on a merge of an open milestone without DONE, with its subject, until task-done registers it', t => {
-  const { dir, git } = repo(t)
+test('--covered-by refuses without a clean red e2e of the configured command on the merge code before the covering DONE', t => {
+  for (const [name, red] of [
+    ['no red run at all', null],
+    ['a green run', { ok: true, exitCode: 0 }],
+    ['a dirty red', { dirty: true }],
+    ['another command', { command: 'other' }],
+    ['another code', { code: 'other-code' }],
+    ['a red kind check', { kind: 'check' }],
+    ['a red after the covering DONE', { at: new Date(Date.now() + 3_600_000).toISOString() }],
+  ]) {
+    const { dir, git, covered, covering } = coveredSetup(t)
+    assert.equal(runIn(dir, '--task', 'MOBILE TASK M1', '--sha', covering).status, 0)
+    if (red) redE2E(dir, covered, red)
+    const head = git('rev-parse', 'HEAD').trim()
+    const result = runIn(dir, '--task', 'APP TASK B9', '--sha', covered, '--covered-by', 'MOBILE TASK M1')
+    assert.equal(result.status, 1, `${name}: ${result.stderr}`)
+    assert.match(result.stderr, /no clean red e2e/, name)
+    assert.match(result.stderr, /next: /, name)
+    assert.equal(git('rev-parse', 'HEAD').trim(), head, name)
+    assert.doesNotMatch(estadoOf(dir), /^APP TASK B9 DONE/m, name)
+  }
+})
+
+test('--covered-by cannot be forged with a task that has no e2e of its own', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo ok', stress: null }, areas: ['APP', 'MOBILE'] })
   withMarker(dir)
   git('add', '-A')
-  git(...c, 'commit', '-q', '-m', 'chore: setup')
-  const opened = spawnSync(process.execPath, [path.join(scriptsDir, 'open-milestone.mjs'), '--milestone', 'H1'], { encoding: 'utf8', cwd: dir, env: baseEnv })
-  assert.equal(opened.status, 0, opened.stderr)
+  git(...c, 'commit', '-q', '-m', 'chore: marker')
+  const screens = mergeBranch(git, dir, 'screens-side', 'apps/web/a.tsx', 'merge: h1 app task b9 touches screens')
+  mergeBranch(git, dir, 'docs-side', 'docs/b.md', 'merge: h1 mobile task m1 docs only')
+  assert.equal(runIn(dir, '--task', 'MOBILE TASK M1').status, 0)
+  assert.equal(evidenceOf(dir, git('rev-parse', 'HEAD~1').trim()).e2e, null)
+  redE2E(dir, screens)
+  const head = git('rev-parse', 'HEAD').trim()
+  const result = runIn(dir, '--task', 'APP TASK B9', '--sha', screens, '--covered-by', 'MOBILE TASK M1')
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /MOBILE TASK M1 has no real green e2e/)
+  assert.match(result.stderr, /next: /)
+  assert.equal(git('rev-parse', 'HEAD').trim(), head)
+})
+
+test('a task-done that runs the e2e stores the id of its run, and one that reuses a run stores that one', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo ok', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const head = git('rev-parse', 'HEAD').trim()
+  assert.equal(runIn(dir, '--task', 'APP TASK B9').status, 0)
+  assert.equal(evidenceOf(dir, head).e2e.runId, memoryRecords(dir)[0].id)
+})
+
+test('refuses a merge that already has evidence or a DONE line under its sha, such as the same task with another id case', t => {
+  const { dir, git } = repo(t)
   const old = oldAndNewer(git, dir)
-  const check = () => spawnSync(process.execPath, [path.join(scriptsDir, 'evidence-check.mjs')], { encoding: 'utf8', cwd: dir, env: baseEnv })
-  const before = check()
-  assert.equal(before.status, 1, before.stdout)
-  assert.match(before.stderr, /merge: h1 app task b9 has no DONE line/)
-  assert.match(before.stderr, /merge: h1 app task b10 has no DONE line/)
-  assert.match(before.stderr, /next: .*task-done\.mjs --task "APP TASK B9" --sha/)
-  assert.equal(runIn(dir, '--task', 'APP TASK B10').status, 0)
   assert.equal(runIn(dir, '--task', 'APP TASK B9', '--sha', old).status, 0)
-  const after = check()
-  assert.equal(after.status, 0, after.stdout + after.stderr)
+  const head = git('rev-parse', 'HEAD').trim()
+  const again = runIn(dir, '--task', 'APP TASK b9', '--sha', old)
+  assert.equal(again.status, 1, again.stderr)
+  assert.match(again.stderr, /already registered/)
+  assert.match(again.stderr, /next: /)
+  assert.equal(git('rev-parse', 'HEAD').trim(), head)
+  // Evidence on disk without a line (a leftover) also refuses.
+  const { dir: dir2, git: git2 } = repo(t)
+  const old2 = oldAndNewer(git2, dir2)
+  fs.mkdirSync(path.join(dir2, '.coordinacion/evidencias/tareas'), { recursive: true })
+  fs.writeFileSync(path.join(dir2, `.coordinacion/evidencias/tareas/${old2.slice(0, 7)}.json`), '{}\n')
+  git2('add', '-A')
+  git2(...c, 'commit', '-q', '-m', 'chore: leftover')
+  const leftover = runIn(dir2, '--task', 'APP TASK B9', '--sha', old2)
+  assert.equal(leftover.status, 1, leftover.stderr)
+  assert.match(leftover.stderr, /already registered/)
 })

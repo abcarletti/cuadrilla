@@ -166,7 +166,8 @@ export function validateWithNotes({
       continue
     }
     const commit = lineCommit(line)
-    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, isAncestor }) : []
+    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, isAncestor, readEvidence, records, codeOf, e2eCommand: (commit === null ? null : configAt(commit))?.commands.e2e ?? config.commands.e2e }) : []
+    if (kind === 'DONE') coveredProblems.push(...e2eRunProblems({ evidence, records, codeOf }))
     // Un pendiente de H0 se valida con el cuadrilla.json del commit que escribió la línea y su evidencia (null si no lo
     // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
     // Solo esa regla; el resto, con la configuración de hoy. Una línea sin commitear usa la de hoy, que es la que se
@@ -207,7 +208,7 @@ export function validateWithNotes({
     const commit = lineCommit(openingEntry(entries, label).line)
     if (commit === null) continue
     const log = mergesSince(commit).filter(subject => subject.startsWith(`merge: ${label.toLowerCase()} `))
-    for (const merge of tasksWithoutDone(allLines.join('\n'), log)) {
+    for (const merge of tasksWithoutDone(allLines.join('\n'), log, config.areas)) {
       const [, , area, , id] = merge.split(' ')
       errors.push(`${merge} has no DONE line in ${ESTADO}\n  next: node .coordinacion/scripts/task-done.mjs --task "${area.toUpperCase()} TASK ${id.toUpperCase()}" --sha <the merge commit> (HOTFIX instead of TASK for a hotfix)`)
     }
@@ -222,14 +223,56 @@ export function validateWithNotes({
   return { errors, notes: strict.notes }
 }
 
-// Problems of a `covered-by` line: the covering task needs a DONE line whose commit comes after the merge of this task.
-function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCommit, isAncestor }) {
+// Problems of a `covered-by` line: the covering task needs a DONE line whose commit comes after the merge of this task and
+// a real green e2e in its evidence (no pending, no chain of covered-by); and the red run named by `e2e.redRun`, if the
+// runs memory holds it, is a clean red e2e of the configured command on the code of this merge, before the covering DONE.
+function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCommit, isAncestor, readEvidence, records, codeOf, e2eCommand }) {
   const covering = entries.findLast(e => e.kind === 'DONE' && e.label === coveredBy)
   if (!covering) return [`${label} is covered-by ${coveredBy}, which has no DONE line`]
+  const problems = []
   const coveringCommit = lineCommit(covering.line)
-  if (coveringCommit === null || commit === null || typeof evidence.sha !== 'string') return []
-  if (!isAncestor(evidence.sha, coveringCommit)) return [`${label} is covered-by ${coveredBy}, whose DONE is not after the merge of ${label} (${evidence.sha.slice(0, 7)})`]
-  return []
+  if (coveringCommit !== null && commit !== null && typeof evidence.sha === 'string' && !isAncestor(evidence.sha, coveringCommit)) {
+    problems.push(`${label} is covered-by ${coveredBy}, whose DONE is not after the merge of ${label} (${evidence.sha.slice(0, 7)})`)
+  }
+  const coveringEvidence = readEvidence(evidencePath(covering.label, 'DONE', covering.sha.slice(0, 7)))
+  const e2e = coveringEvidence?.e2e
+  if (!(e2e && e2e.exitCode === 0 && e2e.pending === undefined && e2e.coveredBy === undefined)) {
+    problems.push(`${label} is covered-by ${coveredBy}, which has no real green e2e in its evidence (not pending, not covered itself)`)
+  }
+  const redRun = evidence.e2e?.redRun
+  if (typeof redRun !== 'string') {
+    problems.push(`${label} is covered-by ${coveredBy} without the id of the red e2e run it had (e2e.redRun in its evidence)`)
+    return problems
+  }
+  const red = records.find(r => r.id === redRun)
+  if (red) {
+    let code = null
+    try {
+      code = codeOf(evidence.sha)
+    } catch {}
+    const coveringAt = coveringEvidence ? instant(coveringEvidence.recordedAt, coveringEvidence.offset).getTime() : Number.NaN
+    const before = Number.isNaN(coveringAt) || Date.parse(red.at) < coveringAt + 60_000
+    if (red.kind !== 'e2e' || red.ok !== false || red.dirty !== false || red.command !== e2eCommand || (code !== null && red.code !== code) || !before) {
+      problems.push(`${label}: redRun ${redRun} in the runs memory is not a clean red e2e of ${e2eCommand} on the code of its merge before the DONE of ${coveredBy}`)
+    }
+  }
+  return problems
+}
+
+// The run recorded as `e2e.runId` of a DONE evidence, if the runs memory holds it, ran on the code of the merge and its
+// colour agrees with the stored result. A memory without it (an old project, another machine) says nothing.
+function e2eRunProblems({ evidence, records, codeOf }) {
+  const id = evidence.e2e?.runId
+  const run = typeof id === 'string' ? records.find(r => r.id === id) : undefined
+  if (!run || typeof evidence.sha !== 'string') return []
+  const problems = []
+  let code = null
+  try {
+    code = codeOf(evidence.sha)
+  } catch {}
+  if (code !== null && run.code !== code) problems.push(`the e2e run ${id} in the runs memory ran on other code than the merge ${evidence.sha.slice(0, 7)}`)
+  if (run.ok !== (evidence.e2e.exitCode === 0)) problems.push(`the e2e run ${id} in the runs memory was ${run.ok ? 'green' : 'red'}, but the evidence says exitCode ${evidence.e2e.exitCode}`)
+  return problems
 }
 
 // Líneas de estado.md de antes del marcador.

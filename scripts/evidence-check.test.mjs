@@ -527,8 +527,8 @@ const COVERED = 'BACKEND TASK B8'
 const coveredLine = `${COVERED} DONE ${AT} ddddddd covered-by ${TASK}`
 const coverLine = `${TASK} DONE ${AT} eeeeeee`
 const coveredFiles = {
-  [COVERED_JSON]: taskEvidence({ task: COVERED, sha: 'd'.repeat(40), screens: true, e2e: { coveredBy: TASK } }),
-  [COVER_JSON]: taskEvidence({ sha: 'e'.repeat(40) }),
+  [COVERED_JSON]: taskEvidence({ task: COVERED, sha: 'd'.repeat(40), screens: true, e2e: { coveredBy: TASK, redRun: 'red1' } }),
+  [COVER_JSON]: taskEvidence({ sha: 'e'.repeat(40), screens: true, e2e: { exitCode: 0, seconds: 1 } }),
 }
 const coveredInfos = {
   k1: { subject: COMMIT_SUBJECT.task(COVERED), files: [ESTADO, COVERED_JSON], parents: ['d'.repeat(40)] },
@@ -542,6 +542,36 @@ test('a covered-by DONE needs a covering DONE after the merge of the covered tas
   // The covering task has no DONE line, or it was written before the merge of the covered task.
   assert.match(runCovered({ lines: [coveredLine] }).join('\n'), /covered-by.*no DONE/)
   assert.match(runCovered({ isAncestor: (a, b) => !(a === 'd'.repeat(40) && b === 'k2') }).join('\n'), /covered-by.*not after the merge/)
+})
+
+test('a covered-by DONE needs a real green e2e in the covering task, never a pending, covered or missing one', () => {
+  for (const e2e of [null, { pending: 'H0' }, { coveredBy: COVERED, redRun: 'x' }, { exitCode: 1, seconds: 1 }, { exitCode: 0, seconds: 1, pending: 'H0' }]) {
+    const errors = runCovered({ evidence: { [COVER_JSON]: taskEvidence({ sha: 'e'.repeat(40), e2e }) }, cfg: nullConfig })
+    assert.match(errors.join('\n'), /no real green e2e/, JSON.stringify(e2e))
+  }
+})
+
+test('a covered-by DONE whose redRun is in the runs memory must meet the rules of a red e2e on its merge', () => {
+  const red = (over = {}) => ({ v: 1, id: 'red1', at: '2026-11-11T10:50:00.000Z', kind: 'e2e', sha: 'd'.repeat(40), code: `code-of-${'d'.repeat(40)}`, command: 'e', ok: false, dirty: false, failures: [], unidentified: [], ...over })
+  assert.deepEqual(runCovered({ records: [red()] }), [])
+  // Not in the memory (another machine, an old project): nothing to say.
+  assert.deepEqual(runCovered({ records: [] }), [])
+  for (const over of [{ ok: true }, { dirty: true }, { kind: 'check' }, { command: 'other' }, { code: 'other-code' }, { at: '2026-11-11T11:30:00.000Z' }]) {
+    assert.match(runCovered({ records: [red(over)] }).join('\n'), /redRun red1/, JSON.stringify(over))
+  }
+  // The evidence must name a red run at all.
+  assert.match(runCovered({ evidence: { [COVERED_JSON]: taskEvidence({ task: COVERED, sha: 'd'.repeat(40), screens: true, e2e: { coveredBy: TASK } }) } }).join('\n'), /redRun/)
+})
+
+test('the run of a DONE e2e (e2e.runId) in the memory must be on the merge code and agree with the result', () => {
+  const evidence = (e2e) => ({ [TASK_JSON]: taskEvidence({ screens: true, e2e }) })
+  const rec = (over = {}) => ({ v: 1, id: 'run1', at: '2026-11-11T10:50:00.000Z', kind: 'e2e', sha: SHA, code: `code-of-${SHA}`, command: 'e', ok: true, dirty: false, failures: [], unidentified: [], ...over })
+  const ok = { exitCode: 0, seconds: 1, runId: 'run1' }
+  assert.deepEqual(run({ evidence: evidence(ok), records: [rec()] }), [])
+  // Not in the memory: nothing to say.
+  assert.deepEqual(run({ evidence: evidence(ok), records: [] }), [])
+  assert.match(run({ evidence: evidence(ok), records: [rec({ code: 'other' })] }).join('\n'), /run1.*other code/)
+  assert.match(run({ evidence: evidence(ok), records: [rec({ ok: false })] }).join('\n'), /run1.*red/)
 })
 
 test('the red e2e of a covered task does not count as an unexplained red of a strict close', () => {
@@ -573,6 +603,10 @@ test('rejects a merge of an open milestone that has no DONE line', () => {
   assert.match(errors[0], /merge: h2c backend task b10/)
   assert.match(errors[0], /no DONE line/)
   assert.doesNotMatch(errors[0], /b9|b7/)
+  // A loose line that merely says DONE (prose, malformed) does not silence it.
+  asked.length = 0
+  const loose = runOpen({ lines: [openLine, taskLine], allLines: [MARKER, openLine, taskLine, '* BACKEND TASK B10 DONE (falta)'], commits, infos, mergesSince })
+  assert.ok(loose.some(e => /merge: h2c backend task b10 has no DONE line/.test(e)), loose.join('\n'))
   assert.deepEqual(asked, ['o1'])
   // Without the merge in the log, or with the milestone closed, nothing to say.
   assert.deepEqual(runOpen({ lines: [openLine, taskLine], commits, infos, mergesSince: () => ['merge: h2c backend task b9 x'] }), [])

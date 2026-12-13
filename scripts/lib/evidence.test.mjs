@@ -423,16 +423,25 @@ test('checkEvidence ties a covered-by line to an e2e result that says the same',
   assert.match(checkEvidence(self, { ...ok, e2e: { coveredBy: 'APP TASK B9' } }, both).join('\n'), /itself/)
 })
 
-test('mergeNamesTask matches the task as whole words in the subject', () => {
+test('mergeNamesTask matches the task right after the milestone, as whole words', () => {
   assert.equal(mergeNamesTask('merge: h1 app task b9 add the side', 'APP TASK B9'), true)
+  assert.equal(mergeNamesTask('merge: h2c app task b9 add the side', 'APP TASK B9'), true)
   assert.equal(mergeNamesTask('merge: h1 app task b9-2 a longer id', 'APP TASK B9'), false)
   assert.equal(mergeNamesTask('merge: h1 app hotfix b9 x', 'APP TASK B9'), false)
+  // Only the position right after `merge: <milestone> ` counts.
+  assert.equal(mergeNamesTask('merge: h1 app task b10 revert app task b9', 'APP TASK B9'), false)
+  assert.equal(mergeNamesTask('merge: app task b9 without a milestone', 'APP TASK B9'), false)
+  assert.equal(mergeNamesTask('merge: h1 app task b9', 'APP TASK B9'), true)
 })
 
-test('tasksWithoutDone lists the merges of the log whose task has no DONE line', () => {
-  const estado = ['## H1', 'APP TASK B1 DONE 2026-11-11 12:00 aaaaaaa', 'APP TASK B3 DONE 2026-11-11 12:10 bbbbbbb covered-by APP TASK B4', '', '## Por dónde continuar'].join('\n')
+test('tasksWithoutDone lists the merges of the log whose task has no valid DONE line below the marker', () => {
+  const areas = ['APP', 'MOBILE']
+  const estado = [MARKER, '## H1', 'APP TASK B1 DONE 2026-11-11 12:00 aaaaaaa', 'APP TASK B3 DONE 2026-11-11 12:10 bbbbbbb covered-by APP TASK B4', '', '## Por dónde continuar'].join('\n')
   const log = ['merge: h1 app task b1 first', 'merge: h1 app task b2 second one', 'merge: h1 app task b3 third', 'merge: h1 mobile hotfix f1 fix it', 'feat: not a task merge', 'merge: side']
-  assert.deepEqual(tasksWithoutDone(estado, log), ['merge: h1 app task b2', 'merge: h1 mobile hotfix f1'])
-  assert.deepEqual(tasksWithoutDone(estado, []), [])
-  assert.deepEqual(tasksWithoutDone(estado, ['merge: h1 app task b1 x']), [])
+  assert.deepEqual(tasksWithoutDone(estado, log, areas), ['merge: h1 app task b2', 'merge: h1 mobile hotfix f1'])
+  assert.deepEqual(tasksWithoutDone(estado, [], areas), [])
+  assert.deepEqual(tasksWithoutDone(estado, ['merge: h1 app task b1 x'], areas), [])
+  // Prose, malformed lines and lines above the marker do not count as DONE.
+  const loose = ['APP TASK B2 DONE 2026-11-11 12:00 aaaaaaa', MARKER, '* APP TASK B2 DONE (falta)', 'APP TASK B2 DONE sin hora', 'APP TASK B2 DONE 2026-11-11 12:00 xyz'].join('\n')
+  assert.deepEqual(tasksWithoutDone(loose, ['merge: h1 app task b2 x'], areas), ['merge: h1 app task b2'])
 })

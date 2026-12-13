@@ -245,24 +245,25 @@ export function statusEntries(lines, areas) {
   return entries
 }
 
-// Does the merge subject name this task? `APP TASK B9` needs `app task b9` between spaces or at an end.
-// `task` already fits /^[A-Z0-9-]+ (TASK|HOTFIX) [A-Za-z0-9-]+$/: it has no RegExp special characters.
+// The start of a task merge subject: `merge: <milestone> `, in lowercase as `mergeSubject` writes it.
+const MERGE_PREFIX = 'merge: h\\d+[a-z]? '
+
+// Does the merge subject name this task? `APP TASK B9` must come right after `merge: <milestone> `, as a whole word:
+// `merge: h1 app task b10 revert app task b9` is the merge of B10. `task` already fits
+// /^[A-Z0-9-]+ (TASK|HOTFIX) [A-Za-z0-9-]+$/: it has no RegExp special characters.
 export function mergeNamesTask(subject, task) {
-  return new RegExp(`(?:^|\\s)${task.toLowerCase()}(?:\\s|$)`).test(subject)
+  return new RegExp(`^${MERGE_PREFIX}${task.toLowerCase()}(?:\\s|$)`).test(subject)
 }
 
-// The task merges of `log` (subjects shaped `merge: <h> <area> task|hotfix <id> <title>`) whose task has no DONE line in
-// estado.md (covered-by lines count): each as `merge: <h> <area> task <id>`. The caller scopes `log` to the milestone.
-export function tasksWithoutDone(estado, log) {
-  const done = new Set()
-  for (const line of estado.split('\n')) {
-    const m = /^[\s*-]*([A-Z0-9-]+ (?:TASK|HOTFIX) [A-Za-z0-9-]+) DONE\b/.exec(line)
-    if (m) done.add(m[1].toLowerCase())
-  }
+// The task merges of `log` (subjects shaped `merge: <h> <area> task|hotfix <id> <title>`) whose task has no DONE line
+// among the valid status lines below the marker of `estado` (covered-by lines count): each as
+// `merge: <h> <area> task <id>`. Prose and malformed lines never count. The caller scopes `log` to the milestone.
+export function tasksWithoutDone(estado, log, areas) {
+  const done = new Set(statusEntries(linesAfterMarker(estado), areas).filter(e => e.kind === 'DONE').map(e => e.label.toLowerCase()))
   const missing = []
   for (const subject of log) {
-    const m = /^merge: (h\d+[a-z]?) ([a-z0-9-]+ (?:task|hotfix) [a-z0-9-]+)(?:\s|$)/.exec(subject)
-    if (m && !done.has(m[2])) missing.push(`merge: ${m[1]} ${m[2]}`)
+    const m = new RegExp(`^(merge: h\\d+[a-z]?) ([a-z0-9-]+ (?:task|hotfix) [a-z0-9-]+)(?:\\s|$)`).exec(subject)
+    if (m && !done.has(m[2])) missing.push(`${m[1]} ${m[2]}`)
   }
   return missing
 }
