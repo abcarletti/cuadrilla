@@ -1,8 +1,8 @@
 {
   "name": "cuadrilla",
-  "version": "0.6.0",
-  "description": "Metodología de agentes con jefe, coordinadores, implementadores y revisores, apoyada en un cerebro compartido en .coordinacion/.",
+  "version": "1.0.0-alpha.1",
+  "description": "A tool-agnostic way of working with several coding agents: a lead, workers and independent reviewers, with mechanical guards and shared state in .coordinacion/.",
   "author": { "name": "Angel Bolado Carletti" },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "keywords": ["agentes", "orquestación", "metodología", "coordinación", "worktrees"]
 }

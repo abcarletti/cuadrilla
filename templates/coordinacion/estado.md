@@ -15,7 +15,7 @@ Actualizado: <<AAAA-MM-DD HH:MM (de `date`)>> por <<quién>>, <<tras qué>>.
 El «Cierre» de un hito lo rellena el jefe copiando la hora y el commit de su línea `CERRADO` (nunca de memoria).
 
 ## Hito en curso: <<H#>>
-<<Tareas por área con su estado, bloqueos, desviaciones del plan. Cada coordinador añade aquí una nota por tarea;
+<<Tareas por área con su estado, bloqueos, desviaciones del plan. Quien coordina el área añade aquí una nota por tarea;
 las líneas `DONE` las escribe `task-done` bajo el marcador.>>
 
 ## Ramas y worktrees abiertos al inicializar

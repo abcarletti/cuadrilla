@@ -5,7 +5,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadConfig } from './config.mjs'
 import { milestoneOrderProblems } from './closes.mjs'
-import { ESTADO, checkEvidence, evidencePath, insertStatusLine, isCodePath, linesAfterMarker, openMilestones, stamp, statusEntries } from './evidence.mjs'
+import { ESTADO, LOCK_FILE, checkEvidence, evidencePath, insertStatusLine, isCodePath, linesAfterMarker, openMilestones, stamp, statusEntries } from './evidence.mjs'
+import { hooksDirOf, installerChange } from './installer-commit.mjs'
 import { isAncestor } from './runs.mjs'
 
 export function git(...args) {
@@ -23,9 +24,38 @@ export function changedPaths(from, to) {
   return git('diff', '--name-only', '-z', '--no-renames', from, to).split('\0').filter(Boolean)
 }
 
-// Las rutas de código que cambian entre dos commits (todo lo que no cuelga de `.coordinacion/` ni `docs/`).
+// The paths changed between two commits that still exist in `to` (no deletions): what `{files}` of `commands.e2eTask`
+// expands to. `changedPaths` keeps the deleted ones, which `screens` needs.
+export function existingChangedPaths(from, to) {
+  return git('diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', from, to).split('\0').filter(Boolean)
+}
+
+// The code paths (everything outside `.coordinacion/` and `docs/`) that change between two commits, leaving out those
+// that only the installer's commits change (D11, `installer-commit.mjs`): a commit, merges included (against their
+// first parent), whose diff is exactly the installer's.
 export function codePathsBetween(from, to) {
-  return changedPaths(from, to).filter(isCodePath)
+  const paths = changedPaths(from, to).filter(isCodePath)
+  if (paths.length === 0) return paths
+  const touched = new Set()
+  const hooksDir = hooksDirOf(git('rev-parse', '--show-toplevel'), gitOrNull('config', '--get', 'core.hooksPath')?.trim())
+  for (const commit of git('rev-list', `${from}..${to}`).split('\n').filter(Boolean)) {
+    const [, parent] = git('rev-list', '--parents', '-n', '1', commit).split(' ')
+    const changed = parent ? changedPaths(parent, commit) : git('ls-tree', '-r', '-z', '--name-only', commit).split('\0').filter(Boolean)
+    const code = changed.filter(isCodePath)
+    if (code.length === 0) continue
+    const diffOf = p => gitOrNull('diff', '--no-renames', '-U0', parent, commit, '--', p)
+    if (parent && changed.includes(LOCK_FILE) && installerChange({ paths: changed, hooksDir, diffOf })) continue
+    for (const p of code) touched.add(p)
+  }
+  return paths.filter(p => touched.has(p))
+}
+
+function gitOrNull(...args) {
+  try {
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  } catch {
+    return null
+  }
 }
 
 // Raíz del árbol de trabajo actual; sale con 2 si no es el árbol principal.
@@ -62,6 +92,12 @@ export function readEntries(top, config) {
 export function lineCommit(line) {
   const hashes = git('log', '--format=%H', '-S', line, '--', ESTADO).split('\n').filter(Boolean)
   return hashes.length === 0 ? null : hashes[hashes.length - 1]
+}
+
+// Commit time (ms) of the commit that introduced the status line of `entry`, or null if it is not committed yet.
+export function lineCommitTime(entry) {
+  const commit = lineCommit(entry.line)
+  return commit === null ? null : Date.parse(git('show', '-s', '--format=%cI', commit))
 }
 
 // La evidencia de una línea de estado, o null si falta o no es JSON.

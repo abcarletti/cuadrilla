@@ -1,0 +1,122 @@
+# The milestone cycle
+
+**Goal.** Take a milestone from its spec to a closed, audited state: open it, run its tasks, close it.
+
+**Why.** A milestone is the unit the owner judges. Opening and closing through scripts leaves evidence that any later
+session, of any tool, can check without trusting what a previous session said.
+
+**Done when** `estado.md` has the milestone's `CERRADO` line, the audit is in `.coordinacion/auditorias/`, the owner
+has a short summary, and the lead has stopped until the owner says to go on.
+
+## 0. Starting the lead session
+
+Read what `SKILL.md` lists. Resume half-done work first (a coordinator awaiting its successor, live worktrees). If
+`estado.md` says the last milestone is closed and audited and the owner has not said to go on, summarise and stop. If
+the setup left an H0 plan (the missing infrastructure), H0 comes next, with this same cycle. A `null` command in
+`cuadrilla.json` is «pending H0», never green.
+
+## 1. Open
+
+1. Read the milestone's section of the spec, the audit findings the owner accepted and the `pendientes.md` entries
+   that enter this milestone.
+2. Product or data questions the spec leaves open go to the owner first, all in one message with options and a
+   recommendation. The answer goes to `decisiones.md` and the spec (and `negocio.md` if it is a rule) in one commit.
+3. A closed plan (`method/work.md`): every task has its files, names, commands, expected output, a `level` (`light`,
+   `medium`, `strong`, `max`) and a `type` (`mecanica`, `patron`, `seguridad`, `diseno`, `docs`, `otro`). At most 10
+   tasks per plan, each fitting in about 100 k tokens of its worker, and at most one `strong` implementation per
+   milestone (the task that sets a pattern). More than that, split the milestone.
+   - **Fast lane.** A milestone of at most 3 tasks, all `light` or `medium`: the lead writes the plan and skips the
+     separate plan review. Per-task review and every guard stay.
+   - Otherwise one planner per area in parallel (`briefs/plan.md`), with the contract between areas fixed first, then
+     one plan review of all plans together (`briefs/plan-review.md`). The planner applies the findings in place; the
+     lead reads the diff. An answer from the owner that changes a written plan is an edit to the affected tasks,
+     reviewed as a diff.
+4. Commit the plans. On the main worktree, clean and on the base branch:
+   `node .coordinacion/scripts/open-milestone.mjs --milestone <H>`. It runs `pendientes-check --opening <H>` and
+   refuses if entries triggered by this opening are not in the plan; it writes the `ABIERTO` line in its own commit.
+   Task branches start from the base branch after that line.
+5. Launch the heartbeat (`method/dispatch.md`) and write the milestone in `estado.md`.
+
+## 2. Run
+
+The lead launches the worker and the reviewer of each task and merges it. A coordinator is used only with two or more
+areas in parallel and more than six tasks per area; it then does steps 1 to 7 for its area and reports
+`<H>-<AREA> DONE`. Its brief is short: milestone, area, plan path, parent, deadline and this file.
+
+Per task, one call per step:
+
+1. Worktree from the base branch, outside the main worktree, on `feat|fix|chore|docs/<milestone>-<short-task>`.
+2. Fill `briefs/task.md`, then `executors.mjs pick`, `record` and launch (`method/dispatch.md`).
+3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it.
+4. Independent review (`briefs/review.md`), plus a design review if the task creates or rebuilds a screen. High and
+   medium findings go back to the worker; the same reviewer confirms (`method/review.md`).
+5. Merge the base branch into the worktree and run `node .coordinacion/scripts/run.mjs check` there.
+6. On the main worktree, clean and on the base branch:
+   `node .coordinacion/scripts/task-close.mjs --task "<AREA> TASK <id>" --milestone <H> --branch <branch> --title "<t>"`.
+   It takes the `merge` lock, checks that the merged tree
+   has a green check, merges, and runs `task-done`, which writes the `DONE` line. If it exits saying the merge is in
+   but `task-done` failed, run `task-done.mjs --task "<AREA> TASK <id>"` before any other merge.
+7. Record the result (`executors.mjs record --status green|red`), close the sessions you opened, and go on.
+
+**Limits.** A task gets at most `limits.reviewRounds` review rounds and `limits.attempts` implementation attempts.
+When they run out, the task goes to `pendientes.md` with its reason (a deferral), and the milestone goes on without it
+or, if it cannot, the lead escalates to the owner with `attention.mjs add --kind blocked`.
+
+**Evidence, not messages.** A session's end counts only with evidence in git: the branch exists with commits, the
+package's tests are green, `task-verify` passes. A `DONE` line in a message is a hint to go and look.
+
+## 3. Close
+
+In this order, because each step relies on the one before:
+
+1. Every task of the milestone merged with `task-close` and its `DONE` line (coordinators report `<H>-<AREA> DONE`
+   after checking their area in a clean worktree with `run.mjs check` and `clean-check`).
+2. If the milestone has UI: the global design review (`method/design.md`). Its high and medium findings are fixed as
+   ordinary tasks, merged with `task-close`.
+3. Mark the milestone row in `estado.md` as done (the project's `done` marker, **Hecho** or **Done**, in bold) and
+   commit. Then `node .coordinacion/scripts/close-milestone.mjs --milestone <H>` on the main worktree, clean and on
+   the base branch. It checks that every merge has its `DONE` (or a line in `decisiones.md` naming the merge subject),
+   that no plan of the milestone is left under `docs/`, `pendientes-check --closing`, `quiet-check` before and after
+   its runs, `clean-check`, `skip-check`, `commands.cleanCheck`, and the green runs it requires. Each refusal ends
+   with a `next:` line; do that and run it again.
+4. After the close: the lead's own `run.mjs check` on the final HEAD; the close already ran (or reused) the full `e2e`,
+   so the lead cites its `runId` and does not repeat it unless code changed; `git worktree list`
+   with nothing left over; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`.
+5. The auditor (`briefs/audit.md`) on the milestone's changes (`{{range}}`: the commit before its first `ABIERTO`
+   `..` the `CERRADO` commit), report in `.coordinacion/auditorias/<date>-<milestone>.md`.
+6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` up to date; stop the
+   heartbeat; summarise to the owner (verdict, evidence, audit findings worth fixing) and stop.
+
+No code commit enters between a close and the next opening: accepted fixes go into the next milestone, opened before
+its branches, or into this one reopened.
+
+## 4. Handover
+
+Any session can be replaced at any moment: what matters is in git and `.coordinacion/`. The lead clears its context
+after opening a milestone (plans committed) and after closing one (`estado.md` and `decisiones.md` up to date).
+- A coordinator hands over every 3 merged tasks, or earlier if the lead asks: it finishes what is in review, writes a
+  «Coordinator handover» section in its plan (done, pending, rules learned, agreements with other areas), runs
+  `clean-check.mjs --allow <each live worktree>`, pastes the output, commits, and sends `JEFE: RELEVO LISTO`. The lead
+  starts a successor with the plan and that section.
+
+## 5. Going back
+
+A `CERRADO` holds until a later `REABIERTO` of the same milestone. Reopen when code entered after the close, or when a
+red with identified tests fell on the closed code (`evidence-check`, and the project check with it, fails until then).
+On the main worktree, clean and on the base: `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H>`. Fix
+with ordinary tasks and close again.
+
+## 6. Run memory and intermittent tests
+
+A `CERRADO` means «stable and unchanged since it was checked», and the run memory proves it. It lives in
+`<git common dir>/cuadrilla/`, shared by every worktree, outside version control. Only `run.mjs`, `task-done`,
+`close-milestone` and `repeat.mjs` write to it; each record carries the code it ran on.
+
+- A test that failed and then passed with the same code is intermittent: medium severity at least. It is never fixed
+  by running it again; the red stays in the memory and the close requires it settled.
+- Settle a red with new code, or with `runs.mjs explain --run <id> --reason "<why>"` only when it came from the
+  environment, a test that no longer exists, or an abandoned branch. The auditor reads every reason.
+- `repeat.mjs --pending --milestone <H>` repeats what the milestone still owes; a stress red is settled only by a
+  repetition with its own seed (`--seed`).
+- `run.mjs` exit 3 is an environment fault, not a red (`method/work.md`). A run marked `suspect` took far longer than
+  usual: check the machine load before trusting it.

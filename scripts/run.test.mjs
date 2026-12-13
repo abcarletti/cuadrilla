@@ -423,3 +423,62 @@ test('exits with the code of a run that is not recorded (notRunExitCodes 130)', 
   assert.equal(result.status, 130, result.stderr)
   assert.deepEqual(records(dir), [])
 })
+
+test('an environment fault (exit 127) exits 3, records nothing and leaves greenCount alone', t => {
+  const { dir } = repo(t, { check: 'echo ok' })
+  assert.equal(runIn(dir, ['check']).status, 0)
+  const before = records(dir)
+  assert.equal(before.length, 1)
+  fs.writeFileSync(path.join(dir, '.coordinacion', 'cuadrilla.json'), JSON.stringify({ ...config, commands: { check: 'exit 127', e2e: null, stress: null } }))
+  const result = runIn(dir, ['check'])
+  assert.equal(result.status, 3, result.stderr)
+  assert.match(result.stderr, /next: environment fault \(exit 127\): fix the environment and rerun; this does not count against the task/)
+  assert.deepEqual(records(dir), before)
+})
+
+test('exit 126 is an environment fault too', t => {
+  const { dir } = repo(t, { check: 'exit 126' })
+  assert.equal(runIn(dir, ['check']).status, 3)
+  assert.deepEqual(records(dir), [])
+})
+
+test('a run 4x slower than the median of three previous greens is recorded as suspect and warns', t => {
+  const { dir } = repo(t, { check: 'sleep 1' })
+  const state = JSON.parse(execFileSync('node', ['-e', `
+    import('${path.join(scriptsDir, 'lib/runs.mjs')}').then(m => console.log(JSON.stringify(m.workingState(${JSON.stringify(dir)}))))`], { encoding: 'utf8' }))
+  const file = path.join(memory(dir), 'runs.jsonl')
+  fs.mkdirSync(memory(dir), { recursive: true })
+  for (let i = 0; i < 3; i++) {
+    fs.appendFileSync(file, JSON.stringify({ v: 1, id: `old${i}`, at: new Date().toISOString(), kind: 'check', command: 'sleep 1', sha: state.sha, code: state.code, ok: true, dirty: false, flaky: false, failures: [], unidentified: [], seconds: 0, durationMs: 250 }) + '\n')
+  }
+  const result = runIn(dir, ['check'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stderr, /warning: this run took \d+(\.\d+)?× the median of the last greens; check the machine load before trusting it/)
+  const last = records(dir).at(-1)
+  assert.equal(last.suspect, true)
+})
+
+test('a normal run with fewer than three previous greens is not suspect', t => {
+  const { dir } = repo(t, { check: 'echo ok' })
+  runIn(dir, ['check'])
+  runIn(dir, ['check'])
+  assert.ok(records(dir).every(r => r.suspect === undefined))
+})
+
+test('run e2e-task expands commands.e2eTask for the merge at HEAD and records it as kind e2e-task', t => {
+  const { dir, git } = repo(t, { e2eTask: 'printf "%s|" {base} {files}' })
+  const c = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
+  assert.equal(runIn(dir, ['e2e-task']).status, 2, 'HEAD is not a merge')
+  const base = git('rev-parse', 'HEAD').trim()
+  git('checkout', '-q', '-b', 'side')
+  fs.writeFileSync(path.join(dir, 'a b.txt'), 'x')
+  git('add', '-A')
+  git(...c, 'commit', '-q', '-m', 'feat: side')
+  git('checkout', '-q', 'main')
+  git(...c, 'merge', '-q', '--no-ff', '-m', 'merge: h1 app task b1 x', 'side')
+  const result = runIn(dir, ['e2e-task'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(result.stdout.includes(`${base}|`) && result.stdout.includes('|a b.txt|'), result.stdout.slice(-200))
+  assert.ok(result.stdout.includes("'a b.txt'"), 'the command shows each path single-quoted')
+  assert.deepEqual(records(dir).map(r => r.kind), ['e2e-task'])
+})

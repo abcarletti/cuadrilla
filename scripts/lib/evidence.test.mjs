@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, parseE2E, parsePorcelain, pendingKeys, porcelainPaths, statusEntries, statusLineRegex, stamp } from './evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, mergeNamesTask, parseE2E, parsePorcelain, pendingKeys, porcelainPaths, statusEntries, statusLineRegex, stamp, tasksWithoutDone } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -386,4 +386,91 @@ test('checkEvidence rejects an offset or a time that is not a valid instant, in 
   // Un `recordedAt` que no es una fecha (con la línea de acuerdo, para que solo falle la fecha).
   const bad = 'APP TASK B9 DONE 2026-13-45 99:99 aaaaaaa'
   assert.equal(checkEvidence(bad, { ...task, recordedAt: '2026-13-45 99:99' }, cfg).length > 0, true)
+})
+
+test('parseE2E adds up the summaries of every package, not only the first', () => {
+  const out = '@x/api:e2e:   3 passed (1s)\n@x/web:e2e:   5 passed (2s)\n@x/web:e2e:   1 skipped\n@x/api:e2e:   2 skipped\n'
+  assert.deepEqual(parseE2E(out), { passed: 8, skipped: 3, failed: 0, flaky: 0 })
+  assert.equal(parseE2E('  3 passed (1s)\n  5 passed (2s)').passed, 8)
+  assert.equal(parseE2E('  3 passed\n  1 failed\n  2 failed').failed, 3)
+})
+
+test('a covered-by DONE line is well formed and names an area task', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 abcdef1 covered-by MOBILE TASK M2'
+  const m = STATUS_LINE.exec(line)
+  assert.equal(m.groups.coveredBy, 'MOBILE TASK M2')
+  assert.equal(m.groups.sha, 'abcdef1')
+  assert.ok(STATUS_LINE.exec('APP TASK B9 DONE 2026-11-11 12:00 abcdef1').groups.coveredBy === undefined)
+  assert.ok(isStatusCandidate(line, config.areas))
+  assert.ok(STATUS_LINE.test('APP TASK B9 DONE 2026-11-11 12:00 abcdef1 covered-by APP HOTFIX F1'))
+  for (const bad of ['covered-by', 'covered-by OTHER TASK X', 'covered-by APP B9', 'covered-by APP TASK B9 more']) {
+    assert.ok(!STATUS_LINE.test(`APP TASK B9 DONE 2026-11-11 12:00 abcdef1 ${bad}`), bad)
+  }
+  assert.equal(statusEntries([line], config.areas)[0].coveredBy, 'MOBILE TASK M2')
+})
+
+test('checkEvidence ties a covered-by line to an e2e result that says the same', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa covered-by MOBILE TASK M2'
+  const plain = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const ok = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true }
+  const both = { ...configured, areas: ['APP', 'MOBILE'] }
+  assert.deepEqual(checkEvidence(line, { ...ok, e2e: { coveredBy: 'MOBILE TASK M2' } }, both), [])
+  assert.match(checkEvidence('H2C CERRADO 2026-11-11 12:00 aaaaaaa covered-by APP TASK B9', { kind: 'milestone', milestone: 'H2C' }, both).join('\n'), /only goes on a DONE/)
+  assert.match(checkEvidence(line, { ...ok, e2e: { coveredBy: 'MOBILE TASK M3' } }, both).join('\n'), /covered-by/)
+  assert.match(checkEvidence(line, { ...ok, e2e: { exitCode: 0, seconds: 1 } }, both).join('\n'), /covered-by/)
+  assert.match(checkEvidence(plain, { ...ok, e2e: { coveredBy: 'MOBILE TASK M2' } }, both).join('\n'), /covered-by/)
+  const self = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa covered-by APP TASK B9'
+  assert.match(checkEvidence(self, { ...ok, e2e: { coveredBy: 'APP TASK B9' } }, both).join('\n'), /itself/)
+})
+
+test('mergeNamesTask matches the task right after the milestone, as whole words', () => {
+  assert.equal(mergeNamesTask('merge: h1 app task b9 add the side', 'APP TASK B9'), true)
+  assert.equal(mergeNamesTask('merge: h2c app task b9 add the side', 'APP TASK B9'), true)
+  assert.equal(mergeNamesTask('merge: h1 app task b9-2 a longer id', 'APP TASK B9'), false)
+  assert.equal(mergeNamesTask('merge: h1 app hotfix b9 x', 'APP TASK B9'), false)
+  // Only the position right after `merge: <milestone> ` counts.
+  assert.equal(mergeNamesTask('merge: h1 app task b10 revert app task b9', 'APP TASK B9'), false)
+  assert.equal(mergeNamesTask('merge: app task b9 without a milestone', 'APP TASK B9'), false)
+  assert.equal(mergeNamesTask('merge: h1 app task b9', 'APP TASK B9'), true)
+})
+
+test('tasksWithoutDone lists the merges of the log whose task has no valid DONE line below the marker', () => {
+  const areas = ['APP', 'MOBILE']
+  const estado = [MARKER, '## H1', 'APP TASK B1 DONE 2026-11-11 12:00 aaaaaaa', 'APP TASK B3 DONE 2026-11-11 12:10 bbbbbbb covered-by APP TASK B4', '', '## Por dónde continuar'].join('\n')
+  const log = ['merge: h1 app task b1 first', 'merge: h1 app task b2 second one', 'merge: h1 app task b3 third', 'merge: h1 mobile hotfix f1 fix it', 'feat: not a task merge', 'merge: side']
+  assert.deepEqual(tasksWithoutDone(estado, log, areas), ['merge: h1 app task b2', 'merge: h1 mobile hotfix f1'])
+  assert.deepEqual(tasksWithoutDone(estado, [], areas), [])
+  assert.deepEqual(tasksWithoutDone(estado, ['merge: h1 app task b1 x'], areas), [])
+  // Prose, malformed lines and lines above the marker do not count as DONE.
+  const loose = ['APP TASK B2 DONE 2026-11-11 12:00 aaaaaaa', MARKER, '* APP TASK B2 DONE (falta)', 'APP TASK B2 DONE sin hora', 'APP TASK B2 DONE 2026-11-11 12:00 xyz'].join('\n')
+  assert.deepEqual(tasksWithoutDone(loose, ['merge: h1 app task b2 x'], areas), ['merge: h1 app task b2'])
+})
+
+test('checkEvidence judges a DONE with e2eRules 2 by its scope and leaves the older ones to the old rules', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const base = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true }
+  const full = { ...configured, commands: { ...configured.commands, e2eTask: null } }
+  const perTask = { ...configured, commands: { ...configured.commands, e2eTask: 'pw {files}' } }
+  // Without e2eRules a scope means nothing: the old rules want a green run.
+  assert.match(checkEvidence(line, { ...base, e2e: { scope: 'milestone' } }, full).join('\n'), /no está en verde/)
+  assert.deepEqual(checkEvidence(line, { ...base, e2e: { exitCode: 0, seconds: 1 } }, full), [])
+  const v2 = e2e => ({ ...base, e2eRules: 2, e2e })
+  assert.deepEqual(checkEvidence(line, v2({ scope: 'milestone' }), full), [])
+  assert.deepEqual(checkEvidence(line, v2({ scope: 'task', exitCode: 0, seconds: 1, runId: 'r' }), perTask), [])
+  assert.match(checkEvidence(line, v2({ scope: 'milestone' }), perTask).join('\n'), /no está en verde/)
+  assert.match(checkEvidence(line, v2({ scope: 'task', exitCode: 1, seconds: 1 }), perTask).join('\n'), /no está en verde/)
+  assert.match(checkEvidence(line, v2({ exitCode: 0, seconds: 1 }), full).join('\n'), /no está en verde/)
+  assert.match(checkEvidence(line, v2({ scope: 'other', exitCode: 0 }), full).join('\n'), /no está en verde/)
+  assert.match(checkEvidence(line, { ...v2({ scope: 'milestone' }), e2eRules: 3 }, full).join('\n'), /e2eRules/)
+  assert.deepEqual(checkEvidence(line, v2({ pending: 'H0' }), config), [])
+})
+
+test('checkEvidence: under e2eRules 2 a pending e2e is not valid when commands.e2eTask is configured', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const base = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true, e2e: { pending: 'H0' } }
+  const noE2E = { ...config, commands: { ...config.commands, e2eTask: 'pw {files}' } }
+  assert.deepEqual(checkEvidence(line, { ...base, e2eRules: 2 }, config), [])
+  assert.match(checkEvidence(line, { ...base, e2eRules: 2 }, noE2E).join('\n'), /no está en verde/)
+  // Without e2eRules (written before) the pending is judged as ever.
+  assert.deepEqual(checkEvidence(line, base, noE2E), [])
 })

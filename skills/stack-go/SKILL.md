@@ -6,7 +6,7 @@ description: Convenciones y comprobaciones de Go. Úsala cuando el AGENTS.md del
 # Stack Go
 
 Solo lo específico de Go. Lo transversal (TDD, deprecados, huella de dependencias, contrato primero) está en
-`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/buenas-practicas.md`; no se repite aquí.
+`method/work.md` de la skill `cuadrilla`; no se repite aquí.
 
 ## Código
 - `gofmt` siempre; nombres MixedCaps; `context.Context` como primer parámetro; errores envueltos con `%w` y
@@ -38,7 +38,7 @@ Solo lo específico de Go. Lo transversal (TDD, deprecados, huella de dependenci
 - Tabla de casos con `t.Run` y `t.Parallel()` cuando el caso no comparte estado. `t.Helper()` en los auxiliares.
 - Siempre `go test -race ./...` en el check; el detector de carreras no es opcional.
 - `t.Cleanup` y `t.TempDir()` en vez de limpiar a mano; `testing/synctest` o relojes inyectados en vez de `Sleep`.
-- Integración contra servicios reales: ver `buenas-practicas.md`. En Go, aislados (etiqueta o paquete) para que el
+- Integración contra servicios reales: ver `method/work.md`. En Go, aislados (etiqueta o paquete) para que el
   check los ejecute con el entorno levantado.
 - Los tests de comportamiento van por la API pública del paquete (`package foo_test`).
 - Un test que falla de forma intermitente se investiga con `-race -count=N` antes de tocar esperas.

@@ -31,7 +31,7 @@ const config = {
   version: 1,
   cuadrillaVersion: '0.1.0',
   areas: ['APP'],
-  commands: { check: 'true', e2e: null, stress: null },
+  commands: { check: 'true', e2e: null, stress: null, quietCheck: 'true' },
   e2eTriggers: [],
 }
 
@@ -53,7 +53,8 @@ function repo(t, extra = {}, branch = 'main') {
   const coord = path.join(dir, '.coordinacion')
   copyScripts(coord)
   fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra }))
-  fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+  fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
+  fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n| H1 | x | **Hecho** | — |\n| H1B | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n| H3 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
   return { dir, git }

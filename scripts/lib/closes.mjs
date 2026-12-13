@@ -198,6 +198,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
         found.kind === kind &&
         found.ok === true &&
         found.dirty === false &&
+        !(kind === 'e2e' && found.suspect === true) &&
         found.code === evidence.code &&
         (kind === 'repeat' ? found.target === repeat.id && found.times === repeat.times && found.passes === repeat.passes && found.command === repeat.command : found.command === cfg.commands[kind])
       if (!same) problem(`el cierre cita la ejecución ${id}, que no está en la memoria así (${kind} en verde, limpio y con ${kind === 'repeat' ? 'la prueba y las pasadas que dice' : 'el comando configurado'} sobre el código del cierre)`)
@@ -210,11 +211,11 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
     const unexplained = unexplainedReds(before, evidence.code)
     if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)
-    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor })
+    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor, rules: evidence.redRules ?? 1 })
     for (const { run, missing, block, flaky } of unresolved) {
       if (block) {
         // Un commit podado ya no se puede comparar: es una nota, no un cierre en rojo para siempre.
-        const settlers = before.filter(r => r.kind === 'check' && r.ok === true && !r.dirty && r.command === cfg.commands.check && r.code !== run.code && Date.parse(r.at) > Date.parse(run.at))
+        const settlers = before.filter(r => r.kind === 'check' && r.ok === true && !r.dirty && r.command === cfg.commands.check && ((evidence.redRules ?? 1) >= 2 && run.dirty === true ? true : r.code !== run.code) && Date.parse(r.at) > Date.parse(run.at))
         if (!commitExists(run.sha) || settlers.some(r => !commitExists(r.sha))) {
           notes.push(`la rotura en bloque ${run.id} de ${entry.line} no se puede comprobar: ya no existe su commit o el de un check que pudo saldarla`)
           continue
@@ -227,4 +228,33 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     if (mismatches.length > 0) problem(`lo que afirma la evidencia de ${entry.line} no cuadra con la memoria: ${mismatches.join('; ')}`)
   })
   return { problems, notes }
+}
+
+// A red e2e of a task registered `covered-by` another task is explained when the covering task's DONE follows it: the
+// task had a red e2e that the other task fixed. Returns `records` plus one synthetic `note` per such red run, so
+// `unexplainedReds` and `unresolvedReds` treat it like a run explained by hand. The red run is the one recorded on the
+// merge of the covered task (`evidence.sha`).
+//   readEvidence(entry)   evidence of a status line, or null.
+//   commitTime(entry)     commit time (ms) of the commit that wrote the line, or null if it is not committed yet: the one
+//                         reference for «red earlier than the covering DONE», as in task-done. Without it (or when null)
+//                         the minute of the line is used.
+export function withCoveredNotes({ entries, readEvidence, records, commitTime = () => null }) {
+  const notes = []
+  for (const entry of entries) {
+    if (entry.kind !== 'DONE' || entry.coveredBy === undefined) continue
+    const covering = entries.findLast(e => e.kind === 'DONE' && e.label === entry.coveredBy)
+    const evidence = readEvidence(entry)
+    const coveringEvidence = covering ? readEvidence(covering) : null
+    if (!evidence || !coveringEvidence || typeof evidence.sha !== 'string') continue
+    const committed = commitTime(covering)
+    // Uncommitted covering line: `recordedAt` is truncated to the minute, so a red of that minute still precedes it.
+    const limit = committed === null || committed === undefined ? instant(coveringEvidence.recordedAt, coveringEvidence.offset).getTime() + 60_000 : committed
+    if (Number.isNaN(limit)) continue
+    for (const run of records) {
+      if ((run.kind === 'e2e' || run.kind === 'e2e-task') && run.ok === false && run.flaky !== true && run.sha === evidence.sha && Date.parse(run.at) < limit) {
+        notes.push({ v: 1, id: `covered-${run.id}`, at: run.at, kind: 'note', run: run.id, reason: `covered by ${entry.coveredBy}` })
+      }
+    }
+  }
+  return notes.length === 0 ? records : [...records, ...notes]
 }

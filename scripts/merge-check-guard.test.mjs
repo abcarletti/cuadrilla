@@ -1,0 +1,306 @@
+// Tests for merge-check-guard.mjs, each in a temporary repository with its own run memory (`.git/cuadrilla/runs.jsonl`).
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { codeHash } from './lib/runs.mjs'
+import { branchExists, checkGreenFor, greenCheckFor, mergeTree } from './merge-check-guard.mjs'
+
+const guard = path.join(path.dirname(fileURLToPath(import.meta.url)), 'merge-check-guard.mjs')
+const CHECK = 'npm run check'
+const CONFIG = {
+  version: 1,
+  cuadrillaVersion: '1.0.0',
+  areas: ['APP'],
+  baseBranch: 'develop',
+  commands: { check: CHECK, e2e: null, stress: null },
+  e2eTriggers: [],
+}
+
+// No inherited GIT_* variables (the tests may run from a git hook) and no global or system configuration.
+function cleanEnv(extra = {}) {
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', ...extra }
+  for (const name of Object.keys(env)) if (name.startsWith('GIT_') && !name.startsWith('GIT_CONFIG_')) delete env[name]
+  return env
+}
+const ENV = cleanEnv()
+
+function git(cwd, ...args) {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', env: ENV })
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`)
+  return r.stdout.trim()
+}
+
+function write(dir, file, text) {
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+  fs.writeFileSync(path.join(dir, file), text)
+}
+
+function commit(dir, message) {
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', message)
+}
+
+// `develop` with a.txt, b.txt, estado.md and cuadrilla.json, and `feat/x` with its own commit on c.txt; back on develop.
+function withRepo(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'merge-check-guard-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  git(dir, 'init', '-q', '-b', 'develop')
+  write(dir, '.coordinacion/cuadrilla.json', JSON.stringify(CONFIG))
+  write(dir, '.coordinacion/estado.md', 'estado\n')
+  write(dir, 'a.txt', 'one\ntwo\nthree\n')
+  write(dir, 'b.txt', 'b\n')
+  commit(dir, 'chore: base')
+  git(dir, 'checkout', '-q', '-b', 'feat/x')
+  write(dir, 'c.txt', 'c\n')
+  commit(dir, 'feat: x')
+  git(dir, 'checkout', '-q', 'develop')
+  return dir
+}
+
+let counter = 0
+function record(dir, over = {}) {
+  counter++
+  const file = path.join(dir, '.git', 'cuadrilla', 'runs.jsonl')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const r = {
+    v: 1,
+    id: `r${counter}`,
+    at: '2026-12-08T10:00:00.000Z',
+    kind: 'check',
+    command: CHECK,
+    sha: 'a'.repeat(40),
+    code: 'x',
+    branch: 'feat/x',
+    dirty: false,
+    ok: true,
+    flaky: false,
+    exitCode: 0,
+    seconds: 1,
+    failures: [],
+    unidentified: [],
+    ...over,
+  }
+  fs.appendFileSync(file, `${JSON.stringify(r)}\n`)
+  return r
+}
+
+const mergedCode = (dir, branch = 'feat/x') => codeHash(mergeTree('develop', branch, dir).tree, dir)
+const guardRun = (dir, ...args) => spawnSync(process.execPath, [guard, ...args], { cwd: dir, encoding: 'utf8', env: ENV })
+
+test('--branch: ok with a clean green check of the merged code', t => {
+  const dir = withRepo(t)
+  record(dir, { code: mergedCode(dir) })
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /merge-check-guard: ok \(check r\d+ of 2026-12-08T10:00:00\.000Z on the code of merging feat\/x into develop\)/)
+})
+
+test('--branch: refuses without any check, ending with a next: line', t => {
+  const dir = withRepo(t)
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /no green check on the code that merging feat\/x into develop would leave \(code [0-9a-f]{12}\)/)
+  assert.match(r.stderr, /\nnext: .*run\.mjs check.*\n$/)
+})
+
+test('--branch: a dirty check, one of another command or a red one does not count', t => {
+  const dir = withRepo(t)
+  const code = mergedCode(dir)
+  record(dir, { code, dirty: true })
+  record(dir, { code, command: 'make check' })
+  record(dir, { code, ok: false, exitCode: 1 })
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /no green check/)
+})
+
+test('--branch: refuses when the base moved after the check', t => {
+  const dir = withRepo(t)
+  record(dir, { code: mergedCode(dir) })
+  write(dir, 'b.txt', 'another change\n')
+  commit(dir, 'feat: another task')
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /no green check/)
+})
+
+test('--branch: refuses a conflict', t => {
+  const dir = withRepo(t)
+  git(dir, 'checkout', '-q', 'feat/x')
+  write(dir, 'a.txt', 'one\nbranch\nthree\n')
+  commit(dir, 'feat: branch edit')
+  git(dir, 'checkout', '-q', 'develop')
+  write(dir, 'a.txt', 'one\nbase\nthree\n')
+  commit(dir, 'feat: base edit')
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /feat\/x does not merge cleanly into develop/)
+  assert.match(r.stderr, /\nnext: integrate develop into the branch/)
+})
+
+test('--branch: the code counts, not the sha', t => {
+  const dir = withRepo(t)
+  record(dir, { code: mergedCode(dir), sha: 'b'.repeat(40) })
+  assert.equal(guardRun(dir, '--branch', 'feat/x').status, 0)
+})
+
+test('--branch: a branch that only touches .coordinacion/ and docs/ needs no check at all (review focus 6)', t => {
+  const dir = withRepo(t)
+  git(dir, 'checkout', '-q', '-b', 'chore/cuadrilla-update')
+  write(dir, '.coordinacion/estado.md', 'new state\n')
+  write(dir, '.coordinacion/notes.md', 'notes\n')
+  write(dir, 'docs/x.md', 'doc\n')
+  commit(dir, 'chore: update cuadrilla')
+  git(dir, 'checkout', '-q', 'develop')
+  assert.equal(fs.existsSync(path.join(dir, '.git', 'cuadrilla', 'runs.jsonl')), false)
+  const r = guardRun(dir, '--branch', 'chore/cuadrilla-update')
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /same code as develop; no check needed/)
+})
+
+test('usage: without --branch or --index exits 2', t => {
+  const dir = withRepo(t)
+  const r = guardRun(dir)
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /usage: merge-check-guard\.mjs --branch <branch> \| --index/)
+  assert.match(r.stderr, /\nnext: /)
+})
+
+test('usage: a branch that does not exist exits 2', t => {
+  const dir = withRepo(t)
+  const r = guardRun(dir, '--branch', 'nonexist')
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /branch nonexist does not exist/)
+  assert.doesNotMatch(r.stderr, /merge cleanly/)
+})
+
+test('branchExists tells a real branch from a missing one', t => {
+  const dir = withRepo(t)
+  assert.equal(branchExists('feat/x', dir), true)
+  assert.equal(branchExists('nonexist', dir), false)
+})
+
+test('mergeTree throws on a missing branch instead of taking it for a conflict', t => {
+  const dir = withRepo(t)
+  assert.throws(() => mergeTree('develop', 'nonexist', dir), /nonexist/)
+})
+
+test('greenCheckFor picks the last valid record', () => {
+  const base = { kind: 'check', ok: true, dirty: false, code: 'c', command: 'cmd' }
+  const records = [
+    { ...base, id: 'old' },
+    { ...base, id: 'new' },
+    { ...base, id: 'red', ok: false },
+    { ...base, id: 'dirty', dirty: true },
+    { ...base, id: 'other', command: 'make check' },
+    { ...base, id: 'stress', kind: 'stress' },
+    { ...base, id: 'elsewhere', code: 'z' },
+  ]
+  assert.equal(greenCheckFor({ code: 'c', records, checkCommand: 'cmd' }).id, 'new')
+  assert.equal(greenCheckFor({ code: 'none', records, checkCommand: 'cmd' }), null)
+})
+
+test('checkGreenFor answers from the run memory and the configured check command', t => {
+  const dir = withRepo(t)
+  assert.equal(checkGreenFor('abc', dir), false)
+  record(dir, { code: 'abc', command: 'make check' })
+  assert.equal(checkGreenFor('abc', dir), false)
+  record(dir, { code: 'abc' })
+  assert.equal(checkGreenFor('abc', dir), true)
+})
+
+// `--index` judges the index: what `git write-tree` would commit.
+function stageMerge(dir, branch = 'feat/x') {
+  git(dir, 'merge', '--no-ff', '--no-commit', branch)
+}
+
+test('--index: ok with a green check of the index code on the base', t => {
+  const dir = withRepo(t)
+  stageMerge(dir)
+  record(dir, { code: codeHash(git(dir, 'write-tree'), dir) })
+  const r = guardRun(dir, '--index')
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /merge-check-guard: ok/)
+})
+
+test('--index: refuses without a check, with git merge --abort in the next: line', t => {
+  const dir = withRepo(t)
+  stageMerge(dir)
+  const r = guardRun(dir, '--index')
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /merge refused: no green check/)
+  assert.match(r.stderr, /\nnext: git merge --abort/)
+})
+
+test('--index: an index with the same code as HEAD needs no check (review focus 6)', t => {
+  const dir = withRepo(t)
+  git(dir, 'checkout', '-q', '-b', 'docs/y')
+  write(dir, 'docs/y.md', 'doc\n')
+  commit(dir, 'docs: y')
+  git(dir, 'checkout', '-q', 'develop')
+  stageMerge(dir, 'docs/y')
+  assert.equal(guardRun(dir, '--index').status, 0)
+})
+
+test('--index: does not apply outside the base branch', t => {
+  const dir = withRepo(t)
+  git(dir, 'checkout', '-q', 'feat/x')
+  write(dir, 'd.txt', 'd\n')
+  git(dir, 'add', '-A')
+  assert.equal(guardRun(dir, '--index').status, 0)
+})
+
+test('--index: does not apply without .coordinacion/cuadrilla.json', t => {
+  const dir = withRepo(t)
+  fs.rmSync(path.join(dir, '.coordinacion', 'cuadrilla.json'))
+  write(dir, 'd.txt', 'd\n')
+  git(dir, 'add', '-A')
+  const r = guardRun(dir, '--index')
+  assert.equal(r.status, 0)
+  assert.equal(r.stdout, '')
+  assert.equal(r.stderr, '')
+})
+
+test('--index: does not apply in a linked worktree', t => {
+  const dir = withRepo(t)
+  git(dir, 'checkout', '-q', 'feat/x')
+  const wt = path.join(dir, '..', `${path.basename(dir)}-wt`)
+  t.after(() => fs.rmSync(wt, { recursive: true, force: true }))
+  git(dir, 'worktree', 'add', '-q', wt, 'develop')
+  write(wt, 'd.txt', 'd\n')
+  git(wt, 'add', '-A')
+  assert.equal(guardRun(wt, '--index').status, 0)
+})
+
+// The guards, the hooks and the check command live in .coordinacion/ but decide what a check is: changing them needs a
+// green check like code does.
+for (const file of ['.coordinacion/scripts/x.mjs', '.coordinacion/hooks/pre-commit', '.coordinacion/cuadrilla.json']) {
+  test(`--branch: a branch that changes ${file} needs a green check even with the same code`, t => {
+    const dir = withRepo(t)
+    git(dir, 'checkout', '-q', '-b', 'chore/guards')
+    write(dir, file, file.endsWith('.json') ? JSON.stringify({ ...CONFIG, areas: ['APP', 'WEB'] }) : 'changed\n')
+    commit(dir, 'chore: guards')
+    git(dir, 'checkout', '-q', 'develop')
+    const r = guardRun(dir, '--branch', 'chore/guards')
+    assert.equal(r.status, 1, r.stdout)
+    assert.match(r.stderr, /no green check/)
+    record(dir, { code: codeHash('develop', dir) })
+    assert.equal(guardRun(dir, '--branch', 'chore/guards').status, 0)
+  })
+
+  test(`--index: a merge that changes ${file} needs a green check even with the same code`, t => {
+    const dir = withRepo(t)
+    git(dir, 'checkout', '-q', '-b', 'chore/guards')
+    write(dir, file, file.endsWith('.json') ? JSON.stringify({ ...CONFIG, areas: ['APP', 'WEB'] }) : 'changed\n')
+    commit(dir, 'chore: guards')
+    git(dir, 'checkout', '-q', 'develop')
+    stageMerge(dir, 'chore/guards')
+    const r = guardRun(dir, '--index')
+    assert.equal(r.status, 1, r.stdout)
+    assert.match(r.stderr, /merge refused: no green check/)
+  })
+}

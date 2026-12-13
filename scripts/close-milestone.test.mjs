@@ -32,7 +32,7 @@ const config = {
   version: 1,
   cuadrillaVersion: '0.1.0',
   areas: ['APP'],
-  commands: { check: 'echo checked', e2e: null, stress: null },
+  commands: { check: 'echo checked', e2e: null, stress: null, quietCheck: 'true' },
   e2eTriggers: [],
 }
 
@@ -50,7 +50,8 @@ function repo(t, commands = {}, extra = {}, branch = 'main') {
     }
   }
   fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra, commands: { ...config.commands, ...commands } }))
-  fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+  fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
+  fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n| H1 | x | **Hecho** | — |\n| H1B | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n| H3 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
   return { dir, git }
@@ -383,6 +384,16 @@ test('repeats the failed ids still owed since the opening and records them', t =
   assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
 })
 
+test('repeats an owed stress red with its seed and writes redRules 2 in the evidence', t => {
+  const { dir, git, older } = earlierRed(t, { repeat: { node: 'echo [[seed={seed} ]]{file}' }, closing: { repeatTimes: 3 } }, [])
+  red(dir, older, { kind: 'stress', command: 's', failures: ['node:t.test.mjs'], seed: '42' })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /seed=42 t\.test\.mjs/)
+  assert.equal(records(dir).find(r => r.kind === 'repeat').seed, '42')
+  assert.equal(closeEvidenceOf(dir, git).redRules, 2)
+})
+
 test('ignores earlier reds without identified tests and settles block failures with its own check', t => {
   const { dir, git, older } = earlierRed(t, { repeat: { node: 'false' } }, [])
   const many = Array.from({ length: 11 }, (_, i) => `node:f${i}.test.mjs`)
@@ -626,4 +637,275 @@ test('exits with the code of the signal when clean-check or skip-check die by on
   const result = runIn(dir, '--milestone', 'H1')
   assert.equal(result.status, 143, result.stdout + result.stderr)
   assert.equal(records(dir).length, 0)
+})
+
+test('an environment fault (exit 127) in any command exits 3 with the next: line and writes nothing', t => {
+  for (const key of ['check', 'e2e', 'stress']) {
+    const { dir, git } = repo(t, { check: 'true', e2e: 'true', stress: 'true', [key]: 'exit 127' }, { closing: { minGreenRuns: 2 } })
+    open(dir)
+    const head = git('rev-parse', 'HEAD')
+    const result = runIn(dir, '--milestone', 'H1')
+    assert.equal(result.status, 3, `${key}: ${result.stderr}`)
+    assert.match(result.stderr, /next: environment fault \(exit 127\): fix the environment and rerun; this does not count against the task/)
+    assert.equal(git('rev-parse', 'HEAD'), head)
+    assert.equal(hasCloseEvidence(dir), false)
+    assert.equal(records(dir).filter(r => r.exitCode === 127).length, 0)
+  }
+})
+
+// ---- opening and closing gates (task 5) ----
+const mergeSide = (dir, git, branch, file, subject) => {
+  git('switch', '-q', '-c', branch)
+  commitFile(dir, git, file, branch, `feat: ${branch}`)
+  git('switch', '-q', 'main')
+  git('merge', '--no-ff', '-q', '-m', subject, branch)
+  git('branch', '-q', '-D', branch)
+  return git('rev-parse', 'HEAD').trim()
+}
+const refused = (t, dir, git, args, pattern) => {
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, ...args)
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, pattern)
+  assert.match(result.stderr, /\nnext: /)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+}
+const withEstado = (dir, git, transform) => commitFile(dir, git, '.coordinacion/estado.md', transform(estado(dir)), 'docs: edit the status')
+
+test('refuses with 1 when the row of the milestone is not marked Hecho or says «en cierre»', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  withEstado(dir, git, text => `| H1 | x | En curso | — |\n${text}`)
+  refused(t, dir, git, ['--milestone', 'H1'], /the row does not start with \*\*Hecho\*\*/)
+  withEstado(dir, git, text => text.replace('En curso', '**Hecho**') + '\n14. **H1 en cierre** (hoy)\n')
+  refused(t, dir, git, ['--milestone', 'H1'], /says "\*\*H1 en cierre\*\*"/)
+  withEstado(dir, git, text => text.replace('\n14. **H1 en cierre** (hoy)\n', '\n'))
+  const ok = runIn(dir, '--milestone', 'H1')
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+})
+
+test('a project in English closes with **Done** and refuses **Hecho** (focus 5)', t => {
+  const { dir, git } = repo(t, {}, { language: 'en' })
+  open(dir)
+  refused(t, dir, git, ['--milestone', 'H1'], /the row does not start with \*\*Done\*\*/)
+  withEstado(dir, git, text => text.replaceAll('**Hecho**', '**Done**'))
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+})
+
+test('refuses a merge without DONE unless decisiones.md carries its exact subject', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  const subject = 'merge: h1 app task b9 add the side'
+  mergeSide(dir, git, 'side-b9', 'src/b9.js', subject)
+  mergeSide(dir, git, 'side-old', 'src/old.js', 'merge: h0 app task b1 of another milestone')
+  refused(t, dir, git, ['--milestone', 'H1'], /merge: h1 app task b9/)
+  commitFile(dir, git, '.coordinacion/decisiones.md', '- accepted without DONE: merge: h1 app task b9 other title\n', 'docs: decision')
+  refused(t, dir, git, ['--milestone', 'H1'], /decisiones\.md/)
+  commitFile(dir, git, '.coordinacion/decisiones.md', `- accepted without DONE: ${subject} (reason)\n`, 'docs: decision')
+  const ok = runIn(dir, '--milestone', 'H1')
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+})
+
+test('refuses while a plan of the milestone stays under docs, and h1 does not match h11', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  commitFile(dir, git, 'docs/planes/h11-other.md', 'x', 'docs: other plan')
+  commitFile(dir, git, 'docs/plans/2026-12-13-h1x.md', 'x', 'docs: other plan 2')
+  commitFile(dir, git, 'docs/superpowers/plans/H1-plan.md', 'x', 'docs: plan')
+  refused(t, dir, git, ['--milestone', 'H1'], /docs\/superpowers\/plans\/H1-plan\.md/)
+  git('rm', '-q', 'docs/superpowers/plans/H1-plan.md')
+  git('commit', '-q', '-m', 'docs: remove the plan')
+  commitFile(dir, git, 'docs/planes/h1-x.md', 'x', 'docs: plan')
+  refused(t, dir, git, ['--milestone', 'H1'], /docs\/planes\/h1-x\.md/)
+  git('rm', '-q', 'docs/planes/h1-x.md')
+  git('commit', '-q', '-m', 'docs: remove the plan')
+  // The pattern applies to the whole path: a folder named after the milestone counts, h11 still does not.
+  commitFile(dir, git, 'docs/planes/h11/plan.md', 'x', 'docs: other plan 3')
+  commitFile(dir, git, 'docs/planes/h1/plan.md', 'x', 'docs: plan in a folder')
+  refused(t, dir, git, ['--milestone', 'H1'], /docs\/planes\/h1\/plan\.md/)
+  git('rm', '-q', 'docs/planes/h1/plan.md')
+  git('commit', '-q', '-m', 'docs: remove the plan')
+  const ok = runIn(dir, '--milestone', 'H1')
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+})
+
+test('refuses with 1 when pendientes-check --closing finds an expired entry', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  commitFile(dir, git, '.coordinacion/pendientes.md', '- [APP, H1; disparador: la primera tarea] x\n', 'docs: pending')
+  refused(t, dir, git, ['--milestone', 'H1'], /pendientes-check/)
+})
+
+test('runs commands.cleanCheck next to the clean-check of cuadrilla', t => {
+  const failing = repo(t, { cleanCheck: 'exit 1' })
+  open(failing.dir)
+  refused(t, failing.dir, failing.git, ['--milestone', 'H1'], /cleanCheck/)
+  const passing = repo(t, { cleanCheck: 'true' })
+  open(passing.dir)
+  const ok = runIn(passing.dir, '--milestone', 'H1')
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+})
+
+test('quiet-check runs before the executions and after them, with a foreign test runner alive it exits 1', t => {
+  const { dir, git } = repo(t, { quietCheck: null })
+  open(dir)
+  const psDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-ps-'))
+  t.after(() => fs.rmSync(psDir, { recursive: true, force: true }))
+  const psFile = path.join(psDir, 'ps.txt')
+  fs.writeFileSync(psFile, '  777 1 node /x/vitest/vitest.mjs run\n')
+  const before = runWith(dir, { QUIET_CHECK_PS_FILE: psFile }, '--milestone', 'H1')
+  assert.equal(before.status, 1, before.stdout + before.stderr)
+  assert.match(before.stderr, /777 node/)
+  assert.match(before.stderr, /\nnext: /)
+  assert.equal(records(dir).length, 0, 'nothing ran')
+  // Quiet at the start, a runner appears while the check runs: the second quiet-check catches it.
+  fs.writeFileSync(psFile, '')
+  git('commit', '--allow-empty', '-q', '-m', 'chore: keep going')
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, commands: { ...config.commands, quietCheck: null, check: `echo '  778 1 node /x/vitest/vitest.mjs run' > '${psFile}'` } }))
+  git('add', '-A')
+  git('commit', '-q', '-m', 'chore: config')
+  const after = runWith(dir, { QUIET_CHECK_PS_FILE: psFile }, '--milestone', 'H1')
+  assert.equal(after.status, 1, after.stdout + after.stderr)
+  assert.match(after.stderr, /778 node/)
+  assert.doesNotMatch(estado(dir), /^H1 CERRADO/m)
+})
+
+test('commands.quietCheck replaces the script: a failing one stops the close', t => {
+  const { dir, git } = repo(t, { quietCheck: 'echo busy; exit 1' })
+  open(dir)
+  refused(t, dir, git, ['--milestone', 'H1'], /quietCheck/)
+})
+
+test('the red e2e of a task covered-by another one does not block the close', t => {
+  const { dir, git } = repo(t, { e2e: 'echo ok', e2eTask: 'echo ok' }, { areas: ['APP', 'MOBILE'], e2eTriggers: ['apps/web/'] })
+  open(dir)
+  const covered = mergeSide(dir, git, 'covered-side', 'apps/web/a.tsx', 'merge: h1 app task b9 the red one')
+  mergeSide(dir, git, 'covering-side', 'apps/web/b.tsx', 'merge: h1 mobile task m1 the fix')
+  // The red e2e of the covered merge is recorded now, after the opening; the covering DONE is committed two minutes later.
+  appendRun(runsFile(dir), { kind: 'e2e-task', command: 'echo ok', sha: covered, code: codeHash(covered, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 3, failures: ['e2e/a.spec.ts'], unidentified: [], at: new Date().toISOString() })
+  const later = new Date(Date.now() + 120_000).toISOString()
+  assert.equal(script(dir, 'task-done', { GIT_COMMITTER_DATE: later }, '--task', 'MOBILE TASK M1').status, 0)
+  const done = script(dir, 'task-done', {}, '--task', 'APP TASK B9', '--sha', covered, '--covered-by', 'MOBILE TASK M1')
+  assert.equal(done.status, 0, done.stdout + done.stderr)
+  const closed = runIn(dir, '--milestone', 'H1')
+  assert.equal(closed.status, 0, closed.stdout + closed.stderr)
+  assert.equal(evidenceCheck(dir).status, 0)
+})
+
+test('refuses with 1 when the milestone has no row in the milestones table of estado.md', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  withEstado(dir, git, text => text.replace('| H1 | x | **Hecho** | — |\n', ''))
+  refused(t, dir, git, ['--milestone', 'H1'], /next: add the row of H1 to the milestones table of estado\.md marked \*\*Hecho\*\*/)
+})
+
+test('a missing pendientes.md exits 2 with a next line, in open and in close', t => {
+  const { dir, git } = repo(t)
+  git('rm', '-q', '.coordinacion/pendientes.md')
+  git('commit', '-q', '-m', 'docs: drop pending')
+  const opened = script(dir, 'open-milestone', {}, '--milestone', 'H1')
+  assert.equal(opened.status, 2, opened.stdout + opened.stderr)
+  assert.match(opened.stderr, /next: create \.coordinacion\/pendientes\.md/)
+  const { dir: dir2, git: git2 } = repo(t)
+  open(dir2)
+  git2('rm', '-q', '.coordinacion/pendientes.md')
+  git2('commit', '-q', '-m', 'docs: drop pending')
+  const closed = runIn(dir2, '--milestone', 'H1')
+  assert.equal(closed.status, 2, closed.stdout + closed.stderr)
+  assert.match(closed.stderr, /next: create \.coordinacion\/pendientes\.md/)
+})
+
+test('D14: a green clean full e2e already recorded on the exact code of the close is the close e2e and is not run again', t => {
+  const sentinel = path.join(os.tmpdir(), `cuadrilla-close-sentinel-${process.pid}-${Date.now()}`)
+  t.after(() => fs.rmSync(sentinel, { force: true }))
+  const e2e = `touch ${sentinel}`
+  const { dir, git } = repo(t, { e2e })
+  open(dir)
+  const sha = git('rev-parse', 'HEAD').trim()
+  const earlier = appendRun(runsFile(dir), { kind: 'e2e', command: e2e, sha, code: codeHash(sha, dir), branch: 'feat/h1-integration', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 900, failures: [], unidentified: [] })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(fs.existsSync(sentinel), false, 'the full e2e did not run again')
+  assert.equal(records(dir).filter(r => r.kind === 'e2e').length, 1)
+  const evidence = closeEvidenceOf(dir, git)
+  assert.deepEqual(evidence.e2e, { exitCode: 0, seconds: 900, runId: earlier.id })
+  assert.equal(evidenceCheck(dir).status, 0)
+})
+
+test('D14: an e2e-task run, a red, dirty or other-code e2e, or one of another command is not the close e2e', t => {
+  const sentinel = path.join(os.tmpdir(), `cuadrilla-close-sentinel-${process.pid}-${Date.now()}`)
+  t.after(() => fs.rmSync(sentinel, { force: true }))
+  const e2e = `touch ${sentinel}`
+  const { dir, git } = repo(t, { e2e })
+  open(dir)
+  const sha = git('rev-parse', 'HEAD').trim()
+  const base = { kind: 'e2e', command: e2e, sha, code: codeHash(sha, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [] }
+  appendRun(runsFile(dir), { ...base, kind: 'e2e-task' })
+  appendRun(runsFile(dir), { ...base, dirty: true })
+  appendRun(runsFile(dir), { ...base, code: 'other-code' })
+  appendRun(runsFile(dir), { ...base, command: 'other' })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(fs.existsSync(sentinel), true, 'the full e2e ran')
+  assert.equal(closeEvidenceOf(dir, git).e2e.runId, records(dir).findLast(r => r.kind === 'e2e').id)
+})
+
+test('D14: a reopened milestone does not reuse the e2e of its previous close', t => {
+  const sentinel = path.join(os.tmpdir(), `cuadrilla-close-sentinel-${process.pid}-${Date.now()}`)
+  t.after(() => fs.rmSync(sentinel, { force: true }))
+  const { dir, git } = repo(t, { e2e: `touch ${sentinel}` })
+  open(dir)
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  assert.equal(fs.existsSync(sentinel), true)
+  fs.rmSync(sentinel)
+  // Reopened with no code change: a red on the code of the close is the reason.
+  const sha = git('rev-parse', 'HEAD~1').trim()
+  const redRun = red(dir, sha, { sha })
+  const reopened = script(dir, 'reopen-milestone', {}, '--milestone', 'H1')
+  assert.equal(reopened.status, 0, reopened.stdout + reopened.stderr)
+  assert.equal(script(dir, 'runs', {}, 'explain', '--run', redRun.id, '--reason', 'environment').status, 0)
+  const again = runIn(dir, '--milestone', 'H1')
+  assert.equal(again.status, 0, again.stdout + again.stderr)
+  assert.equal(fs.existsSync(sentinel), true, 'the full e2e ran again')
+  assert.equal(records(dir).filter(r => r.kind === 'e2e').length, 2)
+})
+
+test('D14: a suspect or older-than-the-opening e2e is not reused', t => {
+  const { dir, git } = repo(t, { e2e: 'echo ok' })
+  const sha0 = git('rev-parse', 'HEAD').trim()
+  const base = { kind: 'e2e', command: 'echo ok', sha: sha0, branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [] }
+  appendRun(runsFile(dir), { ...base, code: codeHash(sha0, dir), at: new Date(Date.now() - 3_600_000).toISOString() })
+  open(dir)
+  appendRun(runsFile(dir), { ...base, code: codeHash(sha0, dir), suspect: true })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const e2es = records(dir).filter(r => r.kind === 'e2e')
+  assert.equal(e2es.length, 3, 'a third run was made')
+  assert.equal(closeEvidenceOf(dir, git).e2e.runId, e2es[2].id)
+  assert.equal(evidenceCheck(dir).status, 0)
+})
+
+test('D14: a reused e2e takes its Playwright counts from its log when there is one', t => {
+  const e2e = 'echo never'
+  const { dir, git } = repo(t, { e2e })
+  open(dir)
+  const sha = git('rev-parse', 'HEAD').trim()
+  const earlier = appendRun(runsFile(dir), { kind: 'e2e', command: e2e, sha, code: codeHash(sha, dir), branch: 'x', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 5, failures: [], unidentified: [] })
+  fs.mkdirSync(path.join(dir, '.git/cuadrilla/logs'), { recursive: true })
+  fs.writeFileSync(path.join(dir, '.git/cuadrilla/logs', `${earlier.id}.log`), '  7 passed (1m)\n  1 skipped\n')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.deepEqual(closeEvidenceOf(dir, git).e2e, { exitCode: 0, seconds: 5, runId: earlier.id, passed: 7, skipped: 1, failed: 0, flaky: 0 })
+})
+
+test('D14: evidence-check rejects a close whose cited e2e is marked suspect', t => {
+  const { dir } = repo(t, { e2e: 'echo ok' })
+  open(dir)
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  assert.equal(evidenceCheck(dir).status, 0)
+  const file = runsFile(dir)
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/("kind":"e2e",.*?)"ok":true/, '$1"ok":true,"suspect":true'))
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 1, check.stdout + check.stderr)
+  assert.match(check.stdout + check.stderr, /el cierre cita la ejecución/)
 })

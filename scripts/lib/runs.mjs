@@ -10,7 +10,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { CODE_EXEMPT, isCodePath, parseE2E, porcelainPaths } from './evidence.mjs'
 
-export const RESULT_KINDS = ['check', 'e2e', 'stress', 'repeat']
+// Exit codes that mean the command could not run at all (permission denied, not found): an environment fault, not a
+// verdict on the code. Handled like `closing.notRunExitCodes` but not configurable.
+export const ENV_FAULT_CODES = [126, 127]
+export const RESULT_KINDS = ['check', 'e2e', 'e2e-task', 'stress', 'repeat']
 // Variables con las que `make` pasa a sus hijos las variables de la línea de órdenes (`make x X=…`).
 export const STRIPPED_ENV = ['MAKEFLAGS', 'MFLAGS', 'MAKEOVERRIDES', 'MAKELEVEL']
 
@@ -300,7 +303,7 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
     }
     child.on('error', error => {
       release()
-      resolve({ exitCode: 127, signal: null, interrupted, seconds: 0, output: String(error) })
+      resolve({ exitCode: 127, signal: null, interrupted, seconds: 0, durationMs: 0, output: String(error) })
     })
     child.on('close', (code, signal) => {
       release()
@@ -312,6 +315,7 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
         signal,
         interrupted,
         seconds: Math.round((Date.now() - started) / 1000),
+        durationMs: Date.now() - started,
         output,
       })
     })
@@ -336,7 +340,11 @@ export function writeRunLog(cwd, id, output) {
 export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
   const state = workingState(cwd)
   const result = await runShell(command, { cwd, env })
-  const { exitCode, seconds, output } = result
+  const { exitCode, seconds, output, durationMs } = result
+  // An environment fault (126/127, or ENOENT launching the shell) is not registered and creates no repeat debt.
+  if (!result.interrupted && ENV_FAULT_CODES.includes(exitCode)) {
+    return { exitCode, seconds, output, record: null, envFault: true }
+  }
   if (result.interrupted || closing.notRunExitCodes.includes(exitCode)) {
     return { exitCode, seconds, output, record: null }
   }
@@ -352,7 +360,12 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
   }
   const after = workingState(cwd)
   const dirty = state.dirty || after.dirty || after.code !== state.code
-  const record = { id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, failures, unidentified }
+  const record = { id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
+  const ratio = ok ? suspectRatio(readRuns(runsFile(cwd)).records, { kind, command, durationMs }) : null
+  if (ratio !== null) {
+    record.suspect = true
+    console.error(`warning: this run took ${ratio.toFixed(1)}× the median of the last greens; check the machine load before trusting it`)
+  }
   if (closing.seedPattern !== null) {
     const seed = new RegExp(closing.seedPattern, 'm').exec(output)
     if (seed && seed[1] !== undefined) record.seed = seed[1]
@@ -361,6 +374,28 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
     writeRunLog(cwd, record.id, output)
   }
   return { exitCode, seconds, output, record: appendRun(runsFile(cwd), record) }
+}
+
+// Duration of a record in ms (older records only have whole seconds).
+const durationOf = r => (typeof r.durationMs === 'number' ? r.durationMs : (r.seconds ?? 0) * 1000)
+
+// How many times slower than the median of the last 5 greens of the same kind and command this run was, when that is
+// more than 3 and there are at least 3 previous greens; null otherwise.
+export function suspectRatio(records, { kind, command, durationMs }) {
+  const greens = records.filter(r => r.kind === kind && r.command === command && r.ok === true && r.flaky !== true).slice(-5)
+  if (greens.length < 3) return null
+  const sorted = greens.map(durationOf).sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+  if (median <= 0) return null
+  return durationMs > 3 * median ? durationMs / median : null
+}
+
+// Exits 3 with the `next:` line when a result is an environment fault (126/127); returns otherwise. Writes nothing.
+export function exitOnEnvFault(result) {
+  if (!result.envFault) return
+  console.error(`next: environment fault (exit ${result.exitCode}): fix the environment and rerun; this does not count against the task`)
+  process.exit(3)
 }
 
 const isRun = record => RESULT_KINDS.includes(record.kind)
@@ -393,24 +428,33 @@ export function unexplainedReds(records, code) {
 //     descendiente y con otro `code`: un verde sobre el mismo código demuestra que no era determinista, y eso hay
 //     que explicarlo;
 //   - el resto: cada prueba necesita una repetición en verde de `repeatTimes` veces sobre `code`, posterior al rojo.
-export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor }) {
+// `rules` is the version of the rules a close was written under (it is stored as `redRules` in the evidence):
+//   1 (default): the 0.6 rules. Dirty reds are ignored and a seed is not required.
+//   2: a red on a dirty tree that identifies tests is debt too (it was never a verdict on committed code), even on the
+//      closing code, and a dirty block failure settles with any later clean green `check` on a descendant commit;
+//      a stress red with a stored seed is settled only by a repeat with that same seed (`seeds`: id -> seeds).
+export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor, rules = 1 }) {
   const result = []
   for (const run of records) {
-    if (!isRun(run) || run.ok !== false || run.dirty || run.code === code) continue
+    if (!isRun(run) || run.ok !== false) continue
+    const dirtyDebt = rules >= 2 && run.dirty === true
+    if (run.dirty && !dirtyDebt) continue
+    if (!dirtyDebt && run.code === code) continue
     if (new Date(run.at) < since || explanationOf(records, run.id) !== null) continue
     const failures = run.failures ?? []
     if (failures.length === 0) {
-      if (run.flaky) result.push({ run, missing: [], block: false, flaky: true })
+      if (run.flaky && !run.dirty) result.push({ run, missing: [], block: false, flaky: true })
       continue
     }
     const later = r => r.ok === true && !r.dirty && new Date(r.at) > new Date(run.at)
     if (failures.length > maxRepeatIds) {
-      const settled = records.some(r => r.kind === 'check' && later(r) && r.command === commands.check && r.code !== run.code && isAncestor(run.sha, r.sha))
+      const settled = records.some(r => r.kind === 'check' && later(r) && r.command === commands.check && (dirtyDebt || r.code !== run.code) && isAncestor(run.sha, r.sha))
       if (!settled) result.push({ run, missing: [], block: true, flaky: false })
       continue
     }
-    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes))
-    if (missing.length > 0) result.push({ run, missing, block: false, flaky: false })
+    const seed = rules >= 2 && run.kind === 'stress' && run.seed !== undefined ? String(run.seed) : null
+    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes && (seed === null || String(r.seed) === seed)))
+    if (missing.length > 0) result.push({ run, missing, block: false, flaky: false, seeds: Object.fromEntries(missing.map(id => [id, seed === null ? [] : [seed]])) })
   }
   return result
 }
@@ -418,6 +462,18 @@ export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds
 // Pruebas que aún necesitan su repetición: únicas y ordenadas.
 export function pendingIds(records, opts) {
   return [...new Set(unresolvedReds(records, opts).flatMap(r => r.missing))].sort()
+}
+
+// One entry per test and stored seed that still needs a repeat: `{ id, seed }` (seed null when the red has none),
+// sorted. Shared by `repeat --pending` and `close-milestone`.
+export function pendingEntries(records, opts) {
+  const entries = new Map()
+  for (const r of unresolvedReds(records, opts)) {
+    for (const id of r.missing) {
+      for (const seed of r.seeds?.[id]?.length ? r.seeds[id] : [null]) entries.set(`${id}\0${seed ?? ''}`, { id, seed })
+    }
+  }
+  return [...entries.values()].sort((a, b) => (a.id + '\0' + (a.seed ?? '')).localeCompare(b.id + '\0' + (b.seed ?? '')))
 }
 
 // ¿`a` es ancestro de `b`? Un sha que ya no existe cuenta como que no.
