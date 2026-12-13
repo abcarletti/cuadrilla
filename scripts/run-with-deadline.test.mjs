@@ -498,3 +498,9 @@ function readChildPidIn(name, cwd) {
     return 0
   }
 }
+
+test('a command that cannot be launched exits 127 and still prints the duration line', () => {
+  const r = run(['10', 'cuadrilla-no-such-binary-xyz'])
+  assert.equal(r.status, 127)
+  assert.match(r.stderr, /^duration: [\d.]+ s of 10 s \(margin [\d.]+ s\)$/m)
+})

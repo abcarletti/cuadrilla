@@ -373,3 +373,16 @@ for (const [name, setup, change] of [
     assert.equal(check.status, 0, check.stdout + check.stderr)
   })
 }
+
+test('an environment fault (exit 127) in the e2e exits 3 with the next: line and writes nothing', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'exit 127', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 3, result.stderr)
+  assert.match(result.stderr, /next: environment fault \(exit 127\): fix the environment and rerun; this does not count against the task/)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(git('status', '--porcelain').trim(), '')
+  assert.deepEqual(evidenceFiles(dir), [])
+  assert.deepEqual(memoryRecords(dir), [])
+})

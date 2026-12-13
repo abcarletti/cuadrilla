@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { cleanEnv, forbiddenEnvProblems, readEnvFiles, runAndRecord, runsDir } from './lib/runs.mjs'
+import { cleanEnv, exitOnEnvFault, forbiddenEnvProblems, readEnvFiles, runAndRecord, runsDir } from './lib/runs.mjs'
 
 const KINDS = ['check', 'e2e', 'stress']
 const USAGE = 'uso: run.mjs check|e2e|stress'
@@ -46,11 +46,9 @@ async function main() {
   if (problems.length > 0) fail(2, `run: no se ejecuta nada:\n  ${problems.join('\n  ')}`)
 
   console.log(`\n== run: ${kind}: ${command}`)
-  const { exitCode, record, envFault } = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
-  if (envFault) {
-    console.error(`next: environment fault (exit ${exitCode}): fix the environment and rerun; this does not count against the task`)
-    process.exit(3)
-  }
+  const result = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
+  const { exitCode, record } = result
+  exitOnEnvFault(result)
   if (record === null) {
     console.log(`run: ${kind} interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra`)
     process.exit(exitCode)

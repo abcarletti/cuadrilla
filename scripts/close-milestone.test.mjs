@@ -627,3 +627,17 @@ test('exits with the code of the signal when clean-check or skip-check die by on
   assert.equal(result.status, 143, result.stdout + result.stderr)
   assert.equal(records(dir).length, 0)
 })
+
+test('an environment fault (exit 127) in any command exits 3 with the next: line and writes nothing', t => {
+  for (const key of ['check', 'e2e', 'stress']) {
+    const { dir, git } = repo(t, { check: 'true', e2e: 'true', stress: 'true', [key]: 'exit 127' }, { closing: { minGreenRuns: 2 } })
+    open(dir)
+    const head = git('rev-parse', 'HEAD')
+    const result = runIn(dir, '--milestone', 'H1')
+    assert.equal(result.status, 3, `${key}: ${result.stderr}`)
+    assert.match(result.stderr, /next: environment fault \(exit 127\): fix the environment and rerun; this does not count against the task/)
+    assert.equal(git('rev-parse', 'HEAD'), head)
+    assert.equal(hasCloseEvidence(dir), false)
+    assert.equal(records(dir).filter(r => r.exitCode === 127).length, 0)
+  }
+})

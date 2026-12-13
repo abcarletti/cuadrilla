@@ -108,3 +108,37 @@ test('isDescendantOf walks the ppid chain', async () => {
     child.kill('SIGKILL')
   }
 })
+
+test('a live lock held from the main tree blocks acquire from a worktree of the same repository', t => {
+  const repo = tmpRepo(t)
+  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@e.x', ...a], { stdio: 'ignore' })
+  git('commit', '-q', '--allow-empty', '-m', 'chore: first')
+  const wt = path.join(repo, 'wt')
+  git('worktree', 'add', '-q', '-b', 'side', wt)
+  const name = uniq('worktree')
+  t.after(() => release(name, repo))
+  assert.equal(lockDir(name, wt), lockDir(name, repo))
+  assert.equal(acquire(name, { cwd: repo }), true)
+  assert.equal(acquire(name, { cwd: wt }), false)
+  assert.equal(holder(name, wt).pid, process.pid)
+})
+
+test('repoKey gives the same key with GIT_DIR=.git in the environment (as inside a hook)', t => {
+  const repo = tmpRepo(t)
+  const plain = repoKey(repo)
+  const saved = process.env.GIT_DIR
+  process.env.GIT_DIR = '.git'
+  t.after(() => {
+    if (saved === undefined) delete process.env.GIT_DIR
+    else process.env.GIT_DIR = saved
+  })
+  assert.equal(repoKey(repo), plain)
+})
+
+test('owner.cwd is the cwd passed to acquire', t => {
+  const repo = tmpRepo(t)
+  const name = uniq('ownercwd')
+  t.after(() => release(name, repo))
+  assert.equal(acquire(name, { cwd: repo }), true)
+  assert.equal(holder(name, repo).cwd, repo)
+})

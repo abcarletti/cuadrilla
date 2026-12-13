@@ -45,6 +45,11 @@ function isAlive(pid) {
   }
 }
 
+// Short synchronous pause between retries, so a lock being recovered by another process can settle.
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
 function readOwner(dir) {
   try {
     return JSON.parse(fs.readFileSync(path.join(dir, 'owner.json'), 'utf8'))
@@ -75,14 +80,17 @@ function tryTake(dir, owner) {
 // itself (task-close) pass `childPid = pid`.
 export function acquire(name, { pid = process.pid, childPid = null, cwd = process.cwd() } = {}) {
   const dir = lockDir(name, cwd)
-  const mine = { pid, childPid, cwd: process.cwd(), startedAt: new Date().toISOString() }
+  const mine = { pid, childPid, cwd: path.resolve(cwd), startedAt: new Date().toISOString() }
   // One more turn than ATTEMPTS so the lock can be taken after recovering an orphan on the last one.
   for (let attempt = 0; attempt <= ATTEMPTS; attempt++) {
     if (tryTake(dir, mine)) return true
     const owner = readOwner(dir)
     // An unreadable owner.json may be another process mid-recovery: look again, and only on the last turns treat it
     // as an orphan.
-    if (owner === null && attempt < ATTEMPTS - 1) continue
+    if (owner === null && attempt < ATTEMPTS - 1) {
+      pause(10)
+      continue
+    }
     if (owner && ownerAlive(owner)) return false
     // Orphan: only the winner of the rename deletes it; the loser reads the lock again.
     const stale = `${dir}.stale.${process.pid}`
@@ -102,6 +110,7 @@ export function acquire(name, { pid = process.pid, childPid = null, cwd = proces
     try {
       fs.renameSync(stale, dir)
     } catch {
+      console.error(`warning: could not give back the ${name} lock after a concurrent recovery; retry`)
       return false
     }
   }

@@ -99,6 +99,8 @@ const startedAt = Date.now()
 child = spawn(command, commandArgs, { detached: true, stdio: ['ignore', 'inherit', 'inherit'] })
 child.on('error', err => {
   console.error(`could not run ${command}: ${err.message}`)
+  const elapsed = (Date.now() - startedAt) / 1000
+  console.error(`duration: ${elapsed.toFixed(1)} s of ${seconds} s (margin ${(seconds - elapsed).toFixed(1)} s)`)
   process.exit(127)
 })
 

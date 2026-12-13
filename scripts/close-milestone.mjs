@@ -21,7 +21,8 @@
 // Cada comando se lanza con `sh -c`, hereda la salida y la copia a un búfer para analizarla.
 // Códigos de salida: 0 bien; 1 falló una comprobación o queda algo sin saldar; 2 uso, configuración, árbol o rama
 // equivocados, hito no abierto o ya cerrado, o variables prohibidas; el de la señal (129, 130, 143…) si una ejecución se
-// interrumpe o sale con un código de `closing.notRunExitCodes`: en ese caso no se registra ni se escribe nada.
+// interrumpe o sale con un código de `closing.notRunExitCodes`: en ese caso no se registra ni se escribe nada; 3 si un
+// comando sale con 126 o 127 (fallo de entorno), tampoco se registra ni se escribe nada.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -39,6 +40,7 @@ import {
   pendingIds,
   readEnvFiles,
   readRuns,
+  exitOnEnvFault,
   runAndRecord,
   runsDir,
   runsFile,
@@ -68,7 +70,9 @@ function step(label, program, args, cwd, env) {
 }
 
 // Sale con ese código sin escribir nada si la ejecución se interrumpió o no llegó a ejecutarse.
-function stopIfNotRun(label, { exitCode, record }) {
+function stopIfNotRun(label, result) {
+  exitOnEnvFault(result)
+  const { exitCode, record } = result
   if (record !== null) return
   console.error(`${NAME}: «${label}» interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra ni se escribe nada`)
   process.exit(exitCode)

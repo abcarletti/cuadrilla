@@ -391,6 +391,13 @@ export function suspectRatio(records, { kind, command, durationMs }) {
   return durationMs > 3 * median ? durationMs / median : null
 }
 
+// Exits 3 with the `next:` line when a result is an environment fault (126/127); returns otherwise. Writes nothing.
+export function exitOnEnvFault(result) {
+  if (!result.envFault) return
+  console.error(`next: environment fault (exit ${result.exitCode}): fix the environment and rerun; this does not count against the task`)
+  process.exit(3)
+}
+
 const isRun = record => RESULT_KINDS.includes(record.kind)
 
 // Motivo de la nota que explica una ejecución, o null.
