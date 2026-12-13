@@ -81,7 +81,8 @@ In this order, because each step relies on the one before:
    with a `next:` line; do that and run it again.
 4. The lead's own check on the final HEAD: `run.mjs check`, and `e2e` and `stress` if configured; `git worktree list`
    with nothing left over; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`.
-5. The auditor (`briefs/audit.md`), report in `.coordinacion/auditorias/<date>-<milestone>.md`.
+5. The auditor (`briefs/audit.md`) on the milestone's changes (`{{range}}`: the commit before its first `ABIERTO`
+   `..` the `CERRADO` commit), report in `.coordinacion/auditorias/<date>-<milestone>.md`.
 6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` up to date; stop the
    heartbeat; summarise to the owner (verdict, evidence, audit findings worth fixing) and stop.
 

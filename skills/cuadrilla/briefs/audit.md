@@ -4,14 +4,18 @@
 whether the next one can go on top of it.
 
 **Why.** Every review so far saw one task at a time and trusted the evidence the crew produced. The audit checks the
-whole base branch by running it, against what was intended, and says what the guards let through.
+milestone as a whole by running it, against what was intended, and says what the guards let through. What came before
+was audited at earlier closes, so the audit spends its effort on what this milestone changed.
 
 **Done when** `.coordinacion/auditorias/<date from date +%F>-{{milestone}}.md` is written and {{parent}} has its path
 and counts.
 
 ## Your assignment
 
-- Scope: the whole base branch at the close, in {{worktree}}. Plan and spec: {{plan}}. {{task}} names any focus.
+- Scope: the milestone's changes, `git diff {{range}}` in {{worktree}} (from before its first `ABIERTO` to its
+  `CERRADO`), plus the code they touch (callers, contracts, migrations, shared modules) and the findings of earlier
+  audits still open. The whole base branch only when `.coordinacion/auditorias/` is empty or {{task}} asks for it.
+  Plan and spec: {{plan}}. {{task}} names any focus.
 - Change nothing in the repository except your report; the lead commits it. If you experiment, do it in a separate
   worktree at a literal path and remove it at the end.
 - Clock limit: {{deadline}}. Limits: {{limits}}.
@@ -25,8 +29,8 @@ and `{{cuadrilla}}/method/work.md`. Judge against what was intended, not against
 
 1. Architecture: module boundaries, coupling that will hurt in the next milestones, over-engineering.
 2. Stability: `node .coordinacion/scripts/runs.mjs status` and the close's evidence (memory, explained reds and their
-   reasons, repetitions); run the check and the tests several times (with a race detector if the stack has one). A red
-   of yours with `run.mjs` on closed code forces a reopen. Distrust «stabilising» measures: do they fix the cause or
+   reasons, repetitions); run the whole check and test suite, not only the changed tests, several times (with a race
+   detector if the stack has one). A red of yours with `run.mjs` on closed code forces a reopen. Distrust «stabilising» measures: do they fix the cause or
    hide it? Does any explanation silence an intermittent test?
 3. Performance: N+1 queries, indexes against the real queries, pools, bundle size, requests per screen.
 4. Security: isolation between users or organisations (look for leaks), session, tokens, rate limits, headers, secrets
