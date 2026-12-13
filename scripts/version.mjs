@@ -7,27 +7,40 @@ import { fileURLToPath } from 'node:url'
 const FILES = ['package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json']
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/
 
-const readJson = (root, file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))
+function readJson(root, file) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))
+  } catch (error) {
+    throw new Error(`cannot read ${file}: ${error.message}`)
+  }
+}
+
+function pluginEntry(json, file) {
+  const entry = json.plugins?.[0]
+  if (entry === null || typeof entry !== 'object') throw new Error(`${file} has no plugins[0]`)
+  return entry
+}
 
 export function readVersions(root) {
   const versions = {}
   for (const file of FILES) {
     const json = readJson(root, file)
-    versions[file] = file.endsWith('marketplace.json') ? json.plugins?.[0]?.version : json.version
+    versions[file] = file.endsWith('marketplace.json') ? pluginEntry(json, file).version : json.version
   }
   return versions
 }
 
 function writeVersions(root, version) {
-  for (const file of FILES) {
-    const json = readJson(root, file)
-    if (file.endsWith('marketplace.json')) json.plugins[0].version = version
+  // Read and check everything first so a broken manifest leaves the others untouched.
+  const loaded = FILES.map(file => [file, readJson(root, file)])
+  for (const [file, json] of loaded) {
+    if (file.endsWith('marketplace.json')) pluginEntry(json, file).version = version
     else json.version = version
-    fs.writeFileSync(path.join(root, file), `${JSON.stringify(json, null, 2)}\n`)
   }
+  for (const [file, json] of loaded) fs.writeFileSync(path.join(root, file), `${JSON.stringify(json, null, 2)}\n`)
 }
 
-function main(argv) {
+function run(argv) {
   const root = process.env.CUADRILLA_ROOT ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   if (argv[0] === 'set') {
     if (argv.length !== 2 || !SEMVER.test(argv[1])) {
@@ -53,4 +66,11 @@ function main(argv) {
   return 0
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = run(process.argv.slice(2))
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 2
+  }
+}

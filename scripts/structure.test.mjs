@@ -28,7 +28,7 @@ test('every skill has a frontmatter name equal to its folder and a description o
     const skillName = field('name')?.trim().replace(/^["']|["']$/g, '')
     assert.equal(skillName, name, `${name}: name must equal the folder`)
     assert.match(skillName, /^[a-z0-9-]{1,64}$/)
-    const description = (field('description') ?? '').replace(/^["'>|-]\s*/, '').replace(/\s*\n\s*/g, ' ').replace(/["']$/, '').trim()
+    const description = (field('description') ?? '').replace(/^(?:[>|][+-]?\d?|["'])\s*/, '').replace(/\s*\n\s*/g, ' ').replace(/["']$/, '').trim()
     assert.ok(description.length >= 1 && description.length <= 1024, `${name}: description length ${description.length}`)
   }
 })
@@ -52,11 +52,20 @@ for (const [label, max, files] of caps) {
 const CLAUDE_TERMS = /\b(opus|sonnet|haiku|fable|CLAUDE_PLUGIN_ROOT|Agent tool|subagents?)\b|--agent\b|\.claude\.json/i
 const ALLOWED = new Set(['scripts/lib/executors-known.mjs', 'scripts/lib/claude-code.mjs'])
 
-test('no Claude-specific terms in the method or the scripts', { todo: 'task 9' }, () => {
-  const files = [...walk(path.join(skillsDir, 'cuadrilla')), ...walk(path.join(root, 'scripts'))]
-    .filter(f => !f.endsWith('.test.mjs') && !ALLOWED.has(path.relative(root, f)))
-  const offenders = files.filter(f => CLAUDE_TERMS.test(fs.readFileSync(f, 'utf8'))).map(f => path.relative(root, f))
-  assert.deepEqual(offenders, [])
+const claudeOffenders = files => files
+  .filter(f => !f.endsWith('.test.mjs') && !ALLOWED.has(path.relative(root, f)))
+  .filter(f => CLAUDE_TERMS.test(fs.readFileSync(f, 'utf8')))
+  .map(f => path.relative(root, f))
+
+// Temporary exemption: remove in task 9 (the preflight moves into the adapter).
+const SCRIPTS_EXEMPT = new Set(['scripts/preflight.mjs'])
+
+test('no Claude-specific terms in the scripts', () => {
+  assert.deepEqual(claudeOffenders(walk(path.join(root, 'scripts'))).filter(f => !SCRIPTS_EXEMPT.has(f)), [])
+})
+
+test('no Claude-specific terms in the method', { todo: 'task 9' }, () => {
+  assert.deepEqual(claudeOffenders(walk(path.join(skillsDir, 'cuadrilla'))), [])
 })
 
 test('the manifests carry a single version', () => {

@@ -1,7 +1,7 @@
 # AGENTS.md — reglas para trabajar en el plugin cuadrilla
 
 ## Qué es
-`cuadrilla` es un plugin de Claude Code (privado, a nivel de usuario) que empaqueta una metodología
+`cuadrilla` es un plugin de Claude Code (repo privado en GitHub, licencia MIT) que empaqueta una metodología
 de trabajo con varios agentes: jefe, coordinadores, implementadores y revisores, con un cerebro compartido en
 `.coordinacion/` dentro de cada proyecto. El diseño está en `docs/superpowers/specs/2026-11-16-cuadrilla-design.md`.
 
@@ -23,7 +23,8 @@ de trabajo con varios agentes: jefe, coordinadores, implementadores y revisores,
 - Ningún `rm -rf` con variables; rutas literales.
 - Las horas salen de `date`, nunca se escriben a mano.
 - Cada `SKILL.md` de menos de 200 líneas; el detalle va en `references/`. Las rutas del plugin se escriben con
-  `${CLAUDE_PLUGIN_ROOT}` o `${CLAUDE_SKILL_DIR}`, nunca absolutas.
+  `${CLAUDE_PLUGIN_ROOT}` o `${CLAUDE_SKILL_DIR}`, nunca absolutas, y solo en `skills/init/`, `skills/siguiente/` y
+  los ficheros del adaptador: el método (`skills/cuadrilla/`) no nombra rutas de Claude.
 - Nada específico de un proyecto concreto en el núcleo; solo como ejemplo marcado.
 - Scripts: Node ≥ 22, cero dependencias, tests con `node --test`; salida 0 bien, 1 comprobación fallida,
   2 uso o estado incorrecto.
@@ -38,8 +39,8 @@ claude plugin validate ./ --strict
 Repo privado en GitHub (`abcarletti/cuadrilla`) que hace a la vez de plugin y de marketplace. Cómo instalarlo, con
 credenciales de git, y cómo publicar un cambio está en el `README.md`; no se duplica aquí.
 
-Se instala desde GitHub, así que un cambio no llega a ninguna sesión hasta que se publica: sube `version` (semver) en
-`.claude-plugin/plugin.json`, merge a `main` revisado y con `npm test` y `claude plugin validate ./ --strict` en verde,
+Se instala desde GitHub, así que un cambio no llega a ninguna sesión hasta que se publica: sube `version` (semver) con
+`node scripts/version.mjs set <semver>` (escribe `package.json`, `plugin.json` y `marketplace.json`), merge a `main` revisado y con `npm test` y `claude plugin validate ./ --strict` en verde,
 `git push` y actualizar el marketplace. Para probar sin publicar, instalación local (opción B del README).
 
 ## Limitaciones

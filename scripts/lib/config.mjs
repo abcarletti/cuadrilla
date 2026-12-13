@@ -156,7 +156,8 @@ function validateTests(tests) {
 }
 
 // Devuelve la configuración validada de un objeto ya leído, con `baseBranch` ("main"), `keepBranches` ([]),
-// `closing`, `repeat`, `tests` y `heartbeat` por defecto si faltan; lanza un Error con mensaje en español si no cumple.
+// `language` ("es"), `limits`, `executors`, `closing`, `repeat`, `tests`, `heartbeat` y `commands.quietCheck`/`cleanCheck`
+// (null) por defecto si faltan; lanza un Error si no cumple (prefijo en español, detalle de las claves nuevas en inglés).
 export function validateConfig(config) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) throw invalid('debe ser un objeto')
   if (config.version !== 1) throw invalid('version debe ser 1')

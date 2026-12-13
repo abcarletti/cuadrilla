@@ -8,6 +8,8 @@ test('markers returns the Spanish markers', () => {
   assert.deepEqual({ ...m, openingWords: null }, { trigger: 'disparador', openingOf: 'apertura de', openingWords: null, done: 'Hecho', closing: 'en cierre' })
   assert.ok(m.openingWords.test('apertura'))
   assert.ok(m.openingWords.test('abre el hito'))
+  assert.ok(!m.openingWords.test('sobre el hito'))
+  assert.ok(!m.openingWords.test('cabrearse'))
 })
 
 test('markers returns the English markers', () => {

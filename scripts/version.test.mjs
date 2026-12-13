@@ -53,3 +53,18 @@ test('version set rejects a non-semver argument with exit 2', t => {
   const r = run(fixture(t), 'set', 'nope')
   assert.equal(r.status, 2)
 })
+
+test('version exits 2 with a clear message when a manifest is missing or broken', t => {
+  const dir = fixture(t)
+  fs.rmSync(path.join(dir, '.claude-plugin', 'plugin.json'))
+  const missing = run(dir)
+  assert.equal(missing.status, 2)
+  assert.match(missing.stderr, /plugin\.json/)
+  assert.doesNotMatch(missing.stderr, /at .*\.mjs/)
+  const dir2 = fixture(t)
+  fs.writeFileSync(path.join(dir2, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'x' }))
+  const broken = run(dir2)
+  assert.equal(broken.status, 2)
+  assert.match(broken.stderr, /marketplace\.json/)
+  assert.equal(run(dir2, 'set', '1.2.3').status, 2)
+})

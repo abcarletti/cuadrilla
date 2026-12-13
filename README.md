@@ -191,7 +191,7 @@ una firma: la memoria de ejecuciones se puede editar a mano, y eso lo vigila la 
 <details>
 <summary><b>🚀 Publicar una versión nueva</b></summary>
 
-1. Sube `version` en `.claude-plugin/plugin.json` (semver).
+1. Sube `version` con `node scripts/version.mjs set <semver>` (escribe `package.json`, `plugin.json` y `marketplace.json`).
 2. `npm test` y `claude plugin validate ./ --strict` en verde → commit en `main` → `git push`.
 3. En cada máquina: `/plugin marketplace update cuadrilla` y reinicia.
 
