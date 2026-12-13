@@ -11,10 +11,10 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 | Fichero | Qué contiene | Quién lo actualiza y cuándo |
 |---|---|---|
 | `cuadrilla.json` | Configuración de cuadrilla del proyecto: áreas, rama base, ramas que se conservan, comandos, rutas que disparan el e2e, y lo que exige el cierre (`closing`), la repetición de pruebas (`repeat`), los saltos esperados (`tests`) y el latido (`heartbeat`) | `/cuadrilla:init`; quien lleve el hito si cambian áreas o comandos |
-| `estado.md` | Hitos hechos, hito en curso con sus tareas, bloqueos, último merge y **«## Por dónde continuar»**. Debajo del marcador `<!-- evidencia obligatoria desde aquí -->` solo escriben `task-done`, `open-milestone`, `reopen-milestone` y `close-milestone`; ninguna línea de prosa de debajo empieza por `<H#> ABIERTO\|REABIERTO\|CERRADO` ni por `<ÁREA> TASK\|HOTFIX`, o se rechaza por mal formada | Coordinadores en cada merge (vía `task-done`); el jefe al abrir y cerrar hitos |
-| `decisiones.md` | Registro cronológico de decisiones de producto y datos (propietario) y técnicas relevantes (jefe y coordinadores), con el porqué | Quien decide, en el momento |
+| `estado.md` | Hitos hechos, hito en curso con sus tareas, bloqueos, último merge y **«## Por dónde continuar»**. Debajo del marcador `<!-- evidencia obligatoria desde aquí -->` solo escriben `task-done`, `open-milestone`, `reopen-milestone` y `close-milestone`; ninguna línea de prosa de debajo empieza por `<H#> ABIERTO\|REABIERTO\|CERRADO` ni por `<ÁREA> TASK\|HOTFIX`, o se rechaza por mal formada | Quien coordina el área en cada merge (vía `task-done`); el jefe al abrir y cerrar hitos |
+| `decisiones.md` | Registro cronológico de decisiones de producto y datos (propietario) y técnicas relevantes (jefe y quien coordina), con el porqué | Quien decide, en el momento |
 | `negocio.md` | Glosario del dominio y reglas de negocio vigentes, resumidas para operar | El jefe al cerrar cada hito; cualquiera que descubra una regla que falta |
-| `arquitectura.md` | Mapa del sistema: estructura, flujos, dónde vive cada cosa, invariantes, reglas de dependencias | El coordinador del área al mergear algo que lo cambie |
+| `arquitectura.md` | Mapa del sistema: estructura, flujos, dónde vive cada cosa, invariantes, reglas de dependencias | Quien coordina el área al mergear algo que lo cambie |
 | `flujo-agentes.md` | Solo lo propio del proyecto (áreas, umbrales distintos, excepciones aprobadas); lo general está en el método | El jefe cuando el proceso del proyecto cambie |
 | `pendientes.md` | Lo que queda para hitos futuros, con el hito en que entra; mitigaciones con su experimento | Quien lo detecte o lo aplace |
 | `auditorias/` | Informe de auditoría por hito (`<fecha>-<hito>.md`) | El auditor |
@@ -39,7 +39,7 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 
 ## `cuadrilla.json`
 
-- `areas`: una por coordinador, en mayúsculas (`^[A-Z][A-Z0-9-]*$`). Son las de `<ÁREA> TASK <id>` y
+- `areas`: una por cada área que se coordina, en mayúsculas (`^[A-Z][A-Z0-9-]*$`). Son las de `<ÁREA> TASK <id>` y
   `<HITO>-<ÁREA> DONE`; un área que no esté aquí la rechaza `task-done`.
 - `baseBranch`: la rama de la que salen los worktrees de las tareas y a la que se mergean (`main` si falta).
 - `keepBranches`: ramas del propietario que no son de la cuadrilla y que `clean-check` (y con él `close-milestone`)
@@ -91,9 +91,14 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 | `node .coordinacion/scripts/runs.mjs explain --run <id> --reason "<motivo>"` | Anota un rojo del entorno, de una prueba que ya no existe o de una rama abandonada; el motivo queda en la evidencia del cierre |
 | `node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>] [--command "<orden>"]` o `--pending --milestone <H#> [--list]` | Repite una prueba con la plantilla `repeat.<runner>` (o las que un hito aún debe) y lo registra; `--command` solo si el runner no tiene plantilla o esta no puede construir la orden de ese id; una vuelta que no ejecuta pruebas o que trae un `flaky` falla |
 | `node .coordinacion/scripts/skip-check.mjs [--print]` | Parte del check: falla con cualquier `.only`, con un salto que no esté en `tests.expectedSkips` o con reintentos en la configuración de Vitest o Playwright o por prueba o por `describe` (`test.describe.configure({ retries })`, `test.info().retry`, `{ retry: N }`, `.retry(N)`). `--print` imprime el mapa actual |
+| `node .coordinacion/scripts/quiet-check.mjs` | Falla si hay procesos ajenos de pruebas o de build en toda la máquina (`closing.quietPatterns`, `commands.quietCheck`) |
+| `node .coordinacion/scripts/pendientes-check.mjs [--opening <H#>] [--closing <H#>] [--touching <base>...<rama>]` | Las entradas de `pendientes.md` que dispara ese paso |
+| `node .coordinacion/scripts/task-verify.mjs --branch <rama> --base <sha>` | La rama tiene commits y su worktree está limpio; se corre antes de creer un `DONE` |
+| `node .coordinacion/scripts/run-with-deadline.mjs [--lock <nombre> [--wait <s>]] <segundos> <orden>` | Lanza una orden con plazo y, si se pide, con cerrojo (`check`, `e2e`, `merge`, `smoke`) |
+| `node .coordinacion/scripts/doctor.mjs` · `executors.mjs` · `attention.mjs` | Diagnóstico de la máquina y del proyecto · registro de ejecutores (`detect`, `pick`, `record`) · avisos para el propietario (`add`, `list`, `clear`) |
 | `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agente> \| --exit-on-stale --as <nombre>)... [--branch <rama>]... [--once]` | Latido sin sesión de modelo: avisa de las ramas de tarea sin actividad desde hace `heartbeat.staleMinutes`; solo escribe su estado en `<git common dir>/cuadrilla/`. Es un proceso de larga duración: sin `--once` hace una pasada cada `heartbeat.everyMinutes` y no termina |
 
-Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto.
+Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto; 3 fallo del entorno, 75 cerrojo ocupado y 124 plazo vencido.
 
 La memoria de ejecuciones (`runs.jsonl`, los logs de cada rojo y el estado del latido) vive en
 `<git common dir>/cuadrilla/`: fuera del árbol, compartida por todos los worktrees y **no versionada**. Un hito que se

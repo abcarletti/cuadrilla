@@ -17,9 +17,9 @@ product or data question.
 
 **Read first.** The project's `AGENTS.md` whole and its stack skills; `.coordinacion/` (`estado.md`, `decisiones.md`,
 `arquitectura.md`, `negocio.md`, the `pendientes.md` entries for this milestone, `cuadrilla.json`); the milestone's
-section of the spec and the decisions the parent passed on; `{{cuadrilla}}/method/work.md` and `{{cuadrilla}}/method/cycle.md` §1. Of
-the code, only the files your tasks touch and the contract, found with search and read by line ranges. Never whole
-folders.
+section of the spec and the decisions the parent passed on; `{{cuadrilla}}/method/work.md` and
+`cycle.md` §1. Of the code, only the files your tasks touch and the contract, found with search and read by line
+ranges. Never whole folders.
 
 ## What a plan has
 
