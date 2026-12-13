@@ -556,7 +556,7 @@ test('a covered-by DONE whose redRun is in the runs memory must meet the rules o
   assert.deepEqual(runCovered({ records: [red()] }), [])
   // Not in the memory (another machine, an old project): nothing to say.
   assert.deepEqual(runCovered({ records: [] }), [])
-  for (const over of [{ ok: true }, { dirty: true }, { kind: 'check' }, { command: 'other' }, { code: 'other-code' }, { at: '2026-11-11T11:30:00.000Z' }]) {
+  for (const over of [{ ok: true }, { dirty: true }, { kind: 'check' }, { command: 'other' }, { code: 'other-code' }, { flaky: true }, { at: '2026-11-11T11:30:00.000Z' }]) {
     assert.match(runCovered({ records: [red(over)] }).join('\n'), /redRun red1/, JSON.stringify(over))
   }
   // The evidence must name a red run at all.
@@ -572,6 +572,19 @@ test('the run of a DONE e2e (e2e.runId) in the memory must be on the merge code 
   assert.deepEqual(run({ evidence: evidence(ok), records: [] }), [])
   assert.match(run({ evidence: evidence(ok), records: [rec({ code: 'other' })] }).join('\n'), /run1.*other code/)
   assert.match(run({ evidence: evidence(ok), records: [rec({ ok: false })] }).join('\n'), /run1.*red/)
+  // A dirty or suspect run cannot back a stored result.
+  assert.match(run({ evidence: evidence(ok), records: [rec({ dirty: true })] }).join('\n'), /run1.*dirty/)
+  assert.match(run({ evidence: evidence(ok), records: [rec({ suspect: true })] }).join('\n'), /run1.*suspect/)
+})
+
+test('the red of a covered-by DONE is judged against the commit time of the covering DONE, not its minute', () => {
+  // The covering commit is at 12:30:00+01:00 = 11:30:00Z; its line says 12:00 (+0100 offset of the test evidence).
+  const red = at => ({ v: 1, id: 'red1', at, kind: 'e2e', sha: 'd'.repeat(40), code: `code-of-${'d'.repeat(40)}`, command: 'e', ok: false, dirty: false, failures: [], unidentified: [] })
+  const infoOf = time => sha => ({ time, ...coveredInfos[sha] })
+  const go = (at, time) => runCovered({ records: [red(at)], infoOf: infoOf(time) })
+  assert.deepEqual(go('2026-11-11T10:59:30.000Z', '2026-11-11T11:00:20.000Z'), [])
+  // Same minute as the covering line but after the covering commit: not before it.
+  assert.match(go('2026-11-11T11:00:40.000Z', '2026-11-11T11:00:20.000Z').join('\n'), /redRun red1/)
 })
 
 test('the red e2e of a covered task does not count as an unexplained red of a strict close', () => {
@@ -649,8 +662,9 @@ function repo(t) {
   git('init', '-q', '-b', 'main')
   const coord = path.join(dir, '.coordinacion')
   copyScripts(coord)
-  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null }, e2eTriggers: [] }))
-  fs.writeFileSync(path.join(coord, 'estado.md'), `## H1\nprevio\n${MARKER}\n\n## Por dónde continuar\n1. x\n`)
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null, quietCheck: 'true' }, e2eTriggers: [] }))
+  fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
+  fs.writeFileSync(path.join(coord, 'estado.md'), `## H1\nprevio\n| H1 | x | **Hecho** | — |\n| H1B | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n| H3 | x | **Hecho** | — |\n${MARKER}\n\n## Por dónde continuar\n1. x\n`)
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
   return { dir, git }
@@ -757,7 +771,7 @@ test('end to end: a green check prints nothing to stderr, and invalid memory lin
 test('end to end: moving a forged DONE above the first opening does not skip the screens recomputation', t => {
   const { dir, git } = repo(t)
   const coord = path.join(dir, '.coordinacion')
-  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null }, e2eTriggers: ['apps/web/'] }))
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null, quietCheck: 'true' }, e2eTriggers: ['apps/web/'] }))
   git('commit', '-q', '-am', 'chore: triggers')
   assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
   git('checkout', '-q', '-b', 'task')
@@ -915,7 +929,7 @@ function writeDone(dir, git, { task, screens, e2e = null, at = rows => rows.find
 }
 
 function writeConfig(dir, git, { e2e = null, e2eTriggers = ['apps/web/'] } = {}) {
-  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e, stress: null }, e2eTriggers }))
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e, stress: null, quietCheck: 'true' }, e2eTriggers }))
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: config')
 }

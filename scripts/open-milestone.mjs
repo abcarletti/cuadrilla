@@ -4,15 +4,19 @@
 //
 // Uso: node .coordinacion/scripts/open-milestone.mjs --milestone <HITO>
 //
+// Antes de escribir corre `pendientes-check --opening <HITO>`; si falla, sale con 1.
 // Se lanza en el árbol principal, con el árbol limpio y en la rama base, antes de crear las ramas del hito.
 // Códigos de salida: 0 bien, 1 hay código posterior a un cierre o las líneas de hito no siguen el orden de sus commits, 2 uso, configuración, árbol, rama o estado del hito.
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { codeAfterCloseProblems } from './lib/closes.mjs'
 import { COMMIT_SUBJECT, milestoneState } from './lib/evidence.mjs'
 import { codePathsBetween, fail, lineCommit, printOtherOpenMilestones, readEvidenceOf, requireMilestoneOrder, startMilestoneScript, writeMilestoneLine } from './lib/status-commit.mjs'
 
 const NAME = 'open-milestone'
+const PENDIENTES_CHECK = fileURLToPath(new URL('./pendientes-check.mjs', import.meta.url))
 
 function main() {
   const { milestone, top, config, entries } = startMilestoneScript(NAME, process.argv.slice(2))
@@ -28,6 +32,12 @@ function main() {
     codePathsBetween,
   })
   if (problems.length > 0) fail(1, `${NAME}: hay código posterior a un cierre; no se escribe nada:\n${problems.join('\n')}`)
+
+  // Entries of pendientes.md that wait for this opening, or too many for the next one, are settled before it opens.
+  const pending = spawnSync(process.execPath, [PENDIENTES_CHECK, '--opening', milestone], { cwd: top, stdio: 'inherit' })
+  if (pending.signal) process.exit(128 + (os.constants.signals[pending.signal] ?? 0))
+  if (pending.status === 2) fail(2, `${NAME}: pendientes-check could not run; nothing is written\nnext: create .coordinacion/pendientes.md (and check .coordinacion/cuadrilla.json), then rerun`)
+  if (pending.status !== 0) fail(1, `${NAME}: pendientes-check --opening ${milestone} failed; nothing is written\nnext: settle or rewrite the entries above in .coordinacion/pendientes.md, commit, and rerun`)
 
   writeMilestoneLine({
     name: NAME,

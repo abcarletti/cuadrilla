@@ -8,6 +8,13 @@
 //
 // Lo lanza el jefe, después de la revisión de diseño de toda la app, la pasada de docs y los merges de sus `fix/`.
 //
+// Compuertas nuevas (1.0), antes de las comprobaciones de abajo; cada fallo dice `next:` con la acción:
+//   a. la fila del hito en estado.md empieza por `**<done>**` y nada dice `**<H> <closing>`.   b. Cada merge de tarea
+//   del hito sin `DONE` tiene una línea en decisiones.md con su asunto exacto.   c. Ningún plan del hito queda en
+//   `docs/planes/`, `docs/plans/` ni `docs/superpowers/plans/`.   d. `pendientes-check --closing <H>`.   e. quiet-check
+//   (o `commands.quietCheck`) antes de las ejecuciones y otra vez después.   f. `commands.cleanCheck`, junto al
+//   clean-check propio. El rojo del e2e de una tarea `covered-by` otra con `DONE` posterior no cuenta como rojo.
+//
 // Pasos (se para en el primero que falla y no escribe nada):
 //   1. HITO cumple /^H\d+[A-Z]?$/.   2. Configuración válida.   3. Corre en el árbol principal, limpio y en `baseBranch`.
 //   4. estado.md existe y las líneas de hito siguen el orden de sus commits.   5. El hito está abierto (ABIERTO o
@@ -28,7 +35,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { COMMIT_SUBJECT, ESTADO, milestoneState, parseE2E } from './lib/evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, milestoneState, openingEntry, parseE2E, tasksWithoutDone } from './lib/evidence.mjs'
+import { withCoveredNotes } from './lib/closes.mjs'
+import { markers } from './lib/markers.mjs'
+import { closedRowFindings } from './pendientes-check.mjs'
 import {
   RESULT_KINDS,
   cleanEnv,
@@ -49,11 +59,30 @@ import {
   workingState,
 } from './lib/runs.mjs'
 import { fromTemplate, manualRepeatHint, openingInstant, repeatOnce } from './repeat.mjs'
-import { fail, git, printOtherOpenMilestones, requireMilestoneOrder, startMilestoneScript, writeMilestoneLine } from './lib/status-commit.mjs'
+import { fail, git, lineCommit, lineCommitTime, printOtherOpenMilestones, readEvidenceOf, requireMilestoneOrder, startMilestoneScript, writeMilestoneLine } from './lib/status-commit.mjs'
 
 const NAME = 'close-milestone'
 const CLEAN_CHECK = fileURLToPath(new URL('./clean-check.mjs', import.meta.url))
 const SKIP_CHECK = fileURLToPath(new URL('./skip-check.mjs', import.meta.url))
+const PENDIENTES_CHECK = fileURLToPath(new URL('./pendientes-check.mjs', import.meta.url))
+const QUIET_CHECK = fileURLToPath(new URL('./quiet-check.mjs', import.meta.url))
+const PLAN_DIRS = ['docs/planes', 'docs/plans', 'docs/superpowers/plans']
+
+// Files under the plan folders whose relative path holds the milestone as a whole token (`h1` does not match `h11`).
+export function plansOfMilestone(top, milestone) {
+  const token = new RegExp(`(^|[^a-z0-9])${milestone.toLowerCase()}([^a-z0-9]|$)`)
+  const found = []
+  const walk = dir => {
+    if (!fs.existsSync(path.join(top, dir))) return
+    for (const entry of fs.readdirSync(path.join(top, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`
+      if (entry.isDirectory()) walk(rel)
+      else if (token.test(rel.toLowerCase())) found.push(rel)
+    }
+  }
+  PLAN_DIRS.forEach(walk)
+  return found
+}
 
 // Pasadas de `stress` que faltan para llegar a `minGreenRuns`: cada una vale `stressSuites` verdes, y siempre hay una.
 export function stressRunsNeeded({ greens, minGreenRuns, stressSuites }) {
@@ -67,6 +96,16 @@ function step(label, program, args, cwd, env) {
   // Una señal no es un fallo de la comprobación: se sale con 128 + señal, como una ejecución interrumpida.
   if (result.signal) process.exit(128 + (os.constants.signals[result.signal] ?? 0))
   if (result.status !== 0) fail(1, `${NAME}: «${label}» falló; no se escribe nada`)
+}
+
+// Runs a gate that is not recorded (pendientes-check, quiet-check, commands.cleanCheck…) inheriting its output; exits 1
+// with the `next:` line if it fails and with 128 + signal if a signal kills it.
+function gate(label, program, args, cwd, env, next, exit2 = null) {
+  console.log(`\n== ${NAME}: ${label}`)
+  const result = spawnSync(program, args, { cwd, env, stdio: 'inherit' })
+  if (result.signal) process.exit(128 + (os.constants.signals[result.signal] ?? 0))
+  if (result.status === 2 && exit2) fail(2, `${NAME}: "${label}" could not run; nothing is written\nnext: ${exit2}`)
+  if (result.status !== 0) fail(1, `${NAME}: "${label}" failed; nothing is written\nnext: ${next}`)
 }
 
 // Sale con ese código sin escribir nada si la ejecución se interrumpió o no llegó a ejecutarse.
@@ -118,9 +157,50 @@ async function main() {
   if (forbidden.length > 0) fail(2, `${NAME}: no se ejecuta nada:\n  ${forbidden.join('\n  ')}`)
 
   const { closing, commands } = config
+  const m = markers(config.language)
+  const estadoText = fs.readFileSync(path.join(top, ESTADO), 'utf8')
+
+  // The status row says it is done, and nothing says «H# closing».
+  if (!new RegExp(`^\\|\\s*${milestone}\\s*\\|`, 'm').test(estadoText)) {
+    fail(1, `${NAME}: ${milestone} has no row in the milestones table of ${ESTADO}; nothing is written\nnext: add the row of ${milestone} to the milestones table of estado.md marked **${m.done}**, commit, and rerun`)
+  }
+  const rowFindings = closedRowFindings(estadoText, [milestone], m, config.areas).filter(f => f.milestone === milestone)
+  if (rowFindings.length > 0) {
+    const lines = rowFindings.map(f => `  ${ESTADO}:${f.line}: ${f.kind === 'row' ? `the row does not start with **${m.done}**` : `says "**${milestone} ${m.closing}**"`}: ${f.text.slice(0, 100)}`)
+    fail(1, `${NAME}: the status of ${milestone} is not ready to close; nothing is written:\n${lines.join('\n')}\nnext: mark its row in ${ESTADO} as **${m.done}** and remove "**${milestone} ${m.closing}**" from the text, commit, and rerun`)
+  }
+
+  // Every task merge of the milestone has its DONE line, or a decision that accepts it with its exact subject.
+  const opening = openingEntry(entries, milestone)
+  const openingCommit = opening === null ? null : lineCommit(opening.line)
+  const merges = openingCommit === null ? [] : git('log', '--first-parent', '--merges', '--format=%s', `${openingCommit}..HEAD`).split('\n').filter(subject => subject.startsWith(`merge: ${milestone.toLowerCase()} `))
+  const decisions = fs.existsSync(path.join(top, '.coordinacion/decisiones.md')) ? fs.readFileSync(path.join(top, '.coordinacion/decisiones.md'), 'utf8').split('\n') : []
+  const unaccepted = []
+  for (const prefix of tasksWithoutDone(estadoText, merges, config.areas)) {
+    const subject = merges.find(s => s === prefix || s.startsWith(`${prefix} `)) ?? prefix
+    if (!decisions.some(line => line.includes(subject))) unaccepted.push(subject)
+  }
+  if (unaccepted.length > 0) {
+    fail(1, `${NAME}: merges of ${milestone} without a DONE line and without a decision; nothing is written:\n  ${unaccepted.join('\n  ')}\nnext: register each one with task-done.mjs --sha <merge>, or add a line to .coordinacion/decisiones.md that contains its exact merge subject and says why it has no DONE`)
+  }
+
+  const plans = plansOfMilestone(top, milestone)
+  if (plans.length > 0) {
+    fail(1, `${NAME}: plans of ${milestone} are still under docs/; nothing is written:\n  ${plans.join('\n  ')}\nnext: delete them (a plan is working material and its content lives in the code and in decisiones.md), commit, and rerun`)
+  }
+
+  const env = cleanEnv()
+  gate(`pendientes-check --closing ${milestone}`, process.execPath, [PENDIENTES_CHECK, '--closing', milestone], top, env, 'fix the entries above, commit, and rerun', 'create .coordinacion/pendientes.md (and check .coordinacion/cuadrilla.json), then rerun')
+  const quiet = label => {
+    if (commands.quietCheck === null) gate('quiet-check', process.execPath, [QUIET_CHECK], top, env, 'wait for the other work to finish, then rerun the close')
+    else gate(`commands.quietCheck (${label}): ${commands.quietCheck}`, 'sh', ['-c', commands.quietCheck], top, env, 'wait for the other work to finish, then rerun the close')
+  }
+
   const start = workingState(top)
   const { sha, code } = start
-  const readMemory = () => readRuns(runsFile(top)).records
+  const readEvidence = entry => readEvidenceOf(top, entry)
+  // A red e2e of a task registered covered-by another one is explained once the covering DONE follows it.
+  const readMemory = () => withCoveredNotes({ entries, readEvidence, records: readRuns(runsFile(top)).records, commitTime: lineCommitTime })
   const owedRed = unexplainedReds(readMemory(), code)
   if (owedRed.length > 0) {
     const lines = owedRed.map(r => `  ${r.id} (${r.kind}, ${r.at}): ${r.failures.length > 0 ? r.failures.join(', ') : 'sin pruebas identificadas'}\n    log: ${path.join(runsDir(top), 'logs', `${r.id}.log`)}`)
@@ -149,8 +229,9 @@ async function main() {
     fail(1, `${NAME}: hay rojos de código anterior que no se pueden saldar solos; no se ejecuta nada:\n${[...flaky, ...unfit].join('\n')}\n  (las pruebas de arriba se repiten a mano con repeat.mjs y se vuelve a cerrar)`)
   }
 
-  const env = cleanEnv()
+  quiet('before the executions')
   step('clean-check', process.execPath, [CLEAN_CHECK], top, env)
+  if (commands.cleanCheck !== null) gate(`commands.cleanCheck: ${commands.cleanCheck}`, 'sh', ['-c', commands.cleanCheck], top, env, 'clean what it reports (branches, worktrees, files), then rerun')
   step('skip-check', process.execPath, [SKIP_CHECK], top, env)
   const check = await runCommand('check', { top, config, env })
   const e2e = await runCommand('e2e', { top, config, env })
@@ -189,6 +270,8 @@ async function main() {
     stopIfNotRun(`repeat ${id}`, result)
     if (!result.record.ok) fail(1, `${NAME}: la repetición de ${id} falló (id ${result.record.id}); no se escribe nada`)
   }
+
+  quiet('after the executions')
 
   // Releer la memoria: lo que el cierre va a afirmar tiene que cumplirse con lo que hay ahora. `closedAt` es hasta dónde
   // la lee (`appendRun` pone `at` al escribir: lo que tenga `at` menor ya estaba en el fichero); `evidence-check` lo usa de corte.

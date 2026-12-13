@@ -510,12 +510,16 @@ test('withCoveredNotes explains the red e2e of a covered task when the covering 
   const evidences = { 'APP TASK B9': { sha: 'a'.repeat(40) }, 'APP TASK B10': { sha: 'b'.repeat(40), recordedAt: '2026-11-17 10:20', offset: '+0000' } }
   const readEvidence = entry => evidences[entry.label]
   const red = (id, over = {}) => ({ v: 1, id, at: '2026-11-17T10:10:00.000Z', kind: 'e2e', sha: 'a'.repeat(40), code: 'c', ok: false, dirty: false, failures: ['t'], ...over })
-  const records = [red('r1'), red('r2', { sha: 'c'.repeat(40) }), red('r3', { kind: 'check' }), red('r4', { at: '2026-11-17T10:21:00.000Z' }), red('r5', { ok: true })]
+  const records = [red('r1'), red('r2', { sha: 'c'.repeat(40) }), red('r3', { kind: 'check' }), red('r4', { at: '2026-11-17T10:21:00.000Z' }), red('r5', { ok: true }), red('r6', { flaky: true })]
   const out = withCoveredNotes({ entries, readEvidence, records })
   assert.equal(out.length, records.length + 1)
   assert.deepEqual(out.slice(records.length).map(n => [n.kind, n.run]), [['note', 'r1']])
   // The helpers that decide what is unexplained then ignore it.
-  assert.deepEqual(unexplainedReds(out, 'c').map(r => r.id), ['r2', 'r3', 'r4'])
+  assert.deepEqual(unexplainedReds(out, 'c').map(r => r.id), ['r2', 'r3', 'r4', 'r6'])
+  // With the commit time of the covering DONE, a red in the same minute but after that commit is not explained.
+  const sameMinute = [red('s1', { at: '2026-11-17T10:20:10.000Z' }), red('s2', { at: '2026-11-17T10:20:50.000Z' })]
+  const timed = withCoveredNotes({ entries, readEvidence, records: sameMinute, commitTime: e => (e.label === 'APP TASK B10' ? Date.parse('2026-11-17T10:20:30.000Z') : null) })
+  assert.deepEqual(timed.slice(sameMinute.length).map(n => n.run), ['s1'])
   // Without a covering DONE nothing is explained.
   assert.equal(withCoveredNotes({ entries: entries.slice(0, 1), readEvidence, records }).length, records.length)
 })

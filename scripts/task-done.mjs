@@ -140,7 +140,7 @@ async function main() {
     }
     const coveringTime = Date.parse(git('log', '-1', '--format=%cI', coveringCommit))
     const code = codeHash(sha, top)
-    redRun = readRuns(runsFile(top)).records.findLast(r => r.kind === 'e2e' && r.ok === false && r.dirty === false && r.command === config.commands.e2e && r.code === code && Date.parse(r.at) < coveringTime)
+    redRun = readRuns(runsFile(top)).records.findLast(r => r.kind === 'e2e' && r.ok === false && r.dirty === false && r.flaky !== true && r.command === config.commands.e2e && r.code === code && Date.parse(r.at) < coveringTime)
     if (!redRun) {
       refuse(1, `no clean red e2e of «${config.commands.e2e}» on the exact code of ${sha.slice(0, 7)}, before the DONE of ${other}, is in the run memory`, `a task is covered only if its e2e was red; run node .coordinacion/scripts/run.mjs e2e on that merge, or register ${task} with its own green e2e`)
     }
