@@ -63,3 +63,15 @@ test('installerChange: the lock plus only installer paths with installer diffs; 
   assert.ok(!installerChange({ paths: real, hooksDir: '.githooks', diffOf: p => gutted[p] }))
   assert.ok(installerChange({ paths: [LOCK_FILE, 'README.md'], hooksDir: null, diffOf, isCode: p => p !== 'README.md' && !p.startsWith('.coordinacion/') }))
 })
+
+test('a last line without its newline that the installer completes is tolerated, and only that', () => {
+  const nonl = (file, last, hunks) => diff(file, { hunks: [`-${last}`, '\\ No newline at end of file', `+${last}`, ...hunks] })
+  assert.ok(installerDiffOk('.gitignore', nonl('.gitignore', 'node_modules', GITIGNORE_ENTRIES.map(e => `+${e}`))))
+  assert.ok(installerDiffOk('.githooks/pre-commit', nonl('.githooks/pre-commit', '#!/bin/sh', [`+${HOOK_LINE('pre-commit')}`])))
+  // The removed line must come back unchanged and first; nothing else may be removed or added.
+  assert.ok(!installerDiffOk('.gitignore', nonl('.gitignore', 'node_modules', ['+other'])))
+  assert.ok(!installerDiffOk('.gitignore', diff('.gitignore', { hunks: ['-node_modules', '\\ No newline at end of file', '+node-modules', ...GITIGNORE_ENTRIES.map(e => `+${e}`)] })))
+  assert.ok(!installerDiffOk('.gitignore', diff('.gitignore', { hunks: ['-node_modules', '+node_modules', ...GITIGNORE_ENTRIES.map(e => `+${e}`)] })), 'without the no-newline mark')
+  assert.ok(!installerDiffOk('.githooks/pre-commit', diff('.githooks/pre-commit', { hunks: ['-exit 1', '-#!/bin/sh', '\\ No newline at end of file', '+#!/bin/sh', `+${HOOK_LINE('pre-commit')}`] })))
+  assert.ok(!installerDiffOk('.gitignore', diff('.gitignore', { hunks: [...GITIGNORE_ENTRIES.map(e => `+${e}`), '\\ No newline at end of file'] })), 'the installer always ends with a newline')
+})

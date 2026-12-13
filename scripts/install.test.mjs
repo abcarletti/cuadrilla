@@ -505,9 +505,8 @@ test('the lock lists under managed what the install touched outside .coordinacio
   assert.equal(status(env, dir), '', 'the second pass changes nothing, managed included')
 })
 
-test('an update over a project whose last milestone is a strict close keeps evidence-check and open-milestone at 0 (D11)', t => {
-  const env = isolatedEnv(t)
-  const dir = ownHooksProject(t, env)
+// Opens and closes H1, updates from a worktree, merges with --no-ff and checks that the update is not code after H1.
+function updateAfterStrictClose(t, env, dir) {
   for (const [name, ...args] of [['open-milestone', '--milestone', 'H1'], ['close-milestone', '--milestone', 'H1']]) {
     const r = runScript(env, dir, name, ...args)
     assert.equal(r.status, 0, `${name}: ${r.stdout}${r.stderr}`)
@@ -524,6 +523,21 @@ test('an update over a project whose last milestone is a strict close keeps evid
   assert.equal(check.status, 0, check.stdout + check.stderr)
   const opened = runScript(env, dir, 'open-milestone', '--milestone', 'H2')
   assert.equal(opened.status, 0, opened.stdout + opened.stderr)
+}
+
+test('an update over a project whose last milestone is a strict close keeps evidence-check and open-milestone at 0 (D11)', t => {
+  const env = isolatedEnv(t)
+  updateAfterStrictClose(t, env, ownHooksProject(t, env))
+})
+
+test('the same holds when .gitignore and a shebang-only hook lack their final newline (D11)', t => {
+  const env = isolatedEnv(t)
+  const dir = ownHooksProject(t, env)
+  write(dir, '.gitignore', 'node_modules')
+  write(dir, '.githooks/pre-merge-commit', '#!/bin/sh')
+  commitAll(env, dir, 'chore: files without a final newline')
+  updateAfterStrictClose(t, env, dir)
+  assert.ok(read(dir, '.gitignore').startsWith('node_modules\n.coordinacion/'))
 })
 
 test('an inherited managed entry outside the fixed installer paths is dropped from the lock (D11)', t => {

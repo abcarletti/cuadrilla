@@ -44,15 +44,29 @@ export function isInstallerPath(p, hooksDir) {
 export function installerDiffOk(p, diff) {
   const header = []
   const added = []
-  let removed = 0
+  const removed = []
+  let removedLastWithoutNewline = false
+  let previous = null
   let inHunks = false
   for (const line of String(diff ?? '').split('\n')) {
     if (line.startsWith('@@')) inHunks = true
     else if (!inHunks) header.push(line)
     else if (line.startsWith('+')) added.push(line.slice(1))
-    else if (line.startsWith('-')) removed++
+    else if (line.startsWith('-')) removed.push(line.slice(1))
+    else if (line.startsWith('\\')) {
+      // "\ No newline at end of file": after a removed line the old file lacked its final newline; after an added one
+      // the new file does, which the installer never leaves.
+      if (previous?.startsWith('-')) removedLastWithoutNewline = true
+      else return false
+    }
+    previous = line
   }
-  if (removed > 0 || added.length === 0) return false
+  // The installer appends after a last line that lacked its newline: git shows that line removed and added again.
+  if (removed.length === 1 && removedLastWithoutNewline && added[0] === removed[0]) {
+    removed.pop()
+    added.shift()
+  }
+  if (removed.length > 0 || added.length === 0) return false
   if (header.some(l => /^(deleted file mode|old mode|new mode|Binary files|similarity|rename|copy)/.test(l))) return false
   const created = header.find(l => l.startsWith('new file mode'))
   if (p === '.gitignore') return added.every(l => GITIGNORE_ENTRIES.includes(l))

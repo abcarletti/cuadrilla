@@ -292,6 +292,12 @@ test('pre-commit lets the installer commit through with no milestone open, and n
     assert.equal(r.status, 1, `${name}: ${r.stderr}`)
     assert.match(r.stderr, /no milestone is open/, name)
   }
+  // A hook created with exactly the installer's content, executable, but outside the hooks folder is code.
+  fs.mkdirSync(path.join(s.repo, 'tools'))
+  fs.writeFileSync(path.join(s.repo, 'tools', 'pre-commit'), `#!/bin/sh\n${HOOK_LINE('pre-commit')}\n`, { mode: 0o755 })
+  const outside = lockCommit({}, ['tools/pre-commit'])
+  assert.equal(outside.status, 1, outside.stderr)
+  assert.match(outside.stderr, /tools\/pre-commit/)
   // A managed path without a change of the lock is code too.
   const alone = s.commit('.gitignore', 'y\n', 'chore: ignore')
   assert.equal(alone.status, 1, alone.stderr)
