@@ -32,8 +32,13 @@ export const CLOSING_DEFAULTS = {
   recordEnv: [],
   envFiles: ['.env'],
   versions: { node: 'node --version', git: 'git --version' },
+  quietPatterns: [],
 }
 export const HEARTBEAT_DEFAULTS = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
+export const LIMITS_DEFAULTS = { reviewRounds: 3, attempts: 2 }
+export const LANGUAGES = ['es', 'en']
+export const EXECUTOR_TYPES = ['mecanica', 'patron', 'seguridad', 'diseno', 'docs', 'otro']
+export const EXECUTOR_ROLES = ['implementer', 'reviewer', 'planner', 'plan-reviewer', 'design-reviewer', 'auditor']
 export const REPEAT_KEYS = ['go', 'js', 'node', 'playwright']
 
 // Completa y valida `closing`: un objeto parcial se rellena clave a clave.
@@ -70,6 +75,9 @@ function validateClosing(closing) {
   if (!Array.isArray(merged.envFiles) || !merged.envFiles.every(isRelativePath)) {
     throw invalid('closing.envFiles debe ser una lista de rutas relativas sin .. ni / inicial')
   }
+  if (!Array.isArray(merged.quietPatterns) || !merged.quietPatterns.every(p => typeof p === 'string')) {
+    throw invalid('closing.quietPatterns must be a list of strings')
+  }
   if (!isPlainObject(merged.versions) || !Object.entries(merged.versions).every(([k, v]) => /^[a-z0-9-]+$/.test(k) && isCommand(v))) {
     throw invalid('closing.versions debe ser un objeto de nombres (a-z, 0-9, -) a comandos no vacíos')
   }
@@ -87,6 +95,39 @@ function validateHeartbeat(heartbeat) {
     if (!isPositiveInt(merged[key])) throw invalid(`heartbeat.${key} debe ser un entero mayor o igual que 1`)
   }
   return merged
+}
+
+// Fills and validates `limits`: positive integers only, unknown keys are an error.
+function validateLimits(limits) {
+  if (limits !== undefined && !isPlainObject(limits)) throw invalid('limits must be an object')
+  for (const key of Object.keys(limits ?? {})) {
+    if (!Object.hasOwn(LIMITS_DEFAULTS, key)) throw invalid(`limits.${key} does not exist (only ${Object.keys(LIMITS_DEFAULTS).join(', ')})`)
+  }
+  const merged = { ...LIMITS_DEFAULTS, ...limits }
+  for (const key of Object.keys(LIMITS_DEFAULTS)) {
+    if (!isPositiveInt(merged[key])) throw invalid(`limits.${key} must be an integer greater than or equal to 1`)
+  }
+  return merged
+}
+
+// Fills and validates `executors`: `allowed` is null or a list of ids; `prefer` maps a type or a role to an id.
+function validateExecutors(executors) {
+  if (executors !== undefined && !isPlainObject(executors)) throw invalid('executors must be an object')
+  for (const key of Object.keys(executors ?? {})) {
+    if (key !== 'allowed' && key !== 'prefer') throw invalid(`executors.${key} does not exist (only allowed, prefer)`)
+  }
+  const allowed = executors?.allowed ?? null
+  if (allowed !== null && !(Array.isArray(allowed) && allowed.every(isCommand))) {
+    throw invalid('executors.allowed must be null or a list of executor ids')
+  }
+  const prefer = executors?.prefer ?? {}
+  if (!isPlainObject(prefer)) throw invalid('executors.prefer must be an object')
+  const keys = [...EXECUTOR_TYPES, ...EXECUTOR_ROLES]
+  for (const [key, value] of Object.entries(prefer)) {
+    if (!keys.includes(key)) throw invalid(`executors.prefer.${key} does not exist (only ${keys.join(', ')})`)
+    if (!isCommand(value)) throw invalid(`executors.prefer.${key} must be an executor id`)
+  }
+  return { allowed: allowed === null ? null : [...allowed], prefer: { ...prefer } }
 }
 
 function validateRepeat(repeat) {
@@ -115,7 +156,8 @@ function validateTests(tests) {
 }
 
 // Devuelve la configuración validada de un objeto ya leído, con `baseBranch` ("main"), `keepBranches` ([]),
-// `closing`, `repeat`, `tests` y `heartbeat` por defecto si faltan; lanza un Error con mensaje en español si no cumple.
+// `language` ("es"), `limits`, `executors`, `closing`, `repeat`, `tests`, `heartbeat` y `commands.quietCheck`/`cleanCheck`
+// (null) por defecto si faltan; lanza un Error si no cumple (prefijo en español, detalle de las claves nuevas en inglés).
 export function validateConfig(config) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) throw invalid('debe ser un objeto')
   if (config.version !== 1) throw invalid('version debe ser 1')
@@ -134,8 +176,16 @@ export function validateConfig(config) {
   if (config.keepBranches !== undefined && (!Array.isArray(config.keepBranches) || !config.keepBranches.every(isKeptBranch))) {
     throw invalid('keepBranches debe ser una lista de nombres de rama exactos o prefijos terminados en * (feat/*)')
   }
+  for (const key of ['quietCheck', 'cleanCheck']) {
+    if (commands[key] !== undefined && commands[key] !== null && !isCommand(commands[key])) throw invalid(`commands.${key} must be a non-empty string or null`)
+  }
+  if (config.language !== undefined && !LANGUAGES.includes(config.language)) throw invalid(`language must be one of ${LANGUAGES.join(', ')}`)
   return {
     ...config,
+    commands: { ...commands, quietCheck: commands.quietCheck ?? null, cleanCheck: commands.cleanCheck ?? null },
+    language: config.language ?? 'es',
+    limits: validateLimits(config.limits),
+    executors: validateExecutors(config.executors),
     baseBranch: config.baseBranch ?? 'main',
     keepBranches: config.keepBranches ?? [],
     closing: validateClosing(config.closing),
