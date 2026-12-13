@@ -109,9 +109,13 @@ export function pick(registry, request, history = [], projectConfig = {}) {
     reasons.push('seguridad review: level raised to strong')
   }
 
-  // 1. The project allow-list. 2. Not missing, with the level, and with `design` for design work.
+  // 1. The project allow-list; an experimental executor only when the list names it (D12). 2. Not missing, with the
+  // level, and with `design` for design work.
+  const allowed = Array.isArray(settings.allowed) ? settings.allowed : null
   let entries = Object.entries(registry.executors ?? {}).filter(([, e]) => !e.missing)
-  if (Array.isArray(settings.allowed)) entries = entries.filter(([id]) => settings.allowed.includes(id))
+  if (allowed) entries = entries.filter(([id]) => allowed.includes(id))
+  const experimental = entries.filter(([id, e]) => e.status === 'experimental' && !allowed?.includes(id)).map(([id]) => id)
+  entries = entries.filter(([id]) => !experimental.includes(id))
   if (type === 'diseno' && (role === 'implementer' || role === 'design-reviewer')) {
     entries = entries.filter(([, e]) => (e.features ?? []).includes('design'))
   }
@@ -121,7 +125,8 @@ export function pick(registry, request, history = [], projectConfig = {}) {
     return chosen ? [{ id, executor, level: chosen, model: levels[chosen], provider: providerOf(executor, levels[chosen]) }] : []
   })
   if (candidates.length === 0) {
-    return { error: 'no-candidates', next: `no executor has level ${level ?? 'any'} for ${role}/${type}; run executors.mjs detect or relax the level` }
+    const left = experimental.length ? ` (left out as experimental: ${experimental.join(', ')}; name them in executors.allowed of cuadrilla.json to use them)` : ''
+    return { error: 'no-candidates', next: `no executor has level ${level ?? 'any'} for ${role}/${type}; run executors.mjs detect or relax the level${left}` }
   }
 
   if (override) {

@@ -9,7 +9,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { codeHash } from './lib/runs.mjs'
-import { ensureHookLine } from './lib/hooks.mjs'
+import { HOOK_LINE, ensureHookLine } from './lib/hooks.mjs'
+import { GITIGNORE_ENTRIES } from './lib/install-plan.mjs'
 import { mergeTree } from './merge-check-guard.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -262,4 +263,42 @@ test('pre-commit does not count markdown at the repository root as code, but doe
   const r = s.commit('src/notes.md', 'x\n')
   assert.equal(r.status, 1)
   assert.match(r.stderr, /no milestone is open/)
+})
+
+test('pre-commit lets the installer commit through with no milestone open, and nothing else that touches the lock (D11)', t => {
+  const s = sandbox(t, { hooks: ownHooks('#!/bin/sh\nexit 0\n') })
+  let n = 0
+  const lockCommit = (files, managed = []) => {
+    for (const [file, text] of Object.entries(files)) s.write(file, text)
+    s.write('.coordinacion/cuadrilla-lock.json', `${JSON.stringify({ version: '1.0.0', files: {}, managed, n: n++ })}\n`)
+    s.ok('add', '-A')
+    const r = s.git('commit', '-q', '-m', 'chore: update cuadrilla')
+    if (r.status !== 0) s.ok('reset', '-q', '--hard')
+    return r
+  }
+  // What the installer writes: its .gitignore entries and a missing hook created with the line, executable.
+  fs.writeFileSync(path.join(s.repo, '.githooks', 'pre-merge-commit'), `#!/bin/sh\n${HOOK_LINE('pre-merge-commit')}\n`, { mode: 0o755 })
+  const installer = lockCommit({ '.gitignore': `${GITIGNORE_ENTRIES.join('\n')}\n` }, ['.gitignore', '.githooks/pre-merge-commit'])
+  assert.equal(installer.status, 0, installer.stderr)
+  // A path the lock claims to manage is still code (attack 1), and so is any other content of an installer path (2).
+  const attacks = {
+    'code listed in managed': [{ 'apps/api/evil.go': 'package evil\n' }, ['apps/api/evil.go']],
+    'another .gitignore line': [{ '.gitignore': `${GITIGNORE_ENTRIES.join('\n')}\napps/\n` }, ['.gitignore']],
+    'a hook with an extra line': [{ '.githooks/pre-merge-commit': `#!/bin/sh\n${HOOK_LINE('pre-merge-commit')}\nexit 0\n` }, ['.githooks/pre-merge-commit']],
+    'a hook gutted': [{ '.githooks/pre-merge-commit': '#!/bin/sh\nexit 0\n' }, ['.githooks/pre-merge-commit']],
+  }
+  for (const [name, [files, managed]] of Object.entries(attacks)) {
+    const r = lockCommit(files, managed)
+    assert.equal(r.status, 1, `${name}: ${r.stderr}`)
+    assert.match(r.stderr, /no milestone is open/, name)
+  }
+  // A hook created with exactly the installer's content, executable, but outside the hooks folder is code.
+  fs.mkdirSync(path.join(s.repo, 'tools'))
+  fs.writeFileSync(path.join(s.repo, 'tools', 'pre-commit'), `#!/bin/sh\n${HOOK_LINE('pre-commit')}\n`, { mode: 0o755 })
+  const outside = lockCommit({}, ['tools/pre-commit'])
+  assert.equal(outside.status, 1, outside.stderr)
+  assert.match(outside.stderr, /tools\/pre-commit/)
+  // A managed path without a change of the lock is code too.
+  const alone = s.commit('.gitignore', 'y\n', 'chore: ignore')
+  assert.equal(alone.status, 1, alone.stderr)
 })

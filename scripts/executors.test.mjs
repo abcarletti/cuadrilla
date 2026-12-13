@@ -213,3 +213,21 @@ test('command prints the filled command', t => {
   assert.equal(p.run(['command', '--executor', 'zz', '--level', 'strong', '--brief', '/abs/T1.md'], p.repo).status, 2)
   assert.equal(p.run(['command', '--executor', 'b', '--level', 'max', '--brief', '/abs/T1.md'], p.repo).status, 1)
 })
+
+test('command refuses an experimental executor that executors.allowed does not name (D12)', t => {
+  const p = project(t)
+  const reg = structuredClone(testRegistry)
+  reg.executors.e = { command: 'e --model {model} "Read and carry out {brief}"', billing: 'free', provider: 'z', levels: { medium: 'e-m' }, features: [], status: 'experimental' }
+  fs.writeFileSync(path.join(p.config, 'executors.json'), JSON.stringify(reg))
+  const args = ['command', '--executor', 'e', '--level', 'medium', '--brief', '/abs/T1.md']
+  const refused = p.run(args, p.repo)
+  assert.equal(refused.status, 2, refused.stderr)
+  assert.match(refused.stderr, /experimental/)
+  assert.match(refused.stderr, /next: .*executors\.allowed/)
+  assert.equal(refused.stdout, '')
+  const config = { version: 1, cuadrillaVersion: '1.0.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null }, e2eTriggers: [], executors: { allowed: ['a', 'e'], prefer: {} } }
+  fs.writeFileSync(path.join(p.repo, '.coordinacion', 'cuadrilla.json'), JSON.stringify(config))
+  const allowed = p.run(args, p.repo)
+  assert.equal(allowed.status, 0, allowed.stderr)
+  assert.equal(allowed.stdout.trim(), 'e --model e-m "Read and carry out /abs/T1.md"')
+})

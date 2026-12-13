@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { claudeTemplate } from './lib/executors-known.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const INSTALL = path.join(scriptsDir, 'install.mjs')
@@ -93,6 +94,51 @@ test('an executor marked missing: warn', t => {
   const { env, dir } = installed(t)
   fs.writeFileSync(path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json'), JSON.stringify({ version: 1, executors: { a: { command: 'a', missing: true } } }))
   assert.equal(doctor(env, dir).by('registry').status, 'warn')
+})
+
+test('a claude executor whose command lacks the denials: warn naming it (D10)', t => {
+  const { env, dir } = installed(t)
+  const file = path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json')
+  const bare = { command: 'claude --model {model} --permission-mode auto "Read and carry out {brief}"', levels: { medium: 'sonnet' } }
+  fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { claude: bare, other: { command: 'x {brief}' } } }))
+  const r = doctor(env, dir)
+  assert.equal(r.by('registry').status, 'warn')
+  assert.match(r.by('registry').message, /claude.*--disallowedTools/)
+  assert.match(r.by('registry').message, /Bash\(git push:\*\)/)
+  assert.match(r.by('registry').next, /executors\.mjs detect/)
+  const denied = { ...bare, command: claudeTemplate({ design: false }).command }
+  fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { claude: denied } }))
+  assert.equal(doctor(env, dir).by('registry').status, 'ok')
+})
+
+test('the claude denials must be arguments of --disallowedTools, through env or a path and in either quotes (D10)', t => {
+  const { env, dir } = installed(t)
+  const file = path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json')
+  const rules = ['Bash(git push:*)', 'Bash(rm -rf:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)']
+  const status = command => {
+    fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { mine: { command, levels: { medium: 'sonnet' } } } }))
+    return doctor(env, dir).by('registry')
+  }
+  const single = rules.map(r => `'${r}'`).join(' ')
+  assert.equal(status(`env FOO=1 /usr/local/bin/claude --disallowedTools ${single} --model {model} "Read and carry out {brief}"`).status, 'ok')
+  const inPrompt = status(`env FOO=1 /usr/local/bin/claude --model {model} "Read and carry out {brief}; never ${rules.map(r => `"${r}"`).join(' ')}"`)
+  assert.equal(inPrompt.status, 'warn', 'rules outside --disallowedTools do not count')
+  assert.match(inPrompt.message, /mine/)
+  const afterFlag = status(`claude --disallowedTools "${rules[0]}" --model {model} ${rules.slice(1).map(r => `"${r}"`).join(' ')} "Read and carry out {brief}"`)
+  assert.equal(afterFlag.status, 'warn', 'the list ends at the next flag')
+  assert.equal(status('/opt/bin/claude-wrapper --model {model}').status, 'ok', 'another binary is not judged')
+})
+
+test('an opencode executor not marked experimental in an old registry: warn (D12)', t => {
+  const { env, dir } = installed(t)
+  const file = path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json')
+  const entry = status => ({ command: 'opencode --model x/{model} --prompt "Read and carry out {brief}"', levels: { light: 'm' }, status })
+  fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { 'opencode-x': entry('verified'), 'opencode-y': entry('experimental') } }))
+  const r = doctor(env, dir).by('registry')
+  assert.equal(r.status, 'warn')
+  assert.match(r.message, /opencode-x/)
+  assert.doesNotMatch(r.message, /opencode-y/)
+  assert.match(r.next, /executors\.mjs detect/)
 })
 
 test('an invalid cuadrilla.json: fail and exit 1', t => {

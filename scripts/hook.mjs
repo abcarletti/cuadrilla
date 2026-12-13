@@ -6,7 +6,9 @@
 //   `git merge --squash` being committed), the merge check guard on the index; otherwise, in the main tree and on the
 //   base branch, it refuses a commit that changes code (paths outside `.coordinacion/` and `docs/`, the rule of
 //   `codeHash`, except markdown at the repository root such as README.md) while no milestone is open (the last
-//   milestone line of estado.md is neither ABIERTO nor REABIERTO).
+//   milestone line of estado.md is neither ABIERTO nor REABIERTO), unless it is the installer's own commit: it changes
+//   `.coordinacion/cuadrilla-lock.json` and, besides, only the installer's lines in `.gitignore` and the own hooks (D11,
+//   `lib/installer-commit.mjs`).
 // Without `.coordinacion/cuadrilla.json` it exits 0. Anything it cannot judge in the milestone rule lets the commit
 // through: the hook is a help, not the boundary.
 //
@@ -17,7 +19,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { ESTADO, isCodePath, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
+import { ESTADO, LOCK_FILE, isCodePath, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
+import { hooksDirOf, installerChange } from './lib/installer-commit.mjs'
 import { checkIndex } from './merge-check-guard.mjs'
 import { lockRefusal } from './merge-lock-guard.mjs'
 
@@ -52,8 +55,13 @@ export function milestoneRefusal(cwd = process.cwd()) {
     if (git(top, 'symbolic-ref', '--short', '-q', 'HEAD')?.trim() !== config.baseBranch) return null
     const staged = git(top, 'diff', '--cached', '--name-only', '-z', '--no-renames')
     if (staged === null) return null
-    const code = staged.split('\0').filter(Boolean).filter(isMilestoneCode)
+    const paths = staged.split('\0').filter(Boolean)
+    const code = paths.filter(isMilestoneCode)
     if (code.length === 0) return null
+    // The installer's own commit (D11): the lock, and exactly its lines in `.gitignore` and the own hooks.
+    const hooksDir = hooksDirOf(top, git(top, 'config', '--get', 'core.hooksPath')?.trim())
+    const diffOf = p => git(top, 'diff', '--cached', '--no-renames', '-U0', '--', p)
+    if (paths.includes(LOCK_FILE) && installerChange({ paths, hooksDir, diffOf, isCode: isMilestoneCode })) return null
     // estado.md as it will be committed; the working copy if it is not in the index.
     const estado = git(top, 'show', `:${ESTADO}`) ?? fs.readFileSync(path.join(top, ESTADO), 'utf8')
     if (openMilestones(statusEntries(linesAfterMarker(estado), config.areas)).length > 0) return null

@@ -1,5 +1,5 @@
 // Tests for install.mjs on temporary repositories: a new setup, an update from 0.6, the gates that refuse without
-// writing anything, the hook linking of decision D6 and the permission list.
+// writing anything, the hook linking of decision D6, and no tool settings (D10).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,7 +9,6 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { HOOK_LINE } from './lib/hooks.mjs'
 import { GITIGNORE_ENTRIES, HASHES_0_6_0, installableScripts, sha256 } from './lib/install-plan.mjs'
-import { DENY } from './lib/claude-code.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const root = path.dirname(scriptsDir)
@@ -84,7 +83,7 @@ function appendStatusLine(dir, line) {
   fs.writeFileSync(file, read(dir, '.coordinacion/estado.md').replace('<!-- evidencia obligatoria desde aquí -->', `<!-- evidencia obligatoria desde aquí -->\n${line}`))
 }
 
-test('a new setup creates .coordinacion from the templates, the guards, the hooks, the lock and the permission list', t => {
+test('a new setup creates .coordinacion from the templates, the guards, the hooks and the lock, and no tool settings', t => {
   const env = isolatedEnv(t)
   const dir = repo(t, env)
   const r = install(env, '--project', dir)
@@ -107,7 +106,7 @@ test('a new setup creates .coordinacion from the templates, the guards, the hook
   assert.equal(lock.version, VERSION)
   assert.equal(lock.files['.coordinacion/scripts/run.mjs'], sha256(fs.readFileSync(path.join(scriptsDir, 'run.mjs'))))
   assert.ok(lock.files['.coordinacion/hooks/pre-commit'])
-  assert.deepEqual(JSON.parse(read(dir, '.claude/settings.json')).permissions.deny, DENY)
+  assert.ok(!fs.existsSync(path.join(dir, '.claude')), 'the denials go in the executor command, not in the project (D10)')
   assert.equal(git(env, dir, 'log', '--oneline').split('\n').length, 1, 'no commits')
 })
 
@@ -441,15 +440,16 @@ test('a core.hooksPath outside the project or a non-shell hook refuses with 2 be
   assert.equal(status(env, dir), '')
 })
 
-test('an own deny list in .claude/settings.json is kept and the five rules are added', t => {
+test('an own .claude/settings.json is left exactly as it was (D10)', t => {
   const env = isolatedEnv(t)
   const dir = repo(t, env)
-  write(dir, '.claude/settings.json', JSON.stringify({ enabledPlugins: { 'a@b': true }, permissions: { deny: ['Bash(curl:*)'] } }))
+  const own = JSON.stringify({ enabledPlugins: { 'a@b': true }, permissions: { deny: ['Bash(curl:*)'] } })
+  write(dir, '.claude/settings.json', own)
   commitAll(env, dir, 'settings')
-  assert.equal(install(env, '--project', dir).code, 0)
-  const settings = JSON.parse(read(dir, '.claude/settings.json'))
-  assert.deepEqual(settings.enabledPlugins, { 'a@b': true })
-  assert.deepEqual(settings.permissions.deny, ['Bash(curl:*)', ...DENY])
+  const r = install(env, '--project', dir, '--json')
+  assert.equal(r.code, 0, r.err)
+  assert.equal(read(dir, '.claude/settings.json'), own)
+  assert.ok(!JSON.parse(r.out).actions.some(a => a.path.startsWith('.claude/')))
 })
 
 test('mergeoptions keeps other options and adds --no-ff once', t => {
@@ -467,4 +467,87 @@ test('usage errors exit 2 with a next: line', t => {
     assert.equal(r.code, 2, args.join(' '))
     assert.match(r.err, /next: /)
   }
+})
+
+// A project whose own hooks live in `.githooks/` (core.hooksPath), set up with --skip-hooks and with a valid status.
+function ownHooksProject(t, env) {
+  const dir = repo(t, env)
+  for (const name of ['pre-commit', 'pre-merge-commit']) {
+    write(dir, `.githooks/${name}`, '#!/bin/sh\nexit 0\n')
+    fs.chmodSync(path.join(dir, `.githooks/${name}`), 0o755)
+  }
+  git(env, dir, 'config', 'core.hooksPath', '.githooks')
+  commitAll(env, dir, 'own hooks')
+  assert.equal(install(env, '--project', dir, '--skip-hooks').code, 0)
+  const config = JSON.parse(read(dir, '.coordinacion/cuadrilla.json'))
+  config.commands = { ...config.commands, check: 'true', quietCheck: 'true' }
+  write(dir, '.coordinacion/cuadrilla.json', `${JSON.stringify(config, null, 2)}\n`)
+  write(dir, '.coordinacion/estado.md', '# Estado\n| H1 | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+  write(dir, '.coordinacion/pendientes.md', '# Pendientes\n')
+  commitAll(env, dir, 'chore: set up cuadrilla')
+  return dir
+}
+
+const runScript = (env, dir, name, ...args) => spawnSync(process.execPath, [path.join(dir, `.coordinacion/scripts/${name}.mjs`), ...args], { cwd: dir, env, encoding: 'utf8' })
+
+test('the lock lists under managed what the install touched outside .coordinacion, and the warning names the own hooks', t => {
+  const env = isolatedEnv(t)
+  const dir = ownHooksProject(t, env)
+  const lock = JSON.parse(read(dir, '.coordinacion/cuadrilla-lock.json'))
+  assert.deepEqual(lock.managed, ['.gitignore'])
+  const r = install(env, '--project', dir, '--update')
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(JSON.parse(read(dir, '.coordinacion/cuadrilla-lock.json')).managed, ['.githooks/pre-commit', '.githooks/pre-merge-commit', '.gitignore'])
+  assert.match(r.out, /warning this changes code for the merge guard \([^)]*\.githooks\/pre-commit, \.githooks\/pre-merge-commit/)
+  commitAll(env, dir, 'chore: link the hooks')
+  const again = install(env, '--project', dir, '--update')
+  assert.equal(again.code, 0, again.err)
+  assert.equal(status(env, dir), '', 'the second pass changes nothing, managed included')
+})
+
+// Opens and closes H1, updates from a worktree, merges with --no-ff and checks that the update is not code after H1.
+function updateAfterStrictClose(t, env, dir) {
+  for (const [name, ...args] of [['open-milestone', '--milestone', 'H1'], ['close-milestone', '--milestone', 'H1']]) {
+    const r = runScript(env, dir, name, ...args)
+    assert.equal(r.status, 0, `${name}: ${r.stdout}${r.stderr}`)
+  }
+  assert.match(read(dir, '.coordinacion/estado.md'), /^H1 CERRADO /m)
+  const wt = path.join(tmp(t, 'cuadrilla-wt-'), 'chore')
+  git(env, dir, 'worktree', 'add', '-q', '-b', 'chore/cuadrilla-update', wt, 'main')
+  const r = install(env, '--project', wt, '--update')
+  assert.equal(r.code, 0, r.err)
+  assert.notEqual(status(env, wt), '', 'the update changes the own hooks and the lock')
+  commitAll(env, wt, 'chore: update cuadrilla')
+  git(env, dir, 'merge', '-q', '--no-ff', '--no-verify', '-m', 'merge: chore/cuadrilla-update', 'chore/cuadrilla-update')
+  const check = runScript(env, dir, 'evidence-check')
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+  const opened = runScript(env, dir, 'open-milestone', '--milestone', 'H2')
+  assert.equal(opened.status, 0, opened.stdout + opened.stderr)
+}
+
+test('an update over a project whose last milestone is a strict close keeps evidence-check and open-milestone at 0 (D11)', t => {
+  const env = isolatedEnv(t)
+  updateAfterStrictClose(t, env, ownHooksProject(t, env))
+})
+
+test('the same holds when .gitignore and a shebang-only hook lack their final newline (D11)', t => {
+  const env = isolatedEnv(t)
+  const dir = ownHooksProject(t, env)
+  write(dir, '.gitignore', 'node_modules')
+  write(dir, '.githooks/pre-merge-commit', '#!/bin/sh')
+  commitAll(env, dir, 'chore: files without a final newline')
+  updateAfterStrictClose(t, env, dir)
+  assert.ok(read(dir, '.gitignore').startsWith('node_modules\n.coordinacion/'))
+})
+
+test('an inherited managed entry outside the fixed installer paths is dropped from the lock (D11)', t => {
+  const env = isolatedEnv(t)
+  const dir = ownHooksProject(t, env)
+  const file = path.join(dir, '.coordinacion/cuadrilla-lock.json')
+  const lock = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.writeFileSync(file, `${JSON.stringify({ ...lock, managed: ['apps/api/evil.go', '.gitignore', '.githooks/post-commit'] }, null, 2)}\n`)
+  commitAll(env, dir, 'chore: poison the lock')
+  const r = install(env, '--project', dir, '--update')
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(JSON.parse(read(dir, '.coordinacion/cuadrilla-lock.json')).managed, ['.githooks/pre-commit', '.githooks/pre-merge-commit', '.gitignore'])
 })

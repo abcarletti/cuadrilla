@@ -38,7 +38,7 @@ import { loadConfig, validateConfig } from './lib/config.mjs'
 import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
-import { changedPaths, lineCommit } from './lib/status-commit.mjs'
+import { changedPaths, codePathsBetween, lineCommit } from './lib/status-commit.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
 
@@ -82,6 +82,8 @@ function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPa
 //   lineCommit(line)  commit que introdujo la línea, o null si aún no está commiteada.
 //   commitInfo(sha)   { subject, files, parents, time }
 //   changedPaths(a,b) rutas que cambian entre a y b.
+//   codePathsBetween(a,b) code paths changed between a and b, without the installer's own commits (D11); by default
+//                     the code paths of changedPaths.
 //   isAncestor(a,b)   ¿es el commit a ancestro de b? (el orden de las líneas de hito debe seguir el de sus commits).
 //   dirtyPaths        rutas modificadas en el árbol (solo se usa para una línea sin commitear).
 //   lines, allLines   las líneas de estado.md de debajo del marcador y todas (para las de encima).
@@ -103,6 +105,7 @@ export function validateWithNotes({
   lineCommit: lineCommitOf,
   commitInfo,
   changedPaths,
+  codePathsBetween = (a, b) => changedPaths(a, b).filter(isCodePath),
   isAncestor,
   dirtyPaths = [],
   evidenceFiles,
@@ -213,7 +216,6 @@ export function validateWithNotes({
       errors.push(`${merge} has no DONE line in ${ESTADO}\n  next: node .coordinacion/scripts/task-done.mjs --task "${area.toUpperCase()} TASK ${id.toUpperCase()}" --sha <the merge commit> (HOTFIX instead of TASK for a hotfix)`)
     }
   }
-  const codePathsBetween = (a, b) => changedPaths(a, b).filter(isCodePath)
   errors.push(...codeAfterCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, codePathsBetween }))
   // A red e2e of a task registered covered-by another one is explained once the covering DONE follows it.
   const commitTime = entry => {
@@ -349,6 +351,7 @@ function main() {
       return { subject, files, parents: parents.split(' ').filter(Boolean), time }
     },
     changedPaths,
+    codePathsBetween,
     isAncestor: (a, b) => isAncestor(a, b),
     dirtyPaths: parsePorcelain(git(['status', '--porcelain', '-z', '--untracked-files=all'])),
     evidenceFiles: evidenceFilesNow(root),

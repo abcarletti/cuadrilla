@@ -11,16 +11,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const HOOK_NAMES = ['pre-commit', 'pre-merge-commit']
-export const HOOK_MARKER = '# cuadrilla-hook'
-const SHELLS = ['sh', 'bash', 'zsh', 'dash']
-const HOOK_PATH = '"$(git rev-parse --show-toplevel)/.coordinacion/scripts/hook.mjs"'
+import { HOOK_LINE, HOOK_MARKER, HOOK_NAMES } from './installer-commit.mjs'
 
-export function HOOK_LINE(name) {
-  if (!HOOK_NAMES.includes(name)) throw new Error(`unknown hook ${JSON.stringify(name)}: use pre-commit or pre-merge-commit`)
-  // The if-form returns 0 when it skips (no hook.mjs or no node), so the line may be the last one of the hook.
-  return `if [ -f ${HOOK_PATH} ] && command -v node >/dev/null 2>&1; then node ${HOOK_PATH} ${name} || exit 1; fi ${HOOK_MARKER}`
-}
+export { HOOK_LINE, HOOK_MARKER, HOOK_NAMES }
+const SHELLS = ['sh', 'bash', 'zsh', 'dash']
 
 // Makes `file` run the cuadrilla guard `name`. Returns 'created', 'inserted' or 'present' (idempotent: a file that
 // already carries the marker, or calls hook.mjs as the template does, is left as it is).

@@ -9,6 +9,9 @@ export function isCodePath(p) {
   return !CODE_EXEMPT.some(prefix => p.startsWith(prefix))
 }
 
+// The lock `install.mjs` writes; a commit that changes it may be the installer's own (`installer-commit.mjs`, D11).
+export const LOCK_FILE = '.coordinacion/cuadrilla-lock.json'
+
 // Rutas de `git status --porcelain -z`: «XY ruta\0»; en renombrados y copias sigue un campo aparte con la ruta antigua.
 // Por defecto esa ruta antigua también se devuelve; con `{ old: false }` se salta (es `parsePorcelain`).
 export function porcelainPaths(output, { old = true } = {}) {

@@ -6,14 +6,14 @@ import { effortOf, fillCommand, normalizeLevel, pick, providerOf, providerOfMode
 const NOW = Date.parse('2026-12-13T12:00:00.000Z')
 const hoursAgo = h => new Date(NOW - h * 3600 * 1000).toISOString()
 
-// Three fictitious executors: `a` free/x, `b` subscription/y, `c` metered/x.
+// Three fictitious executors, all verified: `a` free/x, `b` subscription/y, `c` metered/x.
 function registry() {
   return {
     version: 1,
     executors: {
       a: { command: 'a --model {model} --effort {effort} "Read and carry out {brief}"', billing: 'free', provider: 'x', levels: { light: 'a-l', medium: 'a-m', strong: 'a-s' }, maxParallel: 2, features: [], status: 'verified' },
       b: { command: 'b --model {model} "Read and carry out {brief}"', billing: 'subscription', provider: 'y', levels: { light: 'b-l', medium: 'b-m', strong: 'b-s', max: 'b-x' }, features: ['design'], status: 'verified' },
-      c: { command: 'c --model {model} "Read and carry out {brief}"', billing: 'metered', provider: 'x', levels: { medium: 'c-m', strong: 'c-s', max: 'c-x' }, features: [], status: 'experimental' },
+      c: { command: 'c --model {model} "Read and carry out {brief}"', billing: 'metered', provider: 'x', levels: { medium: 'c-m', strong: 'c-s', max: 'c-x' }, features: [], status: 'verified' },
     },
   }
 }
@@ -161,12 +161,28 @@ test('missing executors are never picked', () => {
 test('ties: verified before experimental, then alphabetical id', () => {
   const reg = registry()
   for (const id of ['a', 'b', 'c']) reg.executors[id].billing = 'metered'
+  reg.executors.c.status = 'experimental'
+  const all = { executors: { allowed: ['a', 'b', 'c', 'zz'], prefer: {} } }
   // a and b verified, c experimental: a by id.
-  assert.equal(pick(reg, req(), [], noProject).executor, 'a')
+  assert.equal(pick(reg, req(), [], all).executor, 'a')
   reg.executors.a.status = 'experimental'
-  assert.equal(pick(reg, req(), [], noProject).executor, 'b')
+  assert.equal(pick(reg, req(), [], all).executor, 'b')
   reg.executors.zz = { ...reg.executors.b }
-  assert.equal(pick(reg, req(), [], noProject).executor, 'b')
+  assert.equal(pick(reg, req(), [], all).executor, 'b')
+})
+
+test('experimental executors are left out unless executors.allowed names them (D12)', () => {
+  const reg = registry()
+  reg.executors.a.status = 'experimental'
+  const out = pick(reg, req(), [], noProject)
+  assert.equal(out.executor, 'b')
+  assert.equal(pick(reg, req(), [], { executors: { allowed: ['a', 'b'], prefer: {} } }).executor, 'a')
+  // Not even an override or a preference brings an experimental executor back.
+  assert.equal(pick(reg, req({ override: 'x' }), [], { executors: { allowed: null, prefer: { implementer: 'a' } } }).executor, 'b')
+  for (const id of ['b', 'c']) reg.executors[id].status = 'experimental'
+  const none = pick(reg, req(), [], noProject)
+  assert.equal(none.error, 'no-candidates')
+  assert.match(none.next, /experimental/)
 })
 
 test('no candidates: next asks to detect or relax the level', () => {

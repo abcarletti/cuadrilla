@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { KNOWN_BINARIES, claudeTemplate, codexTemplate, genericTemplate, impeccableInstalled, opencodeTemplates, proposalsFor } from './executors-known.mjs'
+import { CLAUDE_DISALLOWED, KNOWN_BINARIES, claudeTemplate, codexTemplate, genericTemplate, impeccableInstalled, opencodeTemplates, proposalsFor } from './executors-known.mjs'
 
 test('the known binaries are the five of the design', () => {
   assert.deepEqual(KNOWN_BINARIES, ['claude', 'opencode', 'codex', 'gemini', 'cursor-agent'])
@@ -12,13 +12,17 @@ test('the known binaries are the five of the design', () => {
 
 test('claude template is verified, by subscription, with the four levels and design only when asked', () => {
   const plain = claudeTemplate({ design: false })
-  assert.equal(plain.command, 'claude --model {model} --effort {effort} --permission-mode auto "Read and carry out {brief}"')
+  assert.equal(plain.command, 'claude --disallowedTools "Bash(git push:*)" "Bash(rm -rf:*)" "Bash(sudo:*)" "Bash(docker system prune:*)" "Bash(docker volume prune:*)" --model {model} --effort {effort} --permission-mode auto "Read and carry out {brief}"')
   assert.equal(plain.billing, 'subscription')
   assert.equal(plain.provider, 'anthropic')
   assert.equal(plain.status, 'verified')
   assert.deepEqual(Object.keys(plain.levels), ['light', 'medium', 'strong', 'max'])
   assert.ok(!plain.features.includes('design'))
   assert.ok(claudeTemplate({ design: true }).features.includes('design'))
+})
+
+test('the claude denials are the five of the handover, denied to the executor and not to the project (D10)', () => {
+  assert.deepEqual(CLAUDE_DISALLOWED, ['Bash(git push:*)', 'Bash(rm -rf:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)'])
 })
 
 test('codex template is experimental', () => {
@@ -54,6 +58,9 @@ test('opencode models are grouped by provider; known tables propose levels only 
   assert.equal(copilot.levels.light, 'gpt-5.4-nano')
   assert.equal(copilot.levels.medium, 'gemini-4-carbon')
   assert.equal(copilot.levels.strong, undefined, 'no strong model listed, no strong level')
+  // D12: every opencode executor is experimental in 1.0a, with or without a level table.
+  assert.equal(free.status, 'experimental')
+  assert.equal(copilot.status, 'experimental')
   const other = templates['opencode-openrouter']
   assert.deepEqual(other.levels, {})
   assert.equal(other.status, 'experimental')
