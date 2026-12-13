@@ -86,7 +86,7 @@ El propietario del producto nunca debe ser quien detecte un problema técnico. S
 cuestiona y se corrige el plan, no se ejecuta en silencio.
 
 Cada tarea la revisa, antes de mergear, una sesión independiente (no la que la implementó) con la checklist de la skill
-`cuadrilla` (`references/revision.md`): deprecados, huella de dependencias, código muerto o duplicado, seguridad, tests que
+`cuadrilla` (`method/review.md`): deprecados, huella de dependencias, código muerto o duplicado, seguridad, tests que
 prueban comportamiento real, documentación cierta, repo limpio, convenciones de este fichero y, si la tarea toca sesión
 o datos por usuario, comprobación con dos cuentas. <<Añadidos propios del proyecto a la checklist, si los hay.>>
 El revisor devuelve los hallazgos ordenados por gravedad. Nada se mergea con hallazgos de gravedad alta o media abiertos.

@@ -1,170 +1,103 @@
 ---
 name: cuadrilla
-description: Úsala cuando el propietario diga «jefe, vamos con lo siguiente» o pida abrir, continuar o cerrar un hito, lanzar o relevar coordinadores, planificar un hito, revisar, mergear o registrar una tarea, o auditar un cierre, en un proyecto con `.coordinacion/cuadrilla.json`; la cargan también todos los agentes `cuadrilla:*`. Si el proyecto no tiene ese fichero (aunque tenga `.coordinacion/` propio), no aplica: se sigue el proceso propio del proyecto.
+description: A way of working with several coding agents (a lead, workers and independent reviewers) with mechanical guards and shared state in .coordinacion/. Use it when the owner says «jefe, vamos con lo siguiente» or asks to open, continue or close a milestone, plan, dispatch, review, merge or audit work in a project that has .coordinacion/cuadrilla.json, and when you receive a cuadrilla brief. Without that file it does not apply.
 ---
 
-# cuadrilla — metodología de trabajo con agentes
+# cuadrilla
 
-Un jefe planifica y supervisa; coordinadores por área ejecutan planes cerrados con implementadores que no deciden;
-revisores independientes cazan lo técnico y lo visual antes de cada merge; un auditor juzga cada cierre. Todo lo
-que no se deduce del código vive en `.coordinacion/`, para que una sesión nueva siga exactamente donde se quedó la
-anterior. **El propietario solo decide producto y datos, y nunca debe ser quien detecte un problema técnico.**
+**Goal.** Ship a project milestone by milestone with agents from any tool and any model, so that the owner only
+decides product and data and never has to be the one who spots a technical problem.
 
-## 1. ¿Aplica aquí?
+**Why.** One agent alone does not see its own blind spots, and a long session pays again for its whole context on
+every turn. Short sessions with one job each, independent review before every merge and guards written as scripts keep
+quality from depending on any model's obedience.
 
-1. Busca `.coordinacion/cuadrilla.json` en la raíz del repositorio (`git rev-parse --show-toplevel`).
-2. Si no existe, **esta skill no aplica**: ignórala y sigue el proceso propio del proyecto (su `AGENTS.md` y su
-   `.coordinacion/`, si lo tiene) como si no se hubiera cargado; no ejecutes el preflight ni nada de lo que sigue.
-   Como mucho, menciona una vez y en una línea que `/cuadrilla:init` puede montarlo o actualizarlo, sin insistir.
-3. Si existe: sigue. Sus claves (`areas`, `baseBranch`, `keepBranches`, `commands.check|e2e|stress`,
-   `e2eTriggers`) mandan sobre cualquier ejemplo de este plugin. «La rama base» es `baseBranch` (`main` si falta).
-   Un comando a `null` es infraestructura pendiente del H0, nunca «en verde».
-4. Si `cuadrillaVersion` es menor que la `version` de `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, dilo en una
-   línea y propón `/cuadrilla:init --update`. Hasta entonces usa solo las órdenes que existan en
-   `.coordinacion/scripts/`: `commands.check` directo si falta `run.mjs`, y sin `open-milestone` si falta.
+**Done when** each milestone is merged task by task with an independent review, closed by `close-milestone.mjs` (which
+writes the `CERRADO` line), audited, and summarised to the owner.
 
-## 2. Preflight (solo la sesión que abre el trabajo: el jefe)
+## Does it apply here?
 
-```
-node ${CLAUDE_PLUGIN_ROOT}/scripts/preflight.mjs
-```
+Look for `.coordinacion/cuadrilla.json` at the repository root (`git rev-parse --show-toplevel`). If it is missing,
+this method does not apply: follow the project's own process, and at most mention once that cuadrilla's `init` command
+can set it up. If it exists, its keys rule over any example in these documents.
 
-Devuelve JSON `{mode, installed, gates: {impeccable, superpowers}, install}`; sale con 0 solo si las dos puertas
-pasan. Si sale con otro código, **para** y sigue `references/preflight.md`. Los agentes lanzados por la cuadrilla
-no lo repiten: el jefe escribe `mode` en el brief de cada coordinador, y el coordinador carga el mismo fichero de modo
-de la tabla de abajo para lanzar y esperar a implementadores y revisores. Implementadores y revisores no lanzan a
-nadie.
+`<cuadrilla>` below means the root of the cuadrilla checkout: the folder two levels above this file. The guards live
+in the project, under `.coordinacion/scripts/`, and run with `node` from the main worktree.
 
-Con las puertas en verde, carga el fichero del modo y dilo en una línea:
+## Starting as the lead
 
-| `mode` | Referencia | Cómo se lanzan las sesiones |
+1. Run `node <cuadrilla>/scripts/doctor.mjs --project .` and read every `warn` and `fail`. If the installed version is
+   older than cuadrilla's, say so in one line and propose `init --update` (`method/setup.md`).
+2. Read `.coordinacion/` (`estado.md` first, with its «Por dónde continuar»), the last audit, `ATENCION.md`, the
+   project's `AGENTS.md`, `git log`, `git worktree list` and the live sessions (`hc ls`).
+3. Resume anything half done before opening something new, then follow `method/cycle.md`.
+4. If `hc` is missing, say in one line that you work with a single executor (`method/dispatch.md`).
+
+## Starting as a worker
+
+You were given a brief: a file under `.coordinacion/encargos/`, by absolute path. It says your role, your worktree,
+your branch, your parent, your clock limit and how to report. Read the project's `AGENTS.md` whole, then the brief,
+then only the method files the brief names. Work only where the brief says.
+
+## Roles
+
+| Role | Does | Does not |
 |---|---|---|
-| `hc` | `references/modo-hc.md` | Herdr app de escritorio (`hc run`, `hc wait`, `hc send`) |
-| `herdr` | `references/modo-herdr.md` | Herdr multiplexor (`herdr agent start/prompt/wait/read`) |
-| `subagents` | `references/modo-subagentes.md` | Agent tool; si `installed` trae binarios de Herdr, avisa y pregunta si seguir así |
+| Owner | Decides product and data; gives the go-ahead to set cuadrilla up | Get technical questions or merge approvals |
+| Lead | Plans or commissions plans, dispatches, checks, merges with `task-close`, closes, summarises | Implement plan tasks |
+| Coordinator | Runs one area's plan task by task, only with 2+ areas in parallel and more than 6 tasks per area | Close a milestone |
+| Planner | Writes the closed plan of one area (`briefs/plan.md`) | Implement |
+| Plan reviewer | Finds what would make a literal executor build the wrong thing (`briefs/plan-review.md`) | Edit the plan |
+| Worker | One task, in its worktree, test first (`briefs/task.md`) | Decide what the plan left open |
+| Reviewer | One independent review per task (`briefs/review.md`) | Edit the code under review |
+| Design reviewer | Screens per task and the whole app at close (`briefs/design-review.md`) | Approve from the code alone |
+| Auditor | Judges each close by running things (`briefs/audit.md`) | Change the repository |
 
-El núcleo dice **qué** se hace; el fichero de modo, **cómo** se lanza, se espera y se lee a cada agente.
+Technical decisions belong to the lead or the coordinator and go to `decisiones.md` with their reason.
 
-## 3. Roles y quién manda
+## The method
 
-```
-propietario ─ solo producto y datos, todo junto y con recomendación
-  └─ jefe ─ sesión principal: plan, briefs, supervisión, .coordinacion/, cierre
-       ├─ planificador ──> revisor-plan        (plan cerrado y revisado antes de ejecutar)
-       ├─ coordinador por área (una por cada valor de `areas`)
-       │    ├─ implementador (uno por tarea, en su worktree; no decide: escala con `COORD:`)
-       │    └─ revisor-codigo · revisor-diseno · revisor-docs (sesión nueva por tarea)
-       └─ auditor (al cerrar cada hito; no modifica el repo)
-```
-
-- **El jefe no implementa tareas del plan.** Las ejecutan coordinadores con implementadores, aunque el hito sea
-  pequeño. Lo técnico lo decide el jefe o el coordinador y lo apunta en `decisiones.md` (ADR si es de arquitectura).
-- **Al propietario** solo se le pregunta producto o datos que no se puedan deducir: todo en un mensaje, con
-  opciones y recomendación. Nunca una decisión técnica (almacenamiento, librería, patrón) ni un visto bueno antes
-  de mergear. No se le enseña la app a medio hito.
-- **Implementadores**: ejecutan el plan al pie de la letra; ante un hueco, una incoherencia con el código o un
-  bloqueo, paran y escalan (`COORD: <qué>`). Nunca improvisan.
-- **Revisar es juzgar ingeniería**, no comprobar que se cumple el plan: si el plan está mal, se cuestiona y se corrige.
-- Agentes del plugin: `cuadrilla:<rol>`. Solo `jefe` y `coordinador` tienen la herramienta `Agent`.
-
-## 4. Modelo y esfuerzo por rol
-
-Toda sesión se arranca con modelo y esfuerzo explícitos; el valor por defecto de la máquina no decide.
-
-| Rol | Modelo | Esfuerzo |
-|---|---|---|
-| jefe | opus | high |
-| planificador | opus | high |
-| revisor-plan | opus | high |
-| coordinador | sonnet | high |
-| implementador | sonnet (el plan lo baja a haiku o lo sube a opus por tarea) | medium (opus: high) |
-| revisor-codigo | sonnet; opus si toca seguridad, permisos, sesión o aislamiento entre usuarios u organizaciones | high |
-| revisor-diseno | sonnet por tarea; opus en la revisión global del cierre | high |
-| revisor-docs | sonnet | medium |
-| auditor | fable | high |
-
-Cuándo subir: implementador opus solo si la tarea fija un patrón nuevo que otras heredarán, y **como mucho en una
-tarea por hito**; haiku en las tareas mecánicas, que deben ser muchas. Fable solo en el auditor. El modelo de cada
-implementador y revisor lo fija el plan, tarea a tarea. Excepción: la confirmación de correcciones va con haiku
-`medium` cuando todos los hallazgos a confirmar son mecánicos y ninguno era alto (nunca en diseño ni tras una revisión
-opus). Los umbrales de contexto van con reglas que el agente puede contar y su referencia en tokens
-(`references/contexto-y-tokens.md`). Detalle en `references/roles.md` y `references/revision.md`.
-
-## 5. El ciclo del hito
-
-**Antes de abrir, ejecutar o cerrar un hito, lee `references/flujo-hito.md`**: abrir (§2, el jefe), ejecutar
-cada tarea (§3, el coordinador), cerrar (§5). Cada rol lee las secciones que le indica su agente. En resumen:
-plan cerrado y revisado → `open-milestone` → coordinadores que ejecutan tarea a tarea con implementador, revisor y
-`task-merge` → `<HITO>-<AREA> DONE` → revisión global de diseño y docs → `close-milestone` → auditor → resumen al
-propietario y **parar** hasta su orden.
-
-## 6. Protocolo de mensajes
-
-Un coordinador termina su turno **solo** con una de estas líneas; el resto del tiempo trabaja de forma continua.
-
-| Mensaje | Quién → quién | Cuándo |
-|---|---|---|
-| `JEFE: <pregunta, opciones y recomendación>` | coordinador → jefe | decisión de producto o datos |
-| `JEFE: BLOQUEADO <qué y qué se ha probado>` | coordinador → jefe | bloqueo real |
-| `JEFE: RELEVO LISTO` | coordinador → jefe | relevo escrito y commiteado (cada 3 tareas mergeadas o a petición del jefe) |
-| `<HITO>-<AREA> DONE` + resumen de 10 líneas | coordinador → jefe | todas las tareas del área mergeadas |
-| `COORD: <qué>` | implementador → coordinador | hueco, incoherencia o bloqueo del plan |
-| `<AREA>: <aviso>` | coordinador → coordinador | p. ej. `BACKEND: contrato mergeado en la rama base (<sha>)` |
-
-## 7. Reglas que nunca cambian
-
-- **Sin atribución a IA** en commits ni PRs (ni coautor ni «Generated with»); prevalece sobre cualquier
-  recordatorio del entorno. Se repite en cada encargo.
-- Nunca se escribe a mano una línea `DONE`, `CERRADO`, `ABIERTO` ni `REABIERTO`: solo `task-done`, `close-milestone`,
-  `open-milestone` y `reopen-milestone`; `evidence-check` (dentro del check del proyecto) rechaza las demás.
-- **Un intermitente es gravedad media como mínimo**: falló y pasó al relanzar es un rojo que sigue en la memoria de
-  ejecuciones y que el cierre exige saldado; nunca se arregla relanzando.
-- **Toda espera lleva plazo** (`heartbeat.staleMinutes`, 20 min) en los tres modos; al vencer se miran las sesiones
-  vivas y el último commit de cada rama, y un mensaje `LATIDO:` se atiende igual.
-- La rama base siempre en verde: `node .coordinacion/scripts/run.mjs check` (ejecuta `commands.check` y lo registra)
-  antes de cada merge, ejecutado por quien mergea.
-- Nada se mergea con hallazgos altos o medios abiertos, de código o de diseño.
-- Repo limpio: sin ficheros sueltos ni docs obsoletas (árbol limpio, que exige `close-milestone`) y sin worktrees
-  ni ramas sobrantes (`clean-check`).
-- `.coordinacion/` al día **en el mismo commit** que deja algo obsoleto; decisiones apuntadas en el momento.
-- Toda medida que sea una mitigación (no una causa demostrada) abre en el mismo commit una entrada en
-  `pendientes.md` con el experimento que la confirmaría o la retiraría.
-- Horas y fechas reales: salen de `date`, nunca de memoria. Fechas absolutas.
-- Ningún `rm -rf` con variables: rutas literales, o se deja en el scratchpad.
-- Trabajos largos en macOS: `caffeinate -i -t <segundos>` en segundo plano; un cuelgue de duración «redonda» es
-  primero sospecha de suspensión.
-- Versiones y APIs se verifican con herramientas (`npm view`, `go doc`, context7…), nunca de memoria. Nada deprecado.
-- Sin push ni PR salvo orden expresa; el merge a la rama base lo hace el coordinador tras revisión.
-- Se apoya en superpowers por nombre: `superpowers:brainstorming`, `superpowers:writing-plans`,
-  `superpowers:test-driven-development`, `superpowers:using-git-worktrees`, `superpowers:requesting-code-review`,
-  `superpowers:verification-before-completion`.
-
-## 8. Referencias: cuándo leer cada una
-
-Todas en `${CLAUDE_SKILL_DIR}/references/`. Léelas cuando toque, no de golpe.
-
-| Fichero | Léelo cuando |
+| File | Read it when |
 |---|---|
-| `roles.md` | vayas a lanzar a alguien o dudes de qué decide cada rol y con qué modelo |
-| `coordinacion.md` | leas o actualices `.coordinacion/` o `cuadrilla.json` (siempre al arrancar una sesión) |
-| `flujo-hito.md` | abras, ejecutes, registres o cierres un hito, o hagas un relevo; incluye la memoria de ejecuciones y los intermitentes, la vuelta atrás con `reopen-milestone` y los plazos y el latido |
-| `revision.md` | revises un plan, una tarea o un cierre, o escribas el encargo de un revisor |
-| `buenas-practicas.md` | planifiques o revises datos, sesión, dependencias, contratos o tests |
-| `diseno.md` | la tarea toque interfaz (web o móvil) o se cierre un hito con UI |
-| `contexto-y-tokens.md` | lances o supervises sesiones largas, o toque un relevo |
-| `modo-hc.md` · `modo-herdr.md` · `modo-subagentes.md` | según `mode` del preflight (§2) |
-| `preflight.md` | el preflight salga con un código distinto de 0 |
-| `diagnostico.md` | lo usa `/cuadrilla:init` para diagnosticar y montar un proyecto |
+| `method/cycle.md` | you open, run, close or reopen a milestone, or hand over |
+| `method/work.md` | you plan or implement a task, or something fails |
+| `method/review.md` | you review anything, or decide whether a task can merge |
+| `method/design.md` | a task touches UI, or a milestone with UI closes |
+| `method/coordination.md` | you read or write `.coordinacion/` or `cuadrilla.json`, or run a guard |
+| `method/dispatch.md` | you pick an executor, launch, wait for or hear from a session |
+| `method/setup.md` | you set cuadrilla up in a project or update it |
+| `briefs/*.md` | you fill a brief for someone else (read the others when needed, not all at once) |
 
-## 9. Errores típicos
+## Messages
 
-| Tentación | Lo correcto |
+A session ends its turn with exactly one line sent to its parent with `hc send <parent> '<line>'`:
+
+| Line | When |
 |---|---|
-| «Es pequeño, lo implemento yo como jefe» | Coordinador e implementador; el jefe supervisa y comprueba. |
-| «Una revisión al final del hito basta» | Revisor independiente por tarea, antes de cada merge. |
-| «Le pregunto al propietario dónde guardar los ficheros» | Es técnico: lo decide el jefe y lo apunta en `decisiones.md`. |
-| «El plan dice X; lo ejecuto aunque esté mal» | Se cuestiona y se corrige el plan antes de ejecutar. |
-| «El coordinador dice DONE: hito cerrado» | El jefe repite check, e2e y stress sobre el HEAD final. |
-| «e2e no está configurado: cuenta como verde» | Es «pendiente de H0», y el cierre lo dice. |
-| «Falló una vez y al relanzar pasó: mergeo» | Es un intermitente: gravedad media; queda en la memoria y el cierre lo exige. |
-| «Apunto la línea DONE a mano, es lo mismo» | Solo `task-done`; la mano la rechaza `evidence-check`. |
+| `DONE <task> <branch> <sha>` (workers), `DONE <report> — high N, medium N, low N` (reviewers) | finished, with evidence in git or in the report |
+| `JEFE: <question, options, recommendation>` | a product or data decision is needed |
+| `JEFE: BLOQUEADO <what blocks, what was tried>` | the plan has a gap, or a real blocker |
+| `JEFE: RELEVO LISTO` | a coordinator wrote its handover (`method/cycle.md`) |
+| `<MILESTONE>-<AREA> DONE` + ten lines | a coordinator merged every task of its area |
+
+Long text goes to a file named in the line. Git and `.coordinacion/` are the truth, not messages.
+
+## Owner rules
+
+They hold in every project; each brief repeats the ones that apply to it.
+- No AI attribution in commits or pull requests (no co-author, no «generated with»). The history is the owner's and is
+  published under his name.
+- No `rm -rf` with variables; literal paths only. An empty or wrong variable deletes the wrong tree.
+- Times and dates come from `date`, never from memory, and are absolute. Evidence and reports depend on them.
+- Ask the owner only about product or data, all in one message with options and a recommendation. Technical choices
+  are the crew's job, and every question costs him attention.
+- One independent review per task before it merges. The author cannot see their own blind spots, and a fix is cheapest
+  before the merge.
+- A global design review in every milestone with UI. Per-task reviews see one screen at a time; consistency only shows
+  across the whole app.
+- An audit of every close, by someone who did not build it and checks claims by running them.
+- The owner does not see the app halfway through a milestone: unfinished screens spend his judgement on things that
+  will change.
+- Only scripts write `DONE`, `ABIERTO`, `CERRADO` and `REABIERTO` lines, so the evidence can be checked.
+- No push and no pull request unless the owner asks: publishing is his decision. Permissions are never skipped;
+  unattended sessions run with a permission list (`method/dispatch.md`), because nobody is watching them.

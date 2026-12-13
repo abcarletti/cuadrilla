@@ -9,7 +9,7 @@ Consultado el 2026-11-16 en docs.nestjs.com para **NestJS 12** (`npm view @nestj
 Antes de aplicar nada, comprueba la versión instalada y, si difiere, relee la doc de esa versión (context7 o
 docs.nestjs.com). Sin detalles de ORM, base de datos ni auth: los fija el `AGENTS.md` del proyecto. Lo transversal
 (deprecados, dependencias, TDD, secretos, check único) está en
-`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/buenas-practicas.md`.
+`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/method/work.md`.
 
 ## Módulos e inyección de dependencias
 - Un módulo por dominio (controladores + proveedores juntos), importado en el módulo raíz. Un módulo usa a otro solo
@@ -50,7 +50,7 @@ docs.nestjs.com). Sin detalles de ORM, base de datos ni auth: los fija el `AGENT
   si falta una variable el proceso no arranca. Coerción y valores por defecto en el esquema; lo obligatorio, sin
   defecto; `getOrThrow()` en vez de `get()`.
 - Configuración tipada con `registerAs()` y `ConfigType`, no cadenas sueltas. Ningún `process.env` fuera de la config.
-- Secretos: ver `buenas-practicas.md` (núcleo); `.env.example` sin valores reales.
+- Secretos: ver `method/work.md` (núcleo); `.env.example` sin valores reales.
 
 ## Tests
 - Unitarios junto a la clase (`*.spec.ts`) con `Test.createTestingModule()`; dependencias externas sustituidas con
