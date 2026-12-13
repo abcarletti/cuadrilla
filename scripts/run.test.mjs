@@ -464,3 +464,21 @@ test('a normal run with fewer than three previous greens is not suspect', t => {
   runIn(dir, ['check'])
   assert.ok(records(dir).every(r => r.suspect === undefined))
 })
+
+test('run e2e-task expands commands.e2eTask for the merge at HEAD and records it as kind e2e-task', t => {
+  const { dir, git } = repo(t, { e2eTask: 'printf "%s|" {base} {files}' })
+  const c = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
+  assert.equal(runIn(dir, ['e2e-task']).status, 2, 'HEAD is not a merge')
+  const base = git('rev-parse', 'HEAD').trim()
+  git('checkout', '-q', '-b', 'side')
+  fs.writeFileSync(path.join(dir, 'a b.txt'), 'x')
+  git('add', '-A')
+  git(...c, 'commit', '-q', '-m', 'feat: side')
+  git('checkout', '-q', 'main')
+  git(...c, 'merge', '-q', '--no-ff', '-m', 'merge: h1 app task b1 x', 'side')
+  const result = runIn(dir, ['e2e-task'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(result.stdout.includes(`${base}|`) && result.stdout.includes('|a b.txt|'), result.stdout.slice(-200))
+  assert.ok(result.stdout.includes("'a b.txt'"), 'the command shows each path single-quoted')
+  assert.deepEqual(records(dir).map(r => r.kind), ['e2e-task'])
+})

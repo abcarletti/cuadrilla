@@ -65,7 +65,11 @@ function repo(t, override = {}) {
   const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: baseEnv })
   git('init', '-q', '-b', 'main')
   fs.mkdirSync(path.join(dir, '.coordinacion'))
-  fs.writeFileSync(path.join(dir, '.coordinacion', 'cuadrilla.json'), JSON.stringify({ ...config, ...override }))
+  // D14: a task runs `commands.e2eTask`, not the full e2e. Most tests below exercise that run, so a command given as
+  // `e2e` is also the per-task one unless the test sets `e2eTask` itself (the tests of the full e2e do).
+  const merged = { ...config, ...override }
+  if (merged.commands.e2e && !('e2eTask' in merged.commands)) merged.commands = { ...merged.commands, e2eTask: merged.commands.e2e }
+  fs.writeFileSync(path.join(dir, '.coordinacion', 'cuadrilla.json'), JSON.stringify(merged))
   fs.writeFileSync(path.join(dir, '.coordinacion', 'estado.md'), '## H1\nlínea previa\n\n## Por dónde continuar\n1. x\n')
   git('add', '-A')
   git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'chore: first')
@@ -262,7 +266,7 @@ test('a non-Playwright e2e runner stores only exitCode and seconds', t => {
   assert.equal(result.status, 0, result.stderr)
   const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
   const evidence = JSON.parse(fs.readFileSync(path.join(dir, `.coordinacion/evidencias/tareas/${sha}.json`), 'utf8'))
-  assert.deepEqual(Object.keys(evidence.e2e).sort(), ['exitCode', 'runId', 'seconds'])
+  assert.deepEqual(Object.keys(evidence.e2e).sort(), ['exitCode', 'runId', 'scope', 'seconds'])
   assert.equal(evidence.e2e.runId, memoryRecords(dir)[0].id)
 })
 
@@ -290,7 +294,7 @@ test('a triggered e2e is recorded in the run memory', t => {
   assert.equal(result.status, 0, result.stderr)
   const [record, ...rest] = memoryRecords(dir)
   assert.equal(rest.length, 0)
-  assert.equal(record.kind, 'e2e')
+  assert.equal(record.kind, 'e2e-task')
   assert.equal(record.ok, true)
   assert.equal(record.sha, merge)
   assert.equal(record.command, 'echo ok')
@@ -503,7 +507,7 @@ test('--sha reuses a green clean e2e of the exact code of that merge and does no
   git('add', '-A')
   git(...c, 'commit', '-q', '-m', 'chore: marker')
   const old = oldAndNewer(git, dir, 'apps/web/old.tsx')
-  const green = { kind: 'e2e', command: e2e, sha: old, code: codeHash(old, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 7, failures: [], unidentified: [] }
+  const green = { kind: 'e2e-task', command: e2e, sha: old, code: codeHash(old, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 7, failures: [], unidentified: [] }
   const saved = appendRun(runsFile(dir), green)
   const result = runIn(dir, '--task', 'APP TASK B9', '--sha', old)
   assert.equal(result.status, 0, result.stderr)
@@ -521,7 +525,7 @@ test('--sha does not reuse an e2e that is red, dirty, of another command or of o
   const e2e = `touch ${sentinel}`
   const { dir, git } = repo(t, { commands: { check: 'true', e2e, stress: null } })
   const old = oldAndNewer(git, dir, 'apps/web/old.tsx')
-  const base = { kind: 'e2e', command: e2e, sha: old, code: codeHash(old, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 7, failures: [], unidentified: [] }
+  const base = { kind: 'e2e-task', command: e2e, sha: old, code: codeHash(old, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 7, failures: [], unidentified: [] }
   const head = git('rev-parse', 'HEAD').trim()
   for (const over of [{ ok: false }, { dirty: true }, { flaky: true }, { suspect: true }, { command: 'other' }, { code: 'other-code' }, { kind: 'check' }]) {
     fs.rmSync(path.join(dir, '.git', 'cuadrilla'), { recursive: true, force: true })
@@ -593,7 +597,7 @@ test('--covered-by refuses the task itself, a bad task and a --covered-by withou
 
 // A clean red e2e of the configured command on the code of `sha`, recorded long before any DONE of the test.
 const redE2E = (dir, sha, over = {}) =>
-  appendRun(runsFile(dir), { kind: 'e2e', command: 'echo ok', sha, code: codeHash(sha, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 3, failures: [], unidentified: [], at: new Date(Date.now() - 3_600_000).toISOString(), ...over })
+  appendRun(runsFile(dir), { kind: 'e2e-task', command: 'echo ok', sha, code: codeHash(sha, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 3, failures: [], unidentified: [], at: new Date(Date.now() - 3_600_000).toISOString(), ...over })
 
 test('--covered-by writes the exact line and an evidence with e2e.coveredBy and the red run, and evidence-check passes', t => {
   const { dir, git, covered, covering } = coveredSetup(t)
@@ -682,4 +686,128 @@ test('refuses a merge that already has evidence or a DONE line under its sha, su
   const leftover = runIn(dir2, '--task', 'APP TASK B9', '--sha', old2)
   assert.equal(leftover.status, 1, leftover.stderr)
   assert.match(leftover.stderr, /already registered/)
+})
+
+// ---- D14: the full e2e runs once per milestone; a task runs commands.e2eTask ----
+const evidenceCheck = dir => spawnSync(process.execPath, [path.join(scriptsDir, 'evidence-check.mjs')], { encoding: 'utf8', cwd: dir, env: baseEnv })
+const markerCommit = (git, dir) => {
+  withMarker(dir)
+  git('add', '-A')
+  git(...c, 'commit', '-q', '-m', 'chore: marker')
+}
+
+test('with commands.e2e but no e2eTask a screens task runs nothing: e2eRules 2 and scope milestone', t => {
+  const sentinel = sentinelOf(t)
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: `touch ${sentinel}`, e2eTask: null, stress: null } })
+  markerCommit(git, dir)
+  const merge = mergeBranch(git, dir, 'ui', 'apps/web/a.tsx', 'merge: h1 app task b9 the ui')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(fs.existsSync(sentinel), false)
+  assert.equal(memoryRecords(dir).length, 0)
+  const evidence = evidenceOf(dir, merge)
+  assert.equal(evidence.e2eRules, 2)
+  assert.equal(evidence.screens, true)
+  assert.deepEqual(evidence.e2e, { scope: 'milestone' })
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('e2eTask runs with {base} and shell-safe {files}, is recorded as e2e-task and stores scope task', t => {
+  const out = sentinelOf(t)
+  const e2eTask = `printf '%s\\n' {base} {files} > ${out}; echo "  2 passed (1s)"`
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo full', e2eTask, stress: null } })
+  markerCommit(git, dir)
+  const base = git('rev-parse', 'HEAD').trim()
+  const merge = mergeBranch(git, dir, 'ui', "apps/web/it's a $(x).tsx", 'merge: h1 app task b9 the ui')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(fs.readFileSync(out, 'utf8').trim().split('\n'), [base, "apps/web/it's a $(x).tsx"])
+  const [record, ...rest] = memoryRecords(dir)
+  assert.equal(rest.length, 0)
+  assert.equal(record.kind, 'e2e-task')
+  assert.equal(record.sha, merge)
+  assert.match(record.command, /^printf /)
+  const evidence = evidenceOf(dir, merge)
+  assert.equal(evidence.e2eRules, 2)
+  assert.equal(evidence.e2e.scope, 'task')
+  assert.equal(evidence.e2e.runId, record.id)
+  assert.equal(evidence.e2e.passed, 2)
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('e2eTask runs even when the full e2e is null, and a task outside e2eTriggers runs nothing', t => {
+  const sentinel = sentinelOf(t)
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: null, e2eTask: `touch ${sentinel}`, stress: null } })
+  markerCommit(git, dir)
+  mergeBranch(git, dir, 'api', 'apps/api/a.go', 'merge: h1 app task b8 the api')
+  assert.equal(runIn(dir, '--task', 'APP TASK B8').status, 0)
+  assert.equal(fs.existsSync(sentinel), false)
+  const merge = mergeBranch(git, dir, 'ui', 'apps/web/a.tsx', 'merge: h1 app task b9 the ui')
+  assert.equal(runIn(dir, '--task', 'APP TASK B9').status, 0)
+  assert.equal(fs.existsSync(sentinel), true)
+  assert.equal(evidenceOf(dir, merge).e2e.scope, 'task')
+})
+
+test('a failing e2eTask exits 1 and writes nothing', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo full', e2eTask: 'exit 3', stress: null } })
+  mergeTouching(git, dir, 'apps/web/src/a.tsx')
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--task', 'APP TASK B9')
+  assert.equal(result.status, 1, result.stderr)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(memoryRecords(dir)[0].kind, 'e2e-task')
+})
+
+test('--sha reuses a green e2e-task of the merge code, but never a full e2e run', t => {
+  const sentinel = sentinelOf(t)
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo full', e2eTask: `touch ${sentinel}`, stress: null } })
+  markerCommit(git, dir)
+  const old = oldAndNewer(git, dir, 'apps/web/old.tsx')
+  const run = kind => ({ kind, command: kind === 'e2e' ? 'echo full' : `touch ${sentinel}`, sha: old, code: codeHash(old, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 7, failures: [], unidentified: [] })
+  appendRun(runsFile(dir), run('e2e'))
+  const refused = runIn(dir, '--task', 'APP TASK B9', '--sha', old)
+  assert.equal(refused.status, 1, refused.stderr)
+  assert.match(refused.stderr, /no green clean run of/)
+  assert.match(refused.stderr, /next: /)
+  assert.doesNotMatch(estadoOf(dir), /DONE/)
+  const saved = appendRun(runsFile(dir), run('e2e-task'))
+  const result = runIn(dir, '--task', 'APP TASK B9', '--sha', old)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(fs.existsSync(sentinel), false)
+  assert.deepEqual(evidenceOf(dir, old).e2e, { scope: 'task', exitCode: 0, seconds: 7, runId: saved.id })
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('--covered-by with e2eTask needs a red e2e-task of the expanded command, not a red full e2e', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo full', e2eTask: 'echo task {files}', stress: null }, areas: ['APP', 'MOBILE'] })
+  markerCommit(git, dir)
+  const covered = mergeBranch(git, dir, 'covered-side', 'apps/web/covered.tsx', 'merge: h1 app task b9 the red one')
+  const covering = mergeBranch(git, dir, 'covering-side', 'apps/web/covering.tsx', 'merge: h1 mobile task m1 the one that fixes it')
+  assert.equal(runIn(dir, '--task', 'MOBILE TASK M1', '--sha', covering).status, 0)
+  const red = over => appendRun(runsFile(dir), { kind: 'e2e-task', command: "echo task 'apps/web/covered.tsx'", sha: covered, code: codeHash(covered, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 3, failures: [], unidentified: [], at: new Date(Date.now() - 3_600_000).toISOString(), ...over })
+  red({ kind: 'e2e', command: 'echo full' })
+  const refused = runIn(dir, '--task', 'APP TASK B9', '--sha', covered, '--covered-by', 'MOBILE TASK M1')
+  assert.equal(refused.status, 1, refused.stderr)
+  assert.match(refused.stderr, /no clean red e2e of «echo task 'apps\/web\/covered.tsx'»/)
+  const run = red({})
+  const result = runIn(dir, '--task', 'APP TASK B9', '--sha', covered, '--covered-by', 'MOBILE TASK M1')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(evidenceOf(dir, covered).e2e, { coveredBy: 'MOBILE TASK M1', redRun: run.id })
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('evidence-check rejects a scope task whose run in the memory is a full e2e run', t => {
+  const { dir, git } = repo(t, { commands: { check: 'true', e2e: 'echo full', e2eTask: 'echo task', stress: null } })
+  markerCommit(git, dir)
+  mergeBranch(git, dir, 'ui', 'apps/web/a.tsx', 'merge: h1 app task b9 the ui')
+  assert.equal(runIn(dir, '--task', 'APP TASK B9').status, 0)
+  const file = path.join(dir, '.git', 'cuadrilla', 'runs.jsonl')
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"kind":"e2e-task"', '"kind":"e2e"'))
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 1, check.stdout + check.stderr)
+  assert.match(check.stdout + check.stderr, /needs a e2e-task run/)
 })

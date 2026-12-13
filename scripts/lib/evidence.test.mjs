@@ -445,3 +445,22 @@ test('tasksWithoutDone lists the merges of the log whose task has no valid DONE 
   const loose = ['APP TASK B2 DONE 2026-11-11 12:00 aaaaaaa', MARKER, '* APP TASK B2 DONE (falta)', 'APP TASK B2 DONE sin hora', 'APP TASK B2 DONE 2026-11-11 12:00 xyz'].join('\n')
   assert.deepEqual(tasksWithoutDone(loose, ['merge: h1 app task b2 x'], areas), ['merge: h1 app task b2'])
 })
+
+test('checkEvidence judges a DONE with e2eRules 2 by its scope and leaves the older ones to the old rules', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const base = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true }
+  const full = { ...configured, commands: { ...configured.commands, e2eTask: null } }
+  const perTask = { ...configured, commands: { ...configured.commands, e2eTask: 'pw {files}' } }
+  // Without e2eRules a scope means nothing: the old rules want a green run.
+  assert.match(checkEvidence(line, { ...base, e2e: { scope: 'milestone' } }, full).join('\n'), /no está en verde/)
+  assert.deepEqual(checkEvidence(line, { ...base, e2e: { exitCode: 0, seconds: 1 } }, full), [])
+  const v2 = e2e => ({ ...base, e2eRules: 2, e2e })
+  assert.deepEqual(checkEvidence(line, v2({ scope: 'milestone' }), full), [])
+  assert.deepEqual(checkEvidence(line, v2({ scope: 'task', exitCode: 0, seconds: 1, runId: 'r' }), perTask), [])
+  assert.match(checkEvidence(line, v2({ scope: 'milestone' }), perTask).join('\n'), /no está en verde/)
+  assert.match(checkEvidence(line, v2({ scope: 'task', exitCode: 1, seconds: 1 }), perTask).join('\n'), /no está en verde/)
+  assert.match(checkEvidence(line, v2({ exitCode: 0, seconds: 1 }), full).join('\n'), /no está en verde/)
+  assert.match(checkEvidence(line, v2({ scope: 'other', exitCode: 0 }), full).join('\n'), /no está en verde/)
+  assert.match(checkEvidence(line, { ...v2({ scope: 'milestone' }), e2eRules: 3 }, full).join('\n'), /e2eRules/)
+  assert.deepEqual(checkEvidence(line, v2({ pending: 'H0' }), config), [])
+})

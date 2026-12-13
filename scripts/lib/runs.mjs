@@ -13,7 +13,7 @@ import { CODE_EXEMPT, isCodePath, parseE2E, porcelainPaths } from './evidence.mj
 // Exit codes that mean the command could not run at all (permission denied, not found): an environment fault, not a
 // verdict on the code. Handled like `closing.notRunExitCodes` but not configurable.
 export const ENV_FAULT_CODES = [126, 127]
-export const RESULT_KINDS = ['check', 'e2e', 'stress', 'repeat']
+export const RESULT_KINDS = ['check', 'e2e', 'e2e-task', 'stress', 'repeat']
 // Variables con las que `make` pasa a sus hijos las variables de la línea de órdenes (`make x X=…`).
 export const STRIPPED_ENV = ['MAKEFLAGS', 'MFLAGS', 'MAKEOVERRIDES', 'MAKELEVEL']
 
