@@ -12,8 +12,10 @@ export const INSTALL_ONLY = ['install.mjs', 'doctor.mjs', 'version.mjs', 'lib/in
 // `.coordinacion/scripts/`. Nothing else is ever deleted there.
 export const REMOVED_SINCE = { '1.0.0': ['preflight.mjs'] }
 
-// Machine state that is never versioned (D4).
-export const GITIGNORE_ENTRIES = ['.coordinacion/asignaciones.jsonl', '.coordinacion/ATENCION.md', '.coordinacion/encargos/']
+// Machine state that is never versioned (D4); the list lives with the installer-commit rule that reads it.
+import { GITIGNORE_ENTRIES } from './installer-commit.mjs'
+
+export { GITIGNORE_ENTRIES }
 
 export { LOCK_FILE } from './evidence.mjs'
 export const SCRIPTS_DIR = '.coordinacion/scripts'

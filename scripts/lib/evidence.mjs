@@ -9,26 +9,8 @@ export function isCodePath(p) {
   return !CODE_EXEMPT.some(prefix => p.startsWith(prefix))
 }
 
-// The lock `install.mjs` writes. Its `managed` lists the paths outside `.coordinacion/` that the installer touched
-// (`.gitignore`, the project's own hooks).
+// The lock `install.mjs` writes; a commit that changes it may be the installer's own (`installer-commit.mjs`, D11).
 export const LOCK_FILE = '.coordinacion/cuadrilla-lock.json'
-
-// The `managed` paths of a lock's text; [] when the text is missing, is not JSON or has no such list.
-export function lockManaged(text) {
-  try {
-    const managed = JSON.parse(text)?.managed
-    return Array.isArray(managed) ? managed.filter(p => typeof p === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-// Is a change with these paths the installer's own (D11): it changes the lock and every other code path (by `isCode`)
-// is in the `managed` of that lock? Such a change is not code after a close nor code outside a milestone; the merge
-// guard still treats those paths as code.
-export function installerOnly(paths, managed, isCode = isCodePath) {
-  return paths.includes(LOCK_FILE) && paths.filter(isCode).every(p => managed.includes(p))
-}
 
 // Rutas de `git status --porcelain -z`: «XY ruta\0»; en renombrados y copias sigue un campo aparte con la ruta antigua.
 // Por defecto esa ruta antigua también se devuelve; con `{ old: false }` se salta (es `parsePorcelain`).

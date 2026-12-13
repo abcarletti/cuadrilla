@@ -525,3 +525,15 @@ test('an update over a project whose last milestone is a strict close keeps evid
   const opened = runScript(env, dir, 'open-milestone', '--milestone', 'H2')
   assert.equal(opened.status, 0, opened.stdout + opened.stderr)
 })
+
+test('an inherited managed entry outside the fixed installer paths is dropped from the lock (D11)', t => {
+  const env = isolatedEnv(t)
+  const dir = ownHooksProject(t, env)
+  const file = path.join(dir, '.coordinacion/cuadrilla-lock.json')
+  const lock = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.writeFileSync(file, `${JSON.stringify({ ...lock, managed: ['apps/api/evil.go', '.gitignore', '.githooks/post-commit'] }, null, 2)}\n`)
+  commitAll(env, dir, 'chore: poison the lock')
+  const r = install(env, '--project', dir, '--update')
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(JSON.parse(read(dir, '.coordinacion/cuadrilla-lock.json')).managed, ['.githooks/pre-commit', '.githooks/pre-merge-commit', '.gitignore'])
+})

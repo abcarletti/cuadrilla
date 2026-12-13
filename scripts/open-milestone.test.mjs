@@ -8,6 +8,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { COMMIT_SUBJECT, insertStatusLine } from './lib/evidence.mjs'
+import { HOOK_LINE } from './lib/hooks.mjs'
+import { GITIGNORE_ENTRIES } from './lib/install-plan.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const gitEnv = {
@@ -351,44 +353,66 @@ test('a project in English reads the English markers when opening (focus 5)', t 
   assert.equal(openIn(dir, '--milestone', 'H1').status, 0)
 })
 
-test('after a strict close, a commit of the lock with only its managed paths is not code, any other one is (D11)', t => {
-  const lock = managed => `${JSON.stringify({ version: '1.0.0', files: {}, managed })}\n`
+test('after a strict close, only the installer commit is not code: fixed paths with exactly its lines, whatever the lock says (D11)', t => {
+  let n = 0
   const closedRepo = () => {
     const r = repo(t)
+    commitFile(r.dir, r.git, '.githooks/pre-commit', '#!/bin/sh\nexit 0\n', 'chore: own hooks')
+    fs.chmodSync(path.join(r.dir, '.githooks/pre-commit'), 0o755)
+    r.git('commit', '-q', '-am', 'chore: own hooks executable')
+    r.git('config', 'core.hooksPath', '.githooks')
     assert.equal(openIn(r.dir, '--milestone', 'H1').status, 0)
     const closed = run(r.dir, 'close-milestone', '--milestone', 'H1')
     assert.equal(closed.status, 0, closed.stdout + closed.stderr)
     return r
   }
-  const installer = (dir, git, managed, files) => {
+  // A commit of the lock with these files, without hooks (the tests judge evidence-check and open-milestone).
+  const lockCommit = (dir, git, files, managed) => {
     for (const [file, text] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
-      fs.writeFileSync(path.join(dir, file), text)
+      fs.writeFileSync(path.join(dir, file), text, { mode: 0o755 })
     }
-    commitFile(dir, git, '.coordinacion/cuadrilla-lock.json', lock(managed), 'chore: update cuadrilla')
+    fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla-lock.json'), `${JSON.stringify({ version: '1.0.0', files: {}, managed, n: n++ })}\n`)
+    git('add', '-A')
+    git('commit', '-q', '--no-verify', '-m', 'chore: update cuadrilla')
+  }
+  const real = {
+    '.githooks/pre-commit': `#!/bin/sh\n${HOOK_LINE('pre-commit')}\nexit 0\n`,
+    '.githooks/pre-merge-commit': `#!/bin/sh\n${HOOK_LINE('pre-merge-commit')}\n`,
+    '.gitignore': `${GITIGNORE_ENTRIES.join('\n')}\n`,
+  }
+  const managed = ['.githooks/pre-commit', '.githooks/pre-merge-commit', '.gitignore']
+  const refused = (dir, pattern) => {
+    assert.notEqual(evidenceCheck(dir).status, 0)
+    const r = openIn(dir, '--milestone', 'H2')
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.match(r.stderr, pattern)
   }
 
-  // The installer's commit on a branch, merged with --no-ff: neither the commit nor the merge is code.
+  // The real installer commit on a branch, merged with --no-ff: neither the commit nor the merge is code.
   const ok = closedRepo()
   ok.git('switch', '-q', '-c', 'chore/cuadrilla-update')
-  installer(ok.dir, ok.git, ['.githooks/pre-commit', '.gitignore'], { '.githooks/pre-commit': '#!/bin/sh\n', '.gitignore': 'x\n' })
+  lockCommit(ok.dir, ok.git, real, managed)
   ok.git('switch', '-q', 'main')
-  ok.git('merge', '-q', '--no-ff', '-m', 'merge: chore/cuadrilla-update', 'chore/cuadrilla-update')
+  ok.git('merge', '-q', '--no-ff', '--no-verify', '-m', 'merge: chore/cuadrilla-update', 'chore/cuadrilla-update')
   assert.equal(evidenceCheck(ok.dir).status, 0, evidenceCheck(ok.dir).stderr)
   const opened = openIn(ok.dir, '--milestone', 'H2')
   assert.equal(opened.status, 0, opened.stdout + opened.stderr)
 
-  // The same commit with a path the lock does not manage counts, and so does a later edit of a managed path alone.
-  const mixed = closedRepo()
-  installer(mixed.dir, mixed.git, ['.gitignore'], { '.gitignore': 'x\n', 'src/a.js': 'x\n' })
-  const refused = openIn(mixed.dir, '--milestone', 'H2')
-  assert.equal(refused.status, 1, refused.stdout + refused.stderr)
-  assert.match(refused.stderr, /src\/a\.js/)
-  assert.notEqual(evidenceCheck(mixed.dir).status, 0)
+  // Attack 1: code the lock claims to manage.
+  const evil = closedRepo()
+  lockCommit(evil.dir, evil.git, { ...real, 'apps/api/evil.go': 'package evil\n' }, [...managed, 'apps/api/evil.go'])
+  refused(evil.dir, /apps\/api\/evil\.go/)
+  // Attack 2: after the installer commit, a hook gutted (its line and its own body replaced) in another commit of the
+  // lock. (Restoring the hook exactly as it was at the close would leave no code after it: the diff is empty.)
+  const gutted = closedRepo()
+  lockCommit(gutted.dir, gutted.git, real, managed)
+  lockCommit(gutted.dir, gutted.git, { '.githooks/pre-commit': '#!/bin/sh\ntrue\n' }, managed)
+  refused(gutted.dir, /\.githooks\/pre-commit/)
+  // A managed path changed without the lock counts as well.
   const later = closedRepo()
-  installer(later.dir, later.git, ['.gitignore'], { '.gitignore': 'x\n' })
-  commitFile(later.dir, later.git, '.gitignore', 'y\n', 'chore: ignore more')
-  const again = openIn(later.dir, '--milestone', 'H2')
-  assert.equal(again.status, 1, again.stdout + again.stderr)
-  assert.match(again.stderr, /\.gitignore/)
+  lockCommit(later.dir, later.git, real, managed)
+  fs.writeFileSync(path.join(later.dir, '.gitignore'), 'y\n')
+  later.git('commit', '-q', '--no-verify', '-am', 'chore: ignore more')
+  refused(later.dir, /\.gitignore/)
 })

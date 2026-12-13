@@ -10,8 +10,8 @@
 //   3. adds the machine-state files to `.gitignore`;
 //   4. adds only the missing keys to `cuadrilla.json` and sets `cuadrillaVersion` (a new setup copies
 //      `templates/coordinacion/` without filling its gaps);
-//   5. writes `.coordinacion/cuadrilla-lock.json` with a sha256 per installed file and, under `managed`, the versioned
-//      paths outside `.coordinacion/` it has touched (`.gitignore`, own hooks: D11);
+//   5. writes `.coordinacion/cuadrilla-lock.json` with a sha256 per installed file and, under `managed` (for the record
+//      only), the versioned paths outside `.coordinacion/` it has touched (`.gitignore`, own hooks);
 //   6. sets `branch.<base>.mergeoptions` to `--no-ff`.
 // It writes no tool settings: what an executor may not do goes in its own command (D10, `executors-known.mjs`).
 // A file edited by hand (its hash differs from the previous lock, or from HASHES_0_6_0 without a lock) is kept and
@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
 import { ESTADO, isCodePath, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
 import { HOOK_MARKER, HOOK_NAMES, ensureHookLine, shebangShell, unusedHookFolders } from './lib/hooks.mjs'
+import { hooksDirOf, isInstallerPath } from './lib/installer-commit.mjs'
 import { GUARDED_PATHS } from './merge-check-guard.mjs'
 import {
   HASHES_0_6_0,
@@ -257,10 +258,12 @@ export function plan(opts) {
       if (h.ownGuards) warnings.push(`${h.file} already calls its own merge-lock-guard or merge-check-guard: remove those calls and those scripts (docs/migration-0.6-to-1.0.md)`)
     }
   }
-  // What this install changes, and among it the versioned paths outside `.coordinacion/` (D11: `managed`, kept across
-  // updates, so that the commit of an update does not count as code after a close).
+  // What this install changes, and among it the versioned paths outside `.coordinacion/`: `managed` in the lock, kept
+  // across updates for the record. It is informative only: the exemption of D11 never reads it, and an inherited entry
+  // outside the installer's fixed paths is dropped.
   const changed = actions.filter(a => !['same', 'keep'].includes(a.kind) && !path.isAbsolute(a.path) && !a.path.startsWith('.git/')).map(a => a.path)
-  const managed = [...new Set([...(Array.isArray(lock?.managed) ? lock.managed : []), ...changed.filter(p => !p.startsWith('.coordinacion/'))])].sort()
+  const hooksDir = hooksDirOf(top, git(top, 'config', '--get', 'core.hooksPath'))
+  const managed = [...new Set([...(Array.isArray(lock?.managed) ? lock.managed : []), ...changed])].filter(p => typeof p === 'string' && isInstallerPath(p, hooksDir)).sort()
 
   // The lock: what this version installed, and under `kept` each file left as it was, with its hash and the reason.
   const files = {}

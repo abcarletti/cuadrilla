@@ -5,7 +5,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadConfig } from './config.mjs'
 import { milestoneOrderProblems } from './closes.mjs'
-import { ESTADO, LOCK_FILE, checkEvidence, evidencePath, insertStatusLine, installerOnly, isCodePath, linesAfterMarker, lockManaged, openMilestones, stamp, statusEntries } from './evidence.mjs'
+import { ESTADO, LOCK_FILE, checkEvidence, evidencePath, insertStatusLine, isCodePath, linesAfterMarker, openMilestones, stamp, statusEntries } from './evidence.mjs'
+import { hooksDirOf, installerChange } from './installer-commit.mjs'
 import { isAncestor } from './runs.mjs'
 
 export function git(...args) {
@@ -24,18 +25,20 @@ export function changedPaths(from, to) {
 }
 
 // The code paths (everything outside `.coordinacion/` and `docs/`) that change between two commits, leaving out those
-// that only the installer's commits change (D11): a commit, merges included (against their first parent), that
-// changes the lock and no code path other than the `managed` of the lock it commits.
+// that only the installer's commits change (D11, `installer-commit.mjs`): a commit, merges included (against their
+// first parent), whose diff is exactly the installer's.
 export function codePathsBetween(from, to) {
   const paths = changedPaths(from, to).filter(isCodePath)
   if (paths.length === 0) return paths
   const touched = new Set()
+  const hooksDir = hooksDirOf(git('rev-parse', '--show-toplevel'), gitOrNull('config', '--get', 'core.hooksPath')?.trim())
   for (const commit of git('rev-list', `${from}..${to}`).split('\n').filter(Boolean)) {
     const [, parent] = git('rev-list', '--parents', '-n', '1', commit).split(' ')
     const changed = parent ? changedPaths(parent, commit) : git('ls-tree', '-r', '-z', '--name-only', commit).split('\0').filter(Boolean)
     const code = changed.filter(isCodePath)
     if (code.length === 0) continue
-    if (changed.includes(LOCK_FILE) && installerOnly(changed, lockManaged(gitOrNull('show', `${commit}:${LOCK_FILE}`)))) continue
+    const diffOf = p => gitOrNull('diff', '--no-renames', '-U0', parent, commit, '--', p)
+    if (parent && changed.includes(LOCK_FILE) && installerChange({ paths: changed, hooksDir, diffOf })) continue
     for (const p of code) touched.add(p)
   }
   return paths.filter(p => touched.has(p))
