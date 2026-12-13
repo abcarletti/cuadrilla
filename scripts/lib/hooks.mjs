@@ -18,7 +18,8 @@ const HOOK_PATH = '"$(git rev-parse --show-toplevel)/.coordinacion/scripts/hook.
 
 export function HOOK_LINE(name) {
   if (!HOOK_NAMES.includes(name)) throw new Error(`unknown hook ${JSON.stringify(name)}: use pre-commit or pre-merge-commit`)
-  return `[ -f ${HOOK_PATH} ] && command -v node >/dev/null 2>&1 && { node ${HOOK_PATH} ${name} || exit 1; } ${HOOK_MARKER}`
+  // The if-form returns 0 when it skips (no hook.mjs or no node), so the line may be the last one of the hook.
+  return `if [ -f ${HOOK_PATH} ] && command -v node >/dev/null 2>&1; then node ${HOOK_PATH} ${name} || exit 1; fi ${HOOK_MARKER}`
 }
 
 // Makes `file` run the cuadrilla guard `name`. Returns 'created', 'inserted' or 'present' (idempotent: a file that
@@ -27,8 +28,7 @@ export function ensureHookLine(file, name) {
   const line = HOOK_LINE(name)
   if (!fs.existsSync(file)) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    // `exit 0`: without hook.mjs the line's `[ -f ]` fails, and as the last command it would refuse the commit.
-    fs.writeFileSync(file, `#!/bin/sh\n${line}\nexit 0\n`, { mode: 0o755 })
+    fs.writeFileSync(file, `#!/bin/sh\n${line}\n`, { mode: 0o755 })
     fs.chmodSync(file, 0o755)
     return 'created'
   }
