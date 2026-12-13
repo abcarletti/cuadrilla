@@ -9,7 +9,7 @@ Consultado el 2026-11-16 en la documentación oficial (nextjs.org/docs, páginas
 para **Next.js 16.4** (`npm view next version` → 16.4.6). Antes de aplicar nada, comprueba la versión instalada
 (`package.json`) y, si difiere, relee la doc de esa versión (context7 o nextjs.org/docs). Lo transversal
 (deprecados, dependencias, TDD, check único) está en
-`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/method/work.md` y el diseño en `method/design.md`.
+`method/work.md` de la skill `cuadrilla` y el diseño en `method/design.md`.
 
 ## Estructura
 - Rutas en `app/` (layouts, pages, `loading`, `error`, `not-found`); código de la feature junto a su ruta o en
@@ -67,6 +67,6 @@ para **Next.js 16.4** (`npm view next version` → 16.4.6). Antes de aplicar nad
   incluida la acción llamada sin sesión y con la sesión de otro usuario.
 
 ## Comprobación en navegador
-Anchuras, temas y capturas, en `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/method/design.md`. Aquí solo lo propio de
+Anchuras, temas y capturas, en `method/design.md` de la skill `cuadrilla`. Aquí solo lo propio de
 Next: sobre el build de producción (`next build && next start`), consola sin avisos de hidratación y navegación por
 teclado.

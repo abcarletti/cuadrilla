@@ -57,7 +57,8 @@ recommendation, or «none». Then stop until he gives the go-ahead.
    `.coordinacion/scripts/`, the hooks to `.coordinacion/hooks/` and links them (into an existing hook file with one
    marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops and says what to add, then
    `--skip-hooks`), adds the machine-state files to `.gitignore`, adds only missing keys to `cuadrilla.json`, writes
-   `cuadrilla-lock.json` with a hash per file, and writes the tool's permission list. It does not commit, does not
+   `cuadrilla-lock.json` with a hash per file and the files it touched outside `.coordinacion/` as `managed`. It
+   writes no permission list (see `dispatch.md`). It does not commit, does not
    fill templates, never changes an existing value, and does not overwrite a guard edited by hand (it reports it and
    exits 1). It refuses, writing nothing, if a milestone is open, the main worktree is off the base branch, or the
    target is dirty.
@@ -71,9 +72,9 @@ recommendation, or «none». Then stop until he gives the go-ahead.
 5. If the project uses an unused-export detector (knip or similar): ignore exports in `.coordinacion/scripts/lib/` and
    add `.coordinacion/scripts/*.mjs` as entries, keeping its default entries. The guards' tests are not copied.
 6. If something is missing, an H0 plan with one task per piece, under the project's plans folder.
-7. If the setup changed code (anything outside `.coordinacion/` and `docs/`), `run.mjs check` in the worktree. Commit
-   `chore: set up cuadrilla <version>` (or `update cuadrilla to <version>`), no attribution. Merge `--no-ff` only with
-   the owner's go-ahead.
+7. Commit first, `chore: set up cuadrilla <version>` (or `update cuadrilla to <version>`), no attribution. Then, if the
+   setup changed code (anything outside `.coordinacion/` and `docs/`), `run.mjs check` in the worktree: it checks
+   committed code. Merge `--no-ff` only with the owner's go-ahead.
 
 ## Adopting an existing `.coordinacion/` without `cuadrilla.json`
 
@@ -85,5 +86,6 @@ without evidence stay above the marker `<!-- evidencia obligatoria desde aquí -
 `init --update` repeats the diagnosis on what is there now, adds a «Versions» section to the report (cuadrilla,
 project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. From 0.6 to 1.0, follow
 `docs/migration-0.6-to-1.0.md` of the cuadrilla repository: back up `.coordinacion/`, translate the plans' models to
-levels, point every use of an own `run-with-deadline` to the new one at once, and remove own guards the new ones
-replace. The first merge after migrating needs a fresh `run.mjs check`.
+levels, point every own `run-with-deadline` to the new one at once, and remove own guards the new ones replace. Refresh
+`tests.expectedSkips` from `skip-check.mjs --print`; the first merge after migrating needs a fresh
+`run.mjs check`.

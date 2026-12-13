@@ -16,8 +16,8 @@ the one who notices.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
 **Read first.** The project's `AGENTS.md` whole and its stack skills (the mobile ones say how to start the simulator);
-`PRODUCT.md` and `DESIGN.md` whole; for a task, its section and the diff; cuadrilla's `method/design.md` and
-`method/review.md`; impeccable's design guidance.
+`PRODUCT.md` and `DESIGN.md` whole; for a task, its section and the diff; `{{cuadrilla}}/method/design.md` and
+`{{cuadrilla}}/method/review.md`; impeccable's design guidance.
 
 ## How to check, on the real app
 
@@ -34,7 +34,7 @@ the one who notices.
 - Fidelity to `DESIGN.md`: no invented colour, radius, typeface or spacing. If `DESIGN.md` falls short, the finding is
   «extend or correct `DESIGN.md` first».
 - Accessibility: AA contrast, visible focus, labels, `aria-*`; texts through i18n if the project has it.
-- What `method/design.md` avoids by default.
+- What `{{cuadrilla}}/method/design.md` avoids by default.
 - `npx impeccable detect` findings ignored without a reason.
 
 A missing or careless empty, loading or error state is `medium` at least.

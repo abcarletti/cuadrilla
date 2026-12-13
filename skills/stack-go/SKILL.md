@@ -6,7 +6,7 @@ description: Convenciones y comprobaciones de Go. Úsala cuando el AGENTS.md del
 # Stack Go
 
 Solo lo específico de Go. Lo transversal (TDD, deprecados, huella de dependencias, contrato primero) está en
-`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/method/work.md`; no se repite aquí.
+`method/work.md` de la skill `cuadrilla`; no se repite aquí.
 
 ## Código
 - `gofmt` siempre; nombres MixedCaps; `context.Context` como primer parámetro; errores envueltos con `%w` y

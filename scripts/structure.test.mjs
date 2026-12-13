@@ -63,6 +63,12 @@ test('no Claude-specific terms in the method', () => {
   assert.deepEqual(claudeOffenders(walk(path.join(skillsDir, 'cuadrilla'))), [])
 })
 
+test('no Claude-specific terms in the stack skills', () => {
+  const stacks = fs.readdirSync(skillsDir).filter(n => n.startsWith('stack-'))
+  assert.ok(stacks.length > 0)
+  assert.deepEqual(claudeOffenders(stacks.flatMap(n => walk(path.join(skillsDir, n)))), [])
+})
+
 test('the manifests carry a single version', () => {
   assert.equal(new Set(Object.values(readVersions(root))).size, 1)
 })

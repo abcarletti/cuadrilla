@@ -73,7 +73,7 @@ In this order, because each step relies on the one before:
    after checking their area in a clean worktree with `run.mjs check` and `clean-check`).
 2. If the milestone has UI: the global design review (`method/design.md`). Its high and medium findings are fixed as
    ordinary tasks, merged with `task-close`.
-3. Mark the milestone row in `estado.md` as done (the `done` marker of the project's language, «Hecho» or «Done») and
+3. Mark the milestone row in `estado.md` as done (the project's `done` marker, **Hecho** or **Done**, in bold) and
    commit. Then `node .coordinacion/scripts/close-milestone.mjs --milestone <H>` on the main worktree, clean and on
    the base branch. It checks that every merge has its `DONE` (or a line in `decisiones.md` naming the merge subject),
    that no plan of the milestone is left under `docs/`, `pendientes-check --closing`, `quiet-check` before and after
@@ -81,35 +81,34 @@ In this order, because each step relies on the one before:
    with a `next:` line; do that and run it again.
 4. The lead's own check on the final HEAD: `run.mjs check`, and `e2e` and `stress` if configured; `git worktree list`
    with nothing left over; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`.
-5. The auditor (`briefs/audit.md`). Its report goes to `.coordinacion/auditorias/<date>-<milestone>.md`.
-6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` up to date. Stop the
-   heartbeat. Summarise to the owner: verdict, evidence, the audit findings you recommend fixing. Stop.
+5. The auditor (`briefs/audit.md`), report in `.coordinacion/auditorias/<date>-<milestone>.md`.
+6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` up to date; stop the
+   heartbeat; summarise to the owner (verdict, evidence, audit findings worth fixing) and stop.
 
-No code commit enters between a close and the next opening. Fixes the owner accepts after the audit go into the next
-milestone, opened before its branches, or into this one reopened.
+No code commit enters between a close and the next opening: accepted fixes go into the next milestone, opened before
+its branches, or into this one reopened.
 
 ## 4. Handover
 
-Any session can be replaced at any moment, because what matters is in git and `.coordinacion/`.
+Any session can be replaced at any moment: what matters is in git and `.coordinacion/`. The lead clears its context
+after opening a milestone (plans committed) and after closing one (`estado.md` and `decisiones.md` up to date).
 - A coordinator hands over every 3 merged tasks, or earlier if the lead asks: it finishes what is in review, writes a
   «Coordinator handover» section in its plan (done, pending, rules learned, agreements with other areas), runs
   `clean-check.mjs --allow <each live worktree>`, pastes the output, commits, and sends `JEFE: RELEVO LISTO`. The lead
   starts a successor with the plan and that section.
-- The lead clears its own context after opening a milestone (plans committed) and after closing one, with `estado.md`
-  and `decisiones.md` up to date.
 
 ## 5. Going back
 
 A `CERRADO` holds until a later `REABIERTO` of the same milestone. Reopen when code entered after the close, or when a
 red with identified tests fell on the closed code (`evidence-check`, and the project check with it, fails until then).
-On the main worktree, clean and on the base branch: `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H>`.
-Fix with ordinary tasks and close again.
+On the main worktree, clean and on the base: `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H>`. Fix
+with ordinary tasks and close again.
 
 ## 6. Run memory and intermittent tests
 
 A `CERRADO` means «stable and unchanged since it was checked», and the run memory proves it. It lives in
-`<git common dir>/cuadrilla/`, shared by every worktree, outside version control. Only `run.mjs`, `task-done`, `close-milestone`
-and `repeat.mjs` write to it; each record carries the code it ran on.
+`<git common dir>/cuadrilla/`, shared by every worktree, outside version control. Only `run.mjs`, `task-done`,
+`close-milestone` and `repeat.mjs` write to it; each record carries the code it ran on.
 
 - A test that failed and then passed with the same code is intermittent: medium severity at least. It is never fixed
   by running it again; the red stays in the memory and the close requires it settled.

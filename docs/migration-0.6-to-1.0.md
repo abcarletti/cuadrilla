@@ -27,7 +27,8 @@ milestone opens with `open-milestone.mjs`.
 ## The update
 
 Run `/cuadrilla:init --update`. It runs `doctor`, reports a «Versions» section and, with your go-ahead, works in a
-`chore/cuadrilla-update` worktree: `install.mjs --update --dry-run`, then `install.mjs --update`. The installer:
+`chore/cuadrilla-update` worktree started from `baseBranch`: `install.mjs --update --dry-run`, then
+`install.mjs --update`. The installer:
 - copies the new guards to `.coordinacion/scripts/` and replaces the 0.6 ones you did not edit (it recognises them by
   their 0.6.0 hashes); one edited by hand is kept and reported, and it exits 1;
 - installs the hooks: into your own hooks folder (`core.hooksPath`, or a hook in `.git/hooks`) as one marked line
@@ -35,16 +36,17 @@ Run `/cuadrilla:init --update`. It runs `doctor`, reports a «Versions» section
   tells you the line to add, then you rerun with `--skip-hooks`;
 - adds the missing keys to `cuadrilla.json` without changing any value, and writes `cuadrilla-lock.json`;
 - adds `asignaciones.jsonl`, `ATENCION.md` and `encargos/` of `.coordinacion/` to `.gitignore`;
-- adds a deny list to `.claude/settings.json` and sets `branch.<base>.mergeoptions = --no-ff`, so every merge into
-  the base passes through `pre-merge-commit`. From then on, update the base from a remote with `git pull --ff-only`
-  (or `--rebase`): a plain `git pull` that cannot fast-forward makes a merge commit the merge guard refuses.
+- writes no `.claude/settings.json` (the denied list is in the executors' launch command), and sets
+  `branch.<base>.mergeoptions = --no-ff`, so every merge into the base passes through `pre-merge-commit`. From then on,
+  update the base from a remote with `git pull --ff-only` (or `--rebase`): a plain `git pull` that cannot
+  fast-forward makes a merge commit the merge guard refuses.
 
-The merge guard treats as code everything outside `.coordinacion/` and `docs/`. The update changes `.gitignore` and
-`.claude/settings.json`, so its merge needs a green check on the merged code, and `init` runs `run.mjs check` in the
-worktree before it. (The new `.coordinacion/scripts/`, `.coordinacion/hooks/` and `cuadrilla.json` alone would only
+The merge guard treats as code everything outside `.coordinacion/` and `docs/`. The update changes `.gitignore`,
+so its merge needs a green check on the merged code: after the commit, `init` runs `run.mjs check` in the
+worktree. (The new `.coordinacion/scripts/`, `.coordinacion/hooks/` and `cuadrilla.json` alone would only
 need a green check on the base's code.)
 
-## By hand, in the same update branch
+## By hand, in the update branch, before its commit
 
 1. **Plans: models become levels.** In any plan still to be run: `opus` → `strong`, `sonnet` → `medium`,
    `haiku` → `light`. Plans name a level and a type, never a tool or a model.
@@ -52,14 +54,17 @@ need a green check on the base's code.)
    `node .coordinacion/scripts/run-with-deadline.mjs` in the same commit: `commands.*` and `repeat.*` in
    `cuadrilla.json`, the Makefile, CI and the hooks. The new locks are per repository and do not exclude the old ones,
    so a mix lets two checks run at once.
-3. **The first merge needs a fresh check.** Changing `commands.check` invalidates the earlier greens (a green counts
+3. **Refresh `tests.expectedSkips`.** Run `node .coordinacion/scripts/skip-check.mjs --print` and put its output in
+   `tests.expectedSkips` of `cuadrilla.json`; the new skip check compares against it.
+4. **The first merge needs a fresh check.** Changing `commands.check` invalidates the earlier greens (a green counts
    only with the same command): the first merge after migrating asks for `run.mjs check`.
-4. **Remove the guards 1.0 replaces.** Take out of your own hooks the calls to guards the cuadrilla hook now runs
+5. **Remove the guards 1.0 replaces.** Take out of your own hooks the calls to guards the cuadrilla hook now runs
    (the installer warns when a hook calls `merge-lock-guard` or `merge-check-guard`), and delete those scripts.
-5. **`task-merge.mjs` is deprecated.** Use `task-close.mjs` with the same arguments; update `AGENTS.md`, the briefs
+6. **`task-merge.mjs` is deprecated.** Use `task-close.mjs` with the same arguments; update `AGENTS.md`, the briefs
    and any script that calls it.
 
-Commit, merge with your go-ahead, and run `doctor` again.
+Then commit the update branch, run `node .coordinacion/scripts/run.mjs check` in the worktree, merge with your
+go-ahead and run `doctor` again. Sessions cannot push (the denied list): the owner or the lead pushes by hand.
 
 ## Example: Tavertti (a real project, as an illustration only)
 

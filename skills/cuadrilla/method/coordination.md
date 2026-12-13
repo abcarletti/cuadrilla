@@ -22,7 +22,6 @@ file names stay as they are (`estado.md`…). The guards read the markers of tha
 | `arquitectura.md` | Map of the system: modules, flows, invariants, dependency rules | whoever merges a change to it |
 | `flujo-agentes.md` | Only what is specific to this project's process | the lead |
 | `pendientes.md` | What is left for later milestones, with the milestone it enters and its trigger | whoever finds or defers it |
-| `briefs/` | The project's additions to cuadrilla's briefs | the lead |
 | `auditorias/` | One audit report per milestone | the auditor |
 | `evidencias/` | Evidence of every `DONE`, `ABIERTO`, `REABIERTO` and `CERRADO`; never deleted | the scripts |
 | `scripts/` | The guards, copied from cuadrilla so they run without it | `install.mjs` |
@@ -78,18 +77,15 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock busy, 124 dea
 | Script | Does |
 |---|---|
 | `run.mjs check\|e2e\|stress` | Runs `commands.<kind>` and records it in the run memory |
-| `runs.mjs status` · `explain --run <id> --reason "<r>"` | Shows the memory · explains an environment red |
-| `repeat.mjs --id <id> [--seed <n>]` · `--pending --milestone <H> [--list]` | Repeats one test · what the milestone owes |
+| `runs.mjs status` · `explain --run <id> --reason "<r>"` · `repeat.mjs --id <id> [--seed <n>]` · `--pending --milestone <H> [--list]` | Shows the memory · explains an environment red · repeats one test · what the milestone owes |
 | `run-with-deadline.mjs [--lock <name> [--wait <s>]] <seconds> <command>` | Runs a command with a deadline and an optional lock (`check`, `e2e`, `merge`, `smoke`) |
 | `task-close.mjs --task <t> --milestone <H> --branch <b> --title <t> [--dry-run]` | Lock, merge guard, merge, `task-done` (`task-merge.mjs` is its deprecated alias) |
-| `task-done.mjs --task <t> [--sha <merge>] [--covered-by <task>]` | e2e if triggered, evidence, `DONE` line |
-| `task-verify.mjs --branch <b> --base <sha>` | The branch has commits and a clean worktree |
+| `task-done.mjs --task <t> [--sha <merge>] [--covered-by <task>]` · `task-verify.mjs --branch <b> --base <sha>` | e2e if triggered, evidence, `DONE` line · the branch has commits and a clean worktree |
 | `open-milestone.mjs` · `close-milestone.mjs` · `reopen-milestone.mjs --milestone <H>` | `ABIERTO` · `CERRADO` · `REABIERTO` |
 | `pendientes-check.mjs [--opening <H>] [--closing <H>] [--touching <base>...<b>]` | Pending entries that this step triggers |
-| `quiet-check.mjs` | No foreign test or build process running |
-| `evidence-check.mjs` | Part of the check: status lines with evidence, no code after a close, merges with `DONE` |
-| `skip-check.mjs [--print]` · `clean-check.mjs [--allow <wt>]` | Skips, `.only`, retries · leftover worktrees and branches |
-| `merge-check-guard.mjs` · `merge-lock-guard.mjs` · `hook.mjs` | Called by the hooks; the pre-commit hook also refuses a code commit on the base branch with no open milestone |
+| `quiet-check.mjs` | No foreign test or build process on the whole machine (`closing.quietPatterns`, `commands.quietCheck`) |
+| `evidence-check.mjs` · `skip-check.mjs [--print]` · `clean-check.mjs [--allow <wt>]` | Part of the check (evidence, no code after a close, merges with `DONE`) · skips, `.only`, retries · leftover worktrees and branches |
+| `merge-check-guard.mjs` · `merge-lock-guard.mjs` · `hook.mjs` | Called by the hooks; pre-commit also refuses base-branch code with no open milestone |
 | `heartbeat.mjs` · `attention.mjs` · `executors.mjs` | See `method/dispatch.md` |
 
 The run memory (`runs.jsonl`, the log of each red, the heartbeat state) lives in `<git common dir>/cuadrilla/`,

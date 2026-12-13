@@ -30,7 +30,8 @@ mecánicas y un cerebro compartido en `.coordinacion/` dentro de cada proyecto. 
 - Commits en inglés, Conventional Commits, sin ninguna línea de atribución a IA.
 - Ningún `rm -rf` con variables; rutas literales.
 - Las horas salen de `date`, nunca se escriben a mano.
-- Cada `SKILL.md` de menos de 200 líneas; el detalle va en `references/`. Las rutas del plugin se escriben con
+- `skills/cuadrilla/SKILL.md` de 120 líneas como mucho, cada `method/*.md` de 150 y cada `briefs/*.md` de 60; los demás
+  `SKILL.md`, de menos de 200. Las rutas del plugin se escriben con
   `${CLAUDE_PLUGIN_ROOT}` o `${CLAUDE_SKILL_DIR}`, nunca absolutas, y solo en `skills/init/`, `skills/siguiente/` y
   los ficheros del adaptador: el método (`skills/cuadrilla/`) no nombra rutas de Claude.
 - Nada específico de un proyecto concreto en el núcleo; solo como ejemplo marcado.
@@ -53,5 +54,4 @@ Se instala desde GitHub, así que un cambio no llega a ninguna sesión hasta que
 `git push` y actualizar el marketplace. Para probar sin publicar, instalación local (opción B del README).
 
 ## Limitaciones
-- El preflight no ve si un plugin instalado está deshabilitado (`enabledPlugins`): la puerta solo comprueba que esté
-  instalado.
+- `doctor` no ve si un plugin instalado está deshabilitado (`enabledPlugins`): solo comprueba que esté instalado.

@@ -19,8 +19,8 @@ and a `type` (`mecanica`, `patron`, `seguridad`, `diseno`, `docs`, `otro`). It n
 `~/.config/cuadrilla/executors.json` lists the executors of this machine: their command template, billing (`free`,
 `subscription`, `metered`), provider, the model for each level, how many may run in parallel, their features and
 whether they are `verified` or `experimental`. `executors.mjs detect` creates and updates it; it never overwrites a
-key the owner changed and never deletes an executor whose binary is gone (it marks it `missing`). The first time, and
-when a new executor appears, show the owner the proposal. `executors.mjs list` shows it.
+key the owner changed and never deletes an executor whose binary is gone (it marks it `missing`). Show the owner the
+proposal the first time and when a new executor appears. `executors.mjs list` shows it.
 
 ## Choosing
 
@@ -39,7 +39,8 @@ implementation per milestone; history (an executor with repeated high or medium 
 
 Follow its answer. Deviate only with `--override "<reason>"`, which stays on record. What the owner says rules, by
 message or in `cuadrilla.json`. With no candidate it exits 1 with a `next:` line. To fill the command of an executor
-chosen otherwise (the owner's choice, for instance): `executors.mjs command --executor <id> --level <level> --brief <absolute path>`.
+chosen
+otherwise: `executors.mjs command --executor <id> --level <level> --brief <absolute path>`.
 
 ## Recording
 
@@ -68,7 +69,8 @@ also get `--outlive-parent`, so they survive if the lead's session ends; workers
 ## Hearing back
 
 - Sessions report with `hc send <parent> '<line>'` (`SKILL.md`, Messages). The parent writes its own id, already
-  expanded, into the brief as `{{parent}}`.
+  expanded, into the brief as `{{parent}}`; the absolute path of the `cuadrilla` skill folder (with `method/` and
+  `briefs/`), as `{{cuadrilla}}`.
 - Every wait has a deadline: `hc wait --children any --timeout <heartbeat.staleMinutes × 60>`. One wait for all
   children, never one per session, never `sleep` in a loop. A timeout is the moment to look: `hc ls`, the last commit
   of each branch, `hc read --lines <n> <t>` of whoever is not moving. Then nudge, interrupt or escalate.
@@ -84,9 +86,8 @@ hc run --bg --no-notify --outlive-parent --name <milestone>-heartbeat --cwd <mai
   -- node .coordinacion/scripts/heartbeat.mjs --hc "$HC_TERMINAL_ID" [--hc <coordinator terminal>]...
 ```
 
-Add one `--hc` per live coordinator; relaunch the heartbeat when a coordinator is added or handed over.
-
-It costs no tokens. For every session labelled `cuadrilla.task` it names a state: `working`; `waiting-permission`
+Add one `--hc` per live coordinator; relaunch it when a coordinator is added or handed over. It costs no tokens. For
+every session labelled `cuadrilla.task` it names a state: `working`; `waiting-permission`
 (escalate); `stalled`, with no commits and no turn change for `staleMinutes` (nudge); `zombie`, gone with its branch
 unmerged (escalate). A `LATIDO:` message is handled like an expired deadline. An escalation left unattended for
 `repeatMinutes` goes to `ATENCION.md` through `attention.mjs add --kind blocked`, which also notifies the owner's
@@ -94,10 +95,13 @@ desktop. `attention.mjs list` and `clear --index <n>` manage it.
 
 ## Permissions without supervision
 
-Sessions run unattended with a permission list per project, written by `init` for each tool:
+Sessions run unattended, and the denied list travels in each executor's launch command (the template in
+`executors-known.mjs`), not in a project settings file: a project rule would also bind the lead and the owner.
 - allowed: editing and running commands inside the worktree;
-- denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`, anything outside the worktree;
+- denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`; the lead or the owner pushes;
 - anything else: ask, and the heartbeat reports the session as `waiting-permission`.
+Executors marked `experimental` (opencode in 1.0a) are not picked unless `executors.allowed` names them;
+`doctor.mjs` warns about a `claude` template that lacks the list.
 Permission checks are never switched off. Folder trust for the project and its worktrees folder is settled before
 launching; `doctor.mjs` reports it. Without `hc` there is a single executor: the lead's own tool, delegating its own
 way if it can; say so at the start.

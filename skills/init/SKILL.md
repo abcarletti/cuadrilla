@@ -51,8 +51,8 @@ the questions alone are not a go-ahead to set up.
    ```
    Exit 2 is a refusal with a `next:` line: do what it says (with `.husky/` or lefthook, add the line it names to the
    hook manager in the worktree, then rerun with `--skip-hooks`). Exit 1 means some guards were edited by hand and
-   kept: report them to the owner as a finding, never overwrite them yourself. It writes `.claude/settings.json` with
-   the deny list for unattended sessions, keeping whatever the project already had there.
+   kept: report them to the owner as a finding, never overwrite them yourself. It writes no `.claude/settings.json`:
+   the denied list travels in each executor's launch command.
 3. Fill the `<<…>>` gaps and `cuadrilla.json` as `setup.md` §3 says (new setup or adoption). On an update, values
    already in `cuadrilla.json` stay as they are.
 4. If `doctor` said there is no executor registry: `node .coordinacion/scripts/executors.mjs detect`, and show the
@@ -63,14 +63,15 @@ the questions alone are not a go-ahead to set up.
    project has UI and lacks it, with the `impeccable` skill, never invented here.
 6. Check in the worktree: `node .coordinacion/scripts/evidence-check.mjs` green, `git status` only with what was
    planned, no `<<` left (`grep -rn '<<' .coordinacion AGENTS.md PRODUCT.md`).
-7. Run the check in the worktree before the merge whenever the installer warns that it changed code for the merge
-   guard: everything outside `.coordinacion/` and `docs/`, such as `.gitignore` and `.claude/settings.json`, so
-   nearly every setup and update. (A merge that only changes `.coordinacion/scripts/`, `.coordinacion/hooks/` or
-   `cuadrilla.json` also needs a green check, but one on the base's code counts.)
-   `node .coordinacion/scripts/run.mjs check`. If `commands.check` is null or not yet a real check that passes, say so
-   to the owner and let him decide: without that green check the merge guard refuses the merge, and the check becomes
+7. Commit `chore: set up cuadrilla <version>` (or `chore: update cuadrilla to <version>`), with no AI attribution.
+8. Run the check in the worktree, on the committed code, whenever the installer warns that it changed code for the
+   merge guard: everything outside `.coordinacion/` and `docs/`, such as `.gitignore`, so nearly every setup and
+   update. (A merge that only changes `.coordinacion/scripts/`, `.coordinacion/hooks/` or `cuadrilla.json` also
+   needs a green check, but one on the base's code counts.) `node .coordinacion/scripts/run.mjs check`. If
+   `commands.check` is null or not yet a real check that passes,
+   say so to the owner and let him decide: without that green check the merge guard refuses the merge, and the check
+   becomes
    the first task of H0.
-8. Commit `chore: set up cuadrilla <version>` (or `chore: update cuadrilla to <version>`), with no AI attribution.
 
 ## 4. Merge, with a second go-ahead
 
