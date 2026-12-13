@@ -14,16 +14,17 @@
 // Una vuelta falla si el comando sale con otro código que 0, si no ejecutó ninguna prueba, si todas se saltaron o si
 // Playwright cuenta una prueba intermitente (`N flaky`: falló y pasó al reintentar).
 // Una vuelta interrumpida (o con un código de `closing.notRunExitCodes`) no registra nada y el script sale con ese
-// código. Corre en cualquier worktree.
+// código; una que sale con 126 o 127 es un fallo de entorno: no se registra, no genera deuda y el script sale con 3.
+// Corre en cualquier worktree.
 // Códigos de salida: 0 bien, 1 la repetición falló, no cuenta (cambió el código mientras corría) o queda algo pendiente, 2 uso, configuración, variables
-// prohibidas, árbol sucio o estado incorrecto; el de la señal si se interrumpe.
+// prohibidas, árbol sucio o estado incorrecto; 3 fallo de entorno (126/127); el de la señal si se interrumpe.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { instant, openingEntry, parseE2E } from './lib/evidence.mjs'
-import { appendRun, cleanEnv, forbiddenEnvProblems, isAncestor, newRunId, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState, writeRunLog } from './lib/runs.mjs'
+import { ENV_FAULT_CODES, appendRun, cleanEnv, exitOnEnvFault, forbiddenEnvProblems, isAncestor, newRunId, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState, writeRunLog } from './lib/runs.mjs'
 import { readEntries, readEvidenceOf } from './lib/status-commit.mjs'
 
 // Sin `-` al principio: un valor así llegaría al runner como una opción.
@@ -83,6 +84,8 @@ export async function repeatOnce({ id, command, loops, times, cwd, closing }) {
   let failedOutput = null
   for (let lap = 0; lap < loops; lap++) {
     const result = await runShell(command, { cwd, env: cleanEnv() })
+    // An environment fault (126/127) is not a verdict: nothing is recorded and the caller exits 3.
+    if (!result.interrupted && ENV_FAULT_CODES.includes(result.exitCode)) return { exitCode: result.exitCode, record: null, envFault: true }
     if (result.interrupted || closing.notRunExitCodes.includes(result.exitCode)) return { exitCode: result.exitCode, record: null }
     seconds += result.seconds
     const e2e = parseE2E(result.output)
@@ -193,7 +196,9 @@ function requireRunnable(top, config) {
 // algo: en verde y sin cambios de código mientras corría (un verde `dirty` no salda nada).
 async function repeatAndReport({ id, command, loops, times, top, config }) {
   console.log(`\n== repeat: ${id}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
-  const { exitCode, record } = await repeatOnce({ id, command, loops, times, cwd: top, closing: config.closing })
+  const result = await repeatOnce({ id, command, loops, times, cwd: top, closing: config.closing })
+  exitOnEnvFault(result)
+  const { exitCode, record } = result
   if (record === null) {
     console.log(`repeat: ${id} interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra`)
     process.exit(exitCode)

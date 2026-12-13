@@ -6,17 +6,20 @@
 // Rechaza (código 2, sin ejecutar nada) un tipo desconocido, un comando a null y las variables de
 // `closing.forbiddenEnv` presentes en el entorno o en `closing.envFiles`. Una ejecución que recibe SIGINT, SIGTERM
 // o SIGHUP, o que sale con un código de `closing.notRunExitCodes` (129, 130 y 143 por defecto), no se registra y sale
-// con ese código. Un runner que muere por otra señal (SIGSEGV, SIGKILL…) sí queda registrado en rojo con 128 + señal.
+// con ese código. Un comando que sale con 126 o 127 (o no se puede lanzar) es un fallo de entorno: no se registra, no
+// cuenta contra la tarea y el script sale con 3. Un runner que muere por otra señal (SIGSEGV, SIGKILL…) sí queda registrado en rojo con 128 + señal.
 // Un verde con prueba intermitente (Playwright `N flaky`) se registra en rojo.
+// Una ejecución verde más de 3 veces más lenta que la mediana de las 5 últimas verdes (mínimo 3) se registra con
+// `suspect: true` y avisa por stderr; el código de salida no cambia.
 // Códigos de salida: 0 verde; 1 rojo (también intermitente; en un rojo la salida dice el código real del comando); 2 uso,
-// configuración o variables prohibidas; el código de la ejecución si se interrumpió o salió con uno de
+// configuración o variables prohibidas; 3 fallo de entorno (126/127); el código de la ejecución si se interrumpió o salió con uno de
 // `closing.notRunExitCodes`.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { cleanEnv, forbiddenEnvProblems, readEnvFiles, runAndRecord, runsDir } from './lib/runs.mjs'
+import { cleanEnv, exitOnEnvFault, forbiddenEnvProblems, readEnvFiles, runAndRecord, runsDir } from './lib/runs.mjs'
 
 const KINDS = ['check', 'e2e', 'stress']
 const USAGE = 'uso: run.mjs check|e2e|stress'
@@ -43,7 +46,9 @@ async function main() {
   if (problems.length > 0) fail(2, `run: no se ejecuta nada:\n  ${problems.join('\n  ')}`)
 
   console.log(`\n== run: ${kind}: ${command}`)
-  const { exitCode, record } = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
+  const result = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
+  const { exitCode, record } = result
+  exitOnEnvFault(result)
   if (record === null) {
     console.log(`run: ${kind} interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra`)
     process.exit(exitCode)

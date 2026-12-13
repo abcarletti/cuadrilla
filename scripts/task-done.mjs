@@ -18,14 +18,15 @@
 // Nada más cargar la configuración exige la rama base y rechaza las variables de `closing.forbiddenEnv` (en el entorno
 // o en `closing.envFiles`).
 // Códigos de salida: 0 bien, 1 falló una comprobación, 2 uso, configuración, rama que no es la base, variables
-// prohibidas, árbol equivocado o sucio, o HEAD no es el merge; el código del e2e si se interrumpió.
+// prohibidas, árbol equivocado o sucio, o HEAD no es el merge; 3 si el e2e sale con 126 o 127 (fallo de entorno: no se
+// registra ni se escribe nada); el código del e2e si se interrumpió.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, parseE2E, stamp, touchesE2E } from './lib/evidence.mjs'
 import { changedPaths, requireBaseBranch } from './lib/status-commit.mjs'
-import { cleanEnv, forbiddenEnvProblems, readEnvFiles, runAndRecord } from './lib/runs.mjs'
+import { cleanEnv, exitOnEnvFault, forbiddenEnvProblems, readEnvFiles, runAndRecord } from './lib/runs.mjs'
 
 const USAGE = 'uso: task-done.mjs --task "BACKEND TASK B9"'
 
@@ -93,6 +94,7 @@ async function main() {
   } else if (screens) {
     console.log(`\n== task-done: la tarea toca rutas de e2eTriggers: ${config.commands.e2e}`)
     const result = await runAndRecord({ kind: 'e2e', command: config.commands.e2e, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
+    exitOnEnvFault(result)
     if (result.record === null) fail(result.exitCode, `task-done: «${config.commands.e2e}» interrumpido o con un código de closing.notRunExitCodes (${result.exitCode}); no se escribe nada`)
     if (result.record.flaky) fail(1, `«${config.commands.e2e}» pasó solo al reintentar (intermitente, id ${result.record.id}); no se escribe nada`)
     if (result.exitCode !== 0) fail(1, `«${config.commands.e2e}» falló; no se escribe nada`)

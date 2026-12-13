@@ -194,6 +194,14 @@ test('does not record a run that was interrupted or did not run, and exits with 
   assert.deepEqual(records(dir), [])
 })
 
+test('a round exiting 127 is an environment fault: exit 3, next: line, nothing recorded', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'custom:env', '--command', 'exit 127', '--times', '2'])
+  assert.equal(result.status, 3, result.stdout + result.stderr)
+  assert.match(result.stderr, /next: environment fault \(exit 127\): fix the environment and rerun; this does not count against the task/)
+  assert.deepEqual(records(dir), [])
+})
+
 // La señal va al proceso de repeat.mjs (el padre del shell): el hijo muriendo solo por una señal es un rojo, no una interrupción.
 test('does not record a run interrupted by a signal even when notRunExitCodes is empty', t => {
   const { dir } = repo(t, { closing: { repeatTimes: 3, notRunExitCodes: [] } })

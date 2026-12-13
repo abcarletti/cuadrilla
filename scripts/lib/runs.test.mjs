@@ -20,6 +20,7 @@ import {
   pendingIds,
   playwrightRetried,
   readRuns,
+  runAndRecord,
   runShell,
   runsDir,
   runsFile,
@@ -422,3 +423,39 @@ test('appendRun fills v, id and at when the record has none', t => {
   assert.equal(Number.isNaN(Date.parse(saved.at)), false)
   assert.equal(readRuns(runsFile(dir)).records.length, 1)
 })
+
+test('runAndRecord does not record an environment fault (126/127) and flags it', async t => {
+  const { dir } = tmpRepoForRuns(t)
+  const closing = { notRunExitCodes: [129, 130, 143], seedPattern: null }
+  for (const code of [126, 127]) {
+    const result = await runAndRecord({ kind: 'check', command: `exit ${code}`, cwd: dir, env: process.env, root: dir, closing })
+    assert.equal(result.record, null)
+    assert.equal(result.exitCode, code)
+    assert.equal(result.envFault, true)
+  }
+  assert.deepEqual(readRuns(runsFile(dir)).records, [])
+})
+
+test('runAndRecord flags a suspect run against the median of the last greens (minimum three)', async t => {
+  const { dir } = tmpRepoForRuns(t)
+  const closing = { notRunExitCodes: [129, 130, 143], seedPattern: null }
+  const state = workingState(dir)
+  const green = durationMs => ({ kind: 'check', command: 'sleep 1', sha: state.sha, code: state.code, ok: true, dirty: false, flaky: false, failures: [], unidentified: [], seconds: 0, durationMs })
+  appendRun(runsFile(dir), green(250))
+  appendRun(runsFile(dir), green(250))
+  const few = await runAndRecord({ kind: 'check', command: 'sleep 1', cwd: dir, env: process.env, root: dir, closing })
+  assert.equal(few.record.suspect, undefined, 'two previous greens are not enough')
+  appendRun(runsFile(dir), green(250))
+  const many = await runAndRecord({ kind: 'check', command: 'sleep 1', cwd: dir, env: process.env, root: dir, closing })
+  assert.equal(many.record.suspect, true)
+})
+
+function tmpRepoForRuns(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-runs-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  execFileSync('git', ['-C', dir, 'init', '-q', '-b', 'main'], { env: gitEnv })
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'x')
+  execFileSync('git', ['-C', dir, 'add', '-A'], { env: gitEnv })
+  execFileSync('git', ['-C', dir, 'commit', '-q', '-m', 'chore: first'], { env: gitEnv })
+  return { dir }
+}
