@@ -12,6 +12,11 @@ const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', st
 export function verifyBranch(cwd, branch, base) {
   const problems = []
   try {
+    git(cwd, ['rev-parse', '--git-dir'])
+  } catch {
+    throw new Error('not inside a git repository')
+  }
+  try {
     git(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
   } catch {
     return [`branch ${branch} does not exist`]
@@ -38,7 +43,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const args = process.argv.slice(2)
   const opts = {}
   for (let i = 0; i < args.length; i += 2) {
-    if (!['--branch', '--base'].includes(args[i]) || !args[i + 1]) {
+    if (!['--branch', '--base'].includes(args[i]) || !args[i + 1] || args[i + 1].startsWith('--')) {
       console.error('usage: task-verify.mjs --branch <branch> --base <sha>')
       process.exit(2)
     }

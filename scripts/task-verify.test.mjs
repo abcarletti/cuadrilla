@@ -63,3 +63,12 @@ test('an empty diff (commit that changes nothing net) fails, a missing branch fa
   assert.equal(run('--branch', 'nope', '--base', base).status, 1)
   assert.equal(run('--branch', 'feat/x').status, 2)
 })
+
+test('outside a git repository exits 2; an option value starting with -- exits 2', t => {
+  const { base, run } = repo(t)
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-verify-nogit-'))
+  t.after(() => fs.rmSync(empty, { recursive: true, force: true }))
+  const result = spawnSync(process.execPath, [script, '--branch', 'x', '--base', base], { cwd: empty, env: { ...env, GIT_CEILING_DIRECTORIES: path.dirname(empty) }, encoding: 'utf8' })
+  assert.equal(result.status, 2)
+  assert.equal(run('--branch', '--base', base).status, 2)
+})

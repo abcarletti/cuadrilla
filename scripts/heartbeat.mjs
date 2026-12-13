@@ -1,7 +1,8 @@
 // Latido sin tokens: avisa de las ramas de tarea paradas. Una rama cuenta como parada si no es la rama base ni una
 // de `keepBranches`, no está mergeada (o está mergeada pero conserva un worktree vivo) y su última actividad (el
 // commit o el reflog más reciente) tiene al menos `heartbeat.staleMinutes` minutos. NUNCA toca el repositorio: solo
-// escribe su estado en `<git common dir>/cuadrilla/heartbeat.json`.
+// escribe su estado en `<git common dir>/cuadrilla/heartbeat.json`; solo cuando un `escalate` queda sin atender,
+// `attention.mjs` anota además en `.coordinacion/ATENCION.md` del árbol principal.
 //
 // Uso: node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> | --herdr <agente> | --exit-on-stale --as <nombre>)...
 //        [--branch <rama>]... [--once]
@@ -128,13 +129,18 @@ function branchFacts(cwd, config, name) {
 // { key, address, task, branch, state, action, since, unattended }.
 function watchTerminals(cwd, config, opts, prev, now) {
   const listing = hcJson(['ls', '--all', '--json'])
-  const current = {}
   const alerts = []
-  if (!listing || !Array.isArray(listing.terminals)) return { current, alerts }
+  // A failed or malformed listing says nothing about the terminals: keep what the last pass knew.
+  if (!listing || !Array.isArray(listing.terminals)) return { current: prev, alerts }
+  const current = {}
   const staleMs = config.heartbeat.staleMinutes * MINUTE
   const repeatMs = config.heartbeat.repeatMinutes * MINUTE
-  for (const { address } of listing.terminals) {
+  for (const { address, turn } of listing.terminals) {
     const detail = hcJson(['get', address, '--json'])
+    if (detail === null) {
+      if (prev[address]) current[address] = prev[address]
+      continue
+    }
     const task = detail?.labels?.['cuadrilla.task']
     const name = detail?.labels?.['cuadrilla.branch']
     if (!task || !name) continue
@@ -142,7 +148,7 @@ function watchTerminals(cwd, config, opts, prev, now) {
     const facts = branchFacts(cwd, config, name)
     if (facts === null && detail.state !== 'live') continue
     const before = prev[address] ?? {}
-    const turnAt = before.turn === detail.turn && before.turnAt !== undefined ? before.turnAt : now
+    const turnAt = before.turn === turn && before.turnAt !== undefined ? before.turnAt : now
     const screen = detail.state === 'live' && detail.status?.state !== 'working' ? (hc(['read', address]) ?? '').split('\n').slice(-40).join('\n') : ''
     const state = classifyTerminal({
       detail,
@@ -153,7 +159,7 @@ function watchTerminals(cwd, config, opts, prev, now) {
       staleMs,
     })
     const since = before.state === state ? before.since : now
-    const rec = { task, branch: name, state, since, turn: detail.turn, turnAt }
+    const rec = { task, branch: name, state, since, turn, turnAt }
     if (before.state === state && before.attentionAt !== undefined) rec.attentionAt = before.attentionAt
     current[address] = rec
     const action = ACTIONS[state]
@@ -163,7 +169,7 @@ function watchTerminals(cwd, config, opts, prev, now) {
   return { current, alerts }
 }
 
-export const terminalMessage = a => `LATIDO: ${a.task} (${a.address}, rama ${a.branch}) ${a.state} -> ${a.action}`
+export const terminalMessage = a => `LATIDO: ${a.task} (${a.address}, branch ${a.branch}) ${a.state} -> ${a.action}`
 
 const noticeKey = (consumer, b) => `${consumer}:${b.name}@${b.sha}`
 
@@ -308,7 +314,7 @@ function pass(cwd, config, opts, stateFile) {
         addEntry(cwd, { kind: 'blocked', from: `heartbeat:${alert.task}`, text: `${alert.state} on ${alert.address} (branch ${alert.branch}) for ${Math.floor((now - alert.since) / MINUTE)} min` })
         alert.rec.attentionAt = now
       } catch (error) {
-        console.error(`heartbeat: no se pudo anotar en ATENCION.md: ${error.message}`)
+        console.error(`heartbeat: could not write to ATENCION.md: ${error.message}`)
       }
     }
     for (const consumer of consumers) {
