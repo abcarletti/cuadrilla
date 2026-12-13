@@ -6,7 +6,9 @@
 // code no longer matches and the guard refuses: integrate the base again, run the check and close again. The record
 // rule is the one of `greenCount`: `kind: 'check'`, `ok`, not `dirty`, same `code` and same `command` as
 // `commands.check` of `cuadrilla.json`. If the merged code is the code of the base (the merge only brings
-// `.coordinacion/` or `docs/`), no check is needed: there is nothing new to check.
+// `.coordinacion/` or `docs/`), no check is needed: there is nothing new to check. Except when it changes what
+// decides what a check is (`GUARDED_PATHS`: the guards, the hooks and the check command): that needs a green check
+// like code does.
 //
 // `--branch <branch>`: run by `task-close.mjs` inside the `merge` lock, so the base cannot move between guard and merge.
 // `--index`: run by the `pre-merge-commit` hook (`git merge --no-ff`) and by `pre-commit` when there is a `MERGE_HEAD`
@@ -25,6 +27,14 @@ import { loadConfig } from './lib/config.mjs'
 import { codeHash, readRuns, runsFile } from './lib/runs.mjs'
 
 const USAGE = 'usage: merge-check-guard.mjs --branch <branch> | --index'
+export const GUARDED_PATHS = ['.coordinacion/scripts', '.coordinacion/hooks', '.coordinacion/cuadrilla.json']
+
+// Does the diff (`git diff <diffArgs>`) touch the guards, the hooks or the configuration?
+function touchesGuards(cwd, ...diffArgs) {
+  const r = spawnSync('git', ['diff', '--name-only', '--no-renames', ...diffArgs, '--', ...GUARDED_PATHS], { cwd, encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(r.stderr?.trim() || `git diff exited with ${r.status}`)
+  return r.stdout.trim() !== ''
+}
 
 // Tree that merging `branch` into `base` would leave. `merge-tree` exits 1 both on a conflict (stdout carries the tree
 // OID and the conflicts) and on a missing branch (empty stdout): only the first is a conflict.
@@ -76,7 +86,7 @@ export function checkBranch(branch, cwd = process.cwd()) {
     const merged = mergeTree(base, branch, top)
     if (merged.conflict) return refusal(1, `${branch} does not merge cleanly into ${base}`, `integrate ${base} into the branch, run the check in its worktree and close again`)
     const code = codeHash(merged.tree, top)
-    if (code === codeHash(base, top)) return result(0, `merge-check-guard: ok (merging ${branch} leaves the same code as ${base}; no check needed)\n`)
+    if (code === codeHash(base, top) && !touchesGuards(top, base, merged.tree)) return result(0, `merge-check-guard: ok (merging ${branch} leaves the same code as ${base}; no check needed)\n`)
     const green = greenRecord(code, top)
     if (!green) {
       return refusal(
@@ -105,7 +115,7 @@ export function checkIndex(cwd = process.cwd()) {
     if (head.stdout.trim() !== base) return result(0)
     const code = codeHash(gitOut(top, 'write-tree'), top)
     const headCode = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: top }).status === 0 ? codeHash('HEAD', top) : null
-    if (code === headCode) return result(0, `merge-check-guard: ok (this merge leaves the same code as ${base}; no check needed)\n`)
+    if (code === headCode && !touchesGuards(top, '--cached', 'HEAD')) return result(0, `merge-check-guard: ok (this merge leaves the same code as ${base}; no check needed)\n`)
     const green = greenRecord(code, top)
     if (!green) {
       return refusal(

@@ -48,6 +48,8 @@ function sandbox(t, { hooks = 'template' } = {}) {
   ok('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'chore: init')
   if (hooks === 'template') {
     fs.cpSync(templates, path.join(repo, '.coordinacion', 'hooks'), { recursive: true })
+    ok('add', '-A')
+    ok('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'chore: hooks')
     ok('config', 'core.hooksPath', '.coordinacion/hooks')
   } else {
     hooks(repo, ok)
@@ -239,4 +241,25 @@ test('focus 2: an own pre-commit that exits early without MERGE_HEAD does not hi
   assert.match(refused.stderr, /no milestone is open/)
   assert.equal(s.openMilestone().status, 0)
   assert.equal(s.commit('src/x.js', 'x\n').status, 0)
+})
+
+test('pre-commit applies the merge check to a squash merge committed on the base', t => {
+  const s = sandbox(t)
+  assert.equal(s.openMilestone().status, 0)
+  s.branchToMerge()
+  s.ok('merge', '--squash', 'feat/x')
+  const refused = s.git('commit', '-q', '-m', 'feat: squash x')
+  assert.equal(refused.status, 1, refused.stderr)
+  assert.match(refused.stderr, /merge refused: no green check/)
+  s.record(codeHash(s.ok('write-tree'), s.repo))
+  const r = s.git('commit', '-q', '-m', 'feat: squash x')
+  assert.equal(r.status, 0, r.stderr)
+})
+
+test('pre-commit does not count markdown at the repository root as code, but does count it deeper', t => {
+  const s = sandbox(t)
+  for (const file of ['README.md', 'AGENTS.md', 'CHANGELOG.md']) assert.equal(s.commit(file, 'x\n', `docs: ${file}`).status, 0, file)
+  const r = s.commit('src/notes.md', 'x\n')
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /no milestone is open/)
 })

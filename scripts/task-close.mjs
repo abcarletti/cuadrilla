@@ -84,7 +84,7 @@ function taskDone(task, cwd) {
   return SIGNAL_CODES[r.signal] ?? 1
 }
 
-async function close(args, cwd) {
+async function close(args, cwd, retry) {
   const pre = preflight(args, cwd)
   if (pre.error) {
     console.error(pre.error.message)
@@ -99,7 +99,6 @@ async function close(args, cwd) {
     return merged.code
   }
   for (const line of merged.lines) console.log(line)
-  const retry = seconds('TASK_CLOSE_RETRY_SECONDS', 30)
   let code = taskDone(args.task, pre.top)
   while (code === 75) {
     console.error(`task-close: task-done exited 75 (a lock it needs is busy); retrying in ${retry} s, holding the merge lock`)
@@ -118,15 +117,17 @@ async function main() {
     console.error(`${USAGE}\nnext: pass --task, --milestone, --branch and --title once each`)
     return 2
   }
+  // Both settings are read before anything else: an invalid one found after the merge would leave it without task-done.
+  const retry = seconds('TASK_CLOSE_RETRY_SECONDS', 30)
+  const wait = seconds('TASK_CLOSE_LOCK_WAIT_SECONDS', 3600)
   const cwd = process.cwd()
   if (args.dryRun) return dryRun(args, cwd)
-  const wait = seconds('TASK_CLOSE_LOCK_WAIT_SECONDS', 3600)
   if (!(await takeLock(cwd, wait))) {
     console.error(`task-close: the merge lock is still busy after ${wait} s\nnext: wait for the other merge to finish (see the lock owner above) and rerun`)
     return 75
   }
   try {
-    return await close(args, cwd)
+    return await close(args, cwd, retry)
   } finally {
     release(LOCK, cwd)
   }

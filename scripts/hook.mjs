@@ -2,10 +2,11 @@
 // project's own hook, runs `node .coordinacion/scripts/hook.mjs <name>`.
 //
 // - pre-merge-commit: the merge lock guard, then the merge check guard on the index.
-// - pre-commit: the merge lock guard; with a MERGE_HEAD (a merge finished with `git commit`), the merge check guard on
-//   the index; without one, in the main tree and on the base branch, it refuses a commit that changes code (paths
-//   outside `.coordinacion/` and `docs/`, the rule of `codeHash`) while no milestone is open (the last milestone line
-//   of estado.md is neither ABIERTO nor REABIERTO).
+// - pre-commit: the merge lock guard; with a MERGE_HEAD (a merge finished with `git commit`) or a SQUASH_MSG (a
+//   `git merge --squash` being committed), the merge check guard on the index; otherwise, in the main tree and on the
+//   base branch, it refuses a commit that changes code (paths outside `.coordinacion/` and `docs/`, the rule of
+//   `codeHash`, except markdown at the repository root such as README.md) while no milestone is open (the last
+//   milestone line of estado.md is neither ABIERTO nor REABIERTO).
 // Without `.coordinacion/cuadrilla.json` it exits 0. Anything it cannot judge in the milestone rule lets the commit
 // through: the hook is a help, not the boundary.
 //
@@ -29,6 +30,16 @@ function git(cwd, ...args) {
 
 const result = (code, out = '', err = '') => ({ code, out, err })
 
+// Code for the milestone rule: what `codeHash` counts, minus markdown at the repository root (README.md, AGENTS.md…).
+const isMilestoneCode = p => isCodePath(p) && !(!p.includes('/') && p.endsWith('.md'))
+
+// Is a merge being committed: a MERGE_HEAD, or the SQUASH_MSG a `git merge --squash` leaves until its commit?
+function mergeInProgress(top) {
+  if (git(top, 'rev-parse', '-q', '--verify', 'MERGE_HEAD') !== null) return true
+  const squash = git(top, 'rev-parse', '--git-path', 'SQUASH_MSG')?.trim()
+  return Boolean(squash) && fs.existsSync(path.resolve(top, squash))
+}
+
 // The refusal message of the milestone rule, or null.
 export function milestoneRefusal(cwd = process.cwd()) {
   try {
@@ -41,7 +52,7 @@ export function milestoneRefusal(cwd = process.cwd()) {
     if (git(top, 'symbolic-ref', '--short', '-q', 'HEAD')?.trim() !== config.baseBranch) return null
     const staged = git(top, 'diff', '--cached', '--name-only', '-z', '--no-renames')
     if (staged === null) return null
-    const code = staged.split('\0').filter(Boolean).filter(isCodePath)
+    const code = staged.split('\0').filter(Boolean).filter(isMilestoneCode)
     if (code.length === 0) return null
     // estado.md as it will be committed; the working copy if it is not in the index.
     const estado = git(top, 'show', `:${ESTADO}`) ?? fs.readFileSync(path.join(top, ESTADO), 'utf8')
@@ -59,7 +70,7 @@ export function runHook(name, cwd = process.cwd()) {
   if (!top || !fs.existsSync(path.join(top, '.coordinacion', 'cuadrilla.json'))) return result(0)
   const lock = lockRefusal(top)
   if (lock) return result(1, '', `${lock}\n`)
-  if (name === 'pre-merge-commit' || git(top, 'rev-parse', '-q', '--verify', 'MERGE_HEAD') !== null) return checkIndex(top)
+  if (name === 'pre-merge-commit' || mergeInProgress(top)) return checkIndex(top)
   const milestone = milestoneRefusal(top)
   return milestone ? result(1, '', `${milestone}\n`) : result(0)
 }

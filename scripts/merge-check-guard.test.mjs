@@ -152,7 +152,7 @@ test('--branch: a branch that only touches .coordinacion/ and docs/ needs no che
   const dir = withRepo(t)
   git(dir, 'checkout', '-q', '-b', 'chore/cuadrilla-update')
   write(dir, '.coordinacion/estado.md', 'new state\n')
-  write(dir, '.coordinacion/scripts/x.mjs', 'export {}\n')
+  write(dir, '.coordinacion/notes.md', 'notes\n')
   write(dir, 'docs/x.md', 'doc\n')
   commit(dir, 'chore: update cuadrilla')
   git(dir, 'checkout', '-q', 'develop')
@@ -275,3 +275,32 @@ test('--index: does not apply in a linked worktree', t => {
   git(wt, 'add', '-A')
   assert.equal(guardRun(wt, '--index').status, 0)
 })
+
+// The guards, the hooks and the check command live in .coordinacion/ but decide what a check is: changing them needs a
+// green check like code does.
+for (const file of ['.coordinacion/scripts/x.mjs', '.coordinacion/hooks/pre-commit', '.coordinacion/cuadrilla.json']) {
+  test(`--branch: a branch that changes ${file} needs a green check even with the same code`, t => {
+    const dir = withRepo(t)
+    git(dir, 'checkout', '-q', '-b', 'chore/guards')
+    write(dir, file, file.endsWith('.json') ? JSON.stringify({ ...CONFIG, areas: ['APP', 'WEB'] }) : 'changed\n')
+    commit(dir, 'chore: guards')
+    git(dir, 'checkout', '-q', 'develop')
+    const r = guardRun(dir, '--branch', 'chore/guards')
+    assert.equal(r.status, 1, r.stdout)
+    assert.match(r.stderr, /no green check/)
+    record(dir, { code: codeHash('develop', dir) })
+    assert.equal(guardRun(dir, '--branch', 'chore/guards').status, 0)
+  })
+
+  test(`--index: a merge that changes ${file} needs a green check even with the same code`, t => {
+    const dir = withRepo(t)
+    git(dir, 'checkout', '-q', '-b', 'chore/guards')
+    write(dir, file, file.endsWith('.json') ? JSON.stringify({ ...CONFIG, areas: ['APP', 'WEB'] }) : 'changed\n')
+    commit(dir, 'chore: guards')
+    git(dir, 'checkout', '-q', 'develop')
+    stageMerge(dir, 'chore/guards')
+    const r = guardRun(dir, '--index')
+    assert.equal(r.status, 1, r.stdout)
+    assert.match(r.stderr, /merge refused: no green check/)
+  })
+}

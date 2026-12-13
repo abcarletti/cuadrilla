@@ -25,7 +25,7 @@ fs.appendFileSync(process.env.DONE_CALLS, process.argv.slice(2).join(' ') + '\\n
 process.exit(code)
 `
 
-function sandbox(t, { doneCodes = [0], green = true } = {}) {
+function sandbox(t, { doneCodes = [0], green = true, hooks = true } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-task-close-')))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const tmp = path.join(dir, 'tmp')
@@ -58,7 +58,7 @@ function sandbox(t, { doneCodes = [0], green = true } = {}) {
   fs.writeFileSync(path.join(main, 'base.txt'), 'base\n')
   git(main, 'add', '-A')
   git(main, 'commit', '-q', '-m', 'chore: first')
-  git(main, 'config', 'core.hooksPath', '.coordinacion/hooks')
+  git(main, 'config', 'core.hooksPath', hooks ? '.coordinacion/hooks' : '/dev/null')
   git(main, 'worktree', 'add', '-q', '-b', 'feat/h1-side', wt, 'main')
   fs.writeFileSync(path.join(wt, 'side.txt'), 'x\n')
   git(wt, 'add', '-A')
@@ -168,4 +168,30 @@ test('a usage error exits 2 with a next: line', t => {
   assert.equal(r.status, 2)
   assert.match(r.stderr, /usage: task-close\.mjs/)
   assert.match(r.stderr, /\nnext: /)
+})
+
+test('without hooks, the guard alone refuses a merge with no green check and frees the lock', t => {
+  const s = sandbox(t, { green: false, hooks: false })
+  const head = s.git(s.main, 'rev-parse', 'HEAD')
+  const r = s.run()
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /merge-check-guard: no green check/)
+  assert.equal(s.git(s.main, 'rev-parse', 'HEAD'), head)
+  assert.equal(s.merges(), '0')
+  assert.equal(s.doneCalls().length, 0)
+  assert.equal(fs.existsSync(s.lockDir()), false)
+})
+
+test('an invalid wait or retry setting exits 2 before taking the lock or merging', t => {
+  const s = sandbox(t)
+  const head = s.git(s.main, 'rev-parse', 'HEAD')
+  for (const over of [{ TASK_CLOSE_RETRY_SECONDS: 'abc' }, { TASK_CLOSE_LOCK_WAIT_SECONDS: '-1' }]) {
+    const r = s.run([], over)
+    assert.equal(r.status, 2, r.stderr)
+    assert.match(r.stderr, /must be a number of seconds/)
+    assert.match(r.stderr, /\nnext: /)
+    assert.equal(s.git(s.main, 'rev-parse', 'HEAD'), head)
+    assert.equal(s.doneCalls().length, 0)
+    assert.equal(fs.existsSync(s.lockDir()), false)
+  }
 })
