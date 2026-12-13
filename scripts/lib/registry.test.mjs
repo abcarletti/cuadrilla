@@ -65,6 +65,13 @@ test('a key touched by the owner is never overwritten; an untouched one follows 
   assert.deepEqual(third.executors.a.levels, { light: 'mine', medium: 'a-m' })
 })
 
+test('a top-level key the owner deleted comes back on the next detect', () => {
+  const first = mergeDetected(emptyRegistry(), proposal(), { exists: () => true }).registry
+  delete first.executors.a.maxParallel
+  const next = mergeDetected(first, proposal(), { exists: () => true }).registry
+  assert.equal(next.executors.a.maxParallel, 3)
+})
+
 test('an executor whose binary is gone is marked missing, not deleted, and comes back when found', () => {
   const first = mergeDetected(emptyRegistry(), proposal(), { exists: () => true }).registry
   const gone = mergeDetected(first, {}, { exists: () => false })

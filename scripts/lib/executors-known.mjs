@@ -115,3 +115,19 @@ export function impeccableInstalled(home) {
     return false
   }
 }
+
+// Proposals of one known binary found on PATH, as `{ <executor id>: <entry> }`. `home` is the home folder (for the
+// installed plugins); `run(args)` runs the binary and returns `{ status, stdout, stderr, error }` like `spawnSync`.
+// Throws when `opencode models` fails, so that `detect` writes nothing rather than marking its providers missing.
+export function proposalsFor(binary, { home, run }) {
+  if (binary === 'claude') return { claude: claudeTemplate({ design: impeccableInstalled(home) }) }
+  if (binary === 'opencode') {
+    const listed = run(['models'])
+    if (listed.status !== 0) {
+      throw new Error(`opencode models failed (${listed.error?.message ?? `exit ${listed.status}`})${listed.stderr ? `: ${listed.stderr.trim()}` : ''}`)
+    }
+    return opencodeTemplates(listed.stdout)
+  }
+  if (binary === 'codex') return { codex: codexTemplate() }
+  return { [binary]: genericTemplate(binary) }
+}

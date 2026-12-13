@@ -35,6 +35,7 @@ export function validateRegistry(registry) {
     if (executor.command !== undefined && typeof executor.command !== 'string') throw bad(`executors.${id}.command must be a string`)
     if (executor.billing !== undefined && !BILLINGS.includes(executor.billing)) throw bad(`executors.${id}.billing must be one of ${BILLINGS.join(', ')}`)
     if (executor.status !== undefined && !STATUSES.includes(executor.status)) throw bad(`executors.${id}.status must be one of ${STATUSES.join(', ')}`)
+    // `levels` is one key as a whole: changing a single level by hand freezes all of them against detect.
     if (executor.levels !== undefined) {
       if (!isPlainObject(executor.levels) || !Object.entries(executor.levels).every(([k, v]) => LEVEL_KEYS.includes(k) && typeof v === 'string' && v !== '')) {
         throw bad(`executors.${id}.levels must map ${LEVEL_KEYS.join('|')} to model names`)
@@ -92,6 +93,7 @@ export function mergeDetected(current, proposals, { exists }) {
     }
     for (const key of DETECTED_KEYS) {
       if (!(key in snapshot)) continue
+      // A key absent from the entry is not touched: a top-level key the owner deleted comes back on the next detect.
       const touched = key in entry && (!entry.detected || !isDeepStrictEqual(entry[key], entry.detected[key]))
       if (touched) {
         if (!isDeepStrictEqual(entry[key], snapshot[key])) changes.push(`= ${id}.${key} kept (changed by hand: ${show(entry[key])}; detect proposes ${show(snapshot[key])})`)

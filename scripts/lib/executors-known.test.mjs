@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { KNOWN_BINARIES, claudeTemplate, codexTemplate, genericTemplate, impeccableInstalled, opencodeTemplates } from './executors-known.mjs'
+import { KNOWN_BINARIES, claudeTemplate, codexTemplate, genericTemplate, impeccableInstalled, opencodeTemplates, proposalsFor } from './executors-known.mjs'
 
 test('the known binaries are the five of the design', () => {
   assert.deepEqual(KNOWN_BINARIES, ['claude', 'opencode', 'codex', 'gemini', 'cursor-agent'])
@@ -71,6 +71,24 @@ test('impeccableInstalled reads the installed plugins of a home folder', () => {
     assert.equal(impeccableInstalled(home), true)
     fs.writeFileSync(path.join(dir, 'installed_plugins.json'), '{not json')
     assert.equal(impeccableInstalled(home), false)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('proposalsFor gives the proposals of each binary and throws when opencode models fails', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-home-'))
+  try {
+    const never = () => { throw new Error('must not run') }
+    assert.deepEqual(Object.keys(proposalsFor('claude', { home, run: never })), ['claude'])
+    assert.ok(!proposalsFor('claude', { home, run: never }).claude.features.includes('design'))
+    assert.equal(proposalsFor('codex', { home, run: never }).codex.status, 'experimental')
+    assert.deepEqual(proposalsFor('gemini', { home, run: never }).gemini.levels, {})
+    const calls = []
+    const ok = args => { calls.push(args); return { status: 0, stdout: 'opencode/deepseek-v4.1-flash-free\n' } }
+    assert.deepEqual(Object.keys(proposalsFor('opencode', { home, run: ok })), ['opencode-opencode'])
+    assert.deepEqual(calls, [['models']])
+    assert.throws(() => proposalsFor('opencode', { home, run: () => ({ status: 1, stdout: '', stderr: 'boom' }) }), /opencode models failed/)
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }

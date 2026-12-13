@@ -1,6 +1,8 @@
 // The dispatch policy (section 5.3 of the design) as code: given the executor registry, a request (role, level, type,
 // milestone, task…), the assignment history of the project and its config, `pick` chooses an executor and a model and
 // fills its command. Pure: no file, clock or process access (`request.now` gives the time).
+// The hard filters (one strong implementation per milestone, review history, maxParallel) run before the independence
+// tier on purpose: an independent but saturated or excluded executor is never chosen; the tier is picked among the rest.
 
 export const LEVELS = ['light', 'medium', 'strong', 'max']
 // The milestone plans write the levels in Spanish; both spellings are accepted.

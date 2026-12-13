@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { CONFIG_FILE, EXECUTOR_ROLES, EXECUTOR_TYPES, loadConfig } from './lib/config.mjs'
 import { effortOf, fillCommand, normalizeLevel, pick } from './lib/dispatch.mjs'
-import { KNOWN_BINARIES, claudeTemplate, codexTemplate, genericTemplate, impeccableInstalled, opencodeTemplates } from './lib/executors-known.mjs'
+import { KNOWN_BINARIES, proposalsFor } from './lib/executors-known.mjs'
 import { loadRegistry, mergeDetected, readHistory, registryPath, saveRegistry, writeHistory } from './lib/registry.mjs'
 
 export const HISTORY_FILE = '.coordinacion/asignaciones.jsonl'
@@ -99,19 +99,14 @@ function detect(args) {
   for (const binary of KNOWN_BINARIES) {
     const found = which(binary)
     if (!found) continue
-    if (binary === 'claude') {
-      proposals.claude = claudeTemplate({ design: impeccableInstalled(os.homedir()) })
-    } else if (binary === 'opencode') {
-      const listed = spawnSync(found, ['models'], { encoding: 'utf8', timeout: 60_000 })
-      if (listed.status !== 0) {
-        process.stderr.write(`opencode models failed (${listed.error?.message ?? `exit ${listed.status}`}); nothing written\n${listed.stderr ?? ''}`)
-        return 1
-      }
-      Object.assign(proposals, opencodeTemplates(listed.stdout))
-    } else if (binary === 'codex') {
-      proposals.codex = codexTemplate()
-    } else {
-      proposals[binary] = genericTemplate(binary)
+    try {
+      Object.assign(proposals, proposalsFor(binary, {
+        home: os.homedir(),
+        run: args => spawnSync(found, args, { encoding: 'utf8', timeout: 60_000 }),
+      }))
+    } catch (error) {
+      process.stderr.write(`${error.message}; nothing written\n`)
+      return 1
     }
   }
   const { registry: merged, changes } = mergeDetected(current, proposals, { exists: binary => which(binary) !== null })
