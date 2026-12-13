@@ -508,6 +508,77 @@ test('rejects an unexplained red with failures on a strict vigent close', () => 
   assert.deepEqual(runClose([milestoneLine, open3Line], { records: [red()] }), [])
 })
 
+// A DONE written for an older merge (task-done --sha): its commit hangs from HEAD, not from the merge.
+test('accepts a DONE whose evidence is an older merge naming the task, and only that', () => {
+  const merge = (over = {}) => ({ subject: 'merge: h2c backend task b9 add the side', parents: ['p1'.padEnd(40, '0'), 'p2'.padEnd(40, '0')], files: [], time: '2026-11-11T12:30:00+01:00', ...over })
+  const doneInfo = { subject: COMMIT_SUBJECT.task(TASK), files: [ESTADO, TASK_JSON], parents: ['d'.repeat(40)], time: '2026-11-11T12:30:00+01:00' }
+  const infoOf = (over = {}) => sha => (sha === COMMIT ? doneInfo : merge(over))
+  assert.deepEqual(run({ infoOf: infoOf() }), [])
+  assert.match(run({ infoOf: infoOf({ subject: 'merge: h2c backend task b10 other' }) })[0], /padre/)
+  assert.match(run({ infoOf: infoOf({ subject: 'feat: not a merge' }) })[0], /padre/)
+  assert.match(run({ infoOf: infoOf({ parents: ['p1'.padEnd(40, '0')] }) })[0], /padre/)
+  assert.match(run({ infoOf: infoOf(), isAncestor: () => false })[0], /padre/)
+})
+
+// covered-by: the covering task must have its DONE after the merge of the covered one.
+const COVERED_JSON = '.coordinacion/evidencias/tareas/ddddddd.json'
+const COVER_JSON = '.coordinacion/evidencias/tareas/eeeeeee.json'
+const COVERED = 'BACKEND TASK B8'
+const coveredLine = `${COVERED} DONE ${AT} ddddddd covered-by ${TASK}`
+const coverLine = `${TASK} DONE ${AT} eeeeeee`
+const coveredFiles = {
+  [COVERED_JSON]: taskEvidence({ task: COVERED, sha: 'd'.repeat(40), screens: true, e2e: { coveredBy: TASK } }),
+  [COVER_JSON]: taskEvidence({ sha: 'e'.repeat(40) }),
+}
+const coveredInfos = {
+  k1: { subject: COMMIT_SUBJECT.task(COVERED), files: [ESTADO, COVERED_JSON], parents: ['d'.repeat(40)] },
+  k2: { subject: COMMIT_SUBJECT.task(TASK), files: [ESTADO, COVER_JSON], parents: ['e'.repeat(40)] },
+}
+const runCovered = ({ lines = [coveredLine, coverLine], commits = { [coveredLine]: 'k1', [coverLine]: 'k2' }, isAncestor = () => true, evidence = {}, ...over } = {}) =>
+  runOpen({ lines, evidence: { ...coveredFiles, ...evidence }, commits, infos: coveredInfos, isAncestor, ...over })
+
+test('a covered-by DONE needs a covering DONE after the merge of the covered task', () => {
+  assert.deepEqual(runCovered(), [])
+  // The covering task has no DONE line, or it was written before the merge of the covered task.
+  assert.match(runCovered({ lines: [coveredLine] }).join('\n'), /covered-by.*no DONE/)
+  assert.match(runCovered({ isAncestor: (a, b) => !(a === 'd'.repeat(40) && b === 'k2') }).join('\n'), /covered-by.*not after the merge/)
+})
+
+test('the red e2e of a covered task does not count as an unexplained red of a strict close', () => {
+  const lines = [openLine, coveredLine, coverLine, milestoneLine]
+  const commits = { [openLine]: 'o1', [coveredLine]: 'k1', [coverLine]: 'k2', [milestoneLine]: 'o2' }
+  const infos = { o1: open1Info, o2: closeInfo, ...coveredInfos }
+  const red = (over = {}) => ({ v: 1, id: 'r1', at: '2026-11-11T11:00:50.000Z', kind: 'e2e', sha: 'd'.repeat(40), code: `code-of-${SHA}`, ok: false, dirty: false, failures: ['e2e/a.spec.ts'], unidentified: [], ...over })
+  const check = records => validateWith({
+    lines,
+    files: { [OPEN_JSON]: openEvidence(), [MILESTONE_JSON]: v2Close(), ...coveredFiles },
+    commits: line => commits[line] ?? null,
+    infoOf: sha => ({ time: '2026-11-11T12:30:00+01:00', ...infos[sha] }),
+    changedPaths: () => [],
+    records,
+  })
+  assert.deepEqual(check([red()]), [])
+  // Another red e2e (not on the merge of the covered task) still counts.
+  assert.match(check([red({ sha: 'f'.repeat(40) })]).join('\n'), /sin explicar/)
+})
+
+// M1: a task merge of an open milestone without its DONE line.
+test('rejects a merge of an open milestone that has no DONE line', () => {
+  const commits = { [openLine]: 'o1', [taskLine]: 'o5' }
+  const infos = { o1: open1Info, o5: { subject: COMMIT_SUBJECT.task(TASK), files: [ESTADO, TASK_JSON], parents: [SHA] } }
+  const asked = []
+  const mergesSince = commit => (asked.push(commit), ['merge: h2c backend task b9 add the side', 'merge: h2c backend task b10 forgotten', 'merge: h1 backend task b7 of another milestone', 'feat: not a merge'])
+  const errors = runOpen({ lines: [openLine, taskLine], commits, infos, mergesSince })
+  assert.equal(errors.length, 1, errors.join('\n'))
+  assert.match(errors[0], /merge: h2c backend task b10/)
+  assert.match(errors[0], /no DONE line/)
+  assert.doesNotMatch(errors[0], /b9|b7/)
+  assert.deepEqual(asked, ['o1'])
+  // Without the merge in the log, or with the milestone closed, nothing to say.
+  assert.deepEqual(runOpen({ lines: [openLine, taskLine], commits, infos, mergesSince: () => ['merge: h2c backend task b9 x'] }), [])
+  assert.deepEqual(runOpen({ lines: [openLine, milestoneLine], commits: { [openLine]: 'o1', [milestoneLine]: 'o2' }, infos: { o1: open1Info, o2: closeInfo }, mergesSince: () => assert.fail('a closed milestone is not asked') }), [])
+})
+
 // De punta a punta, sobre un repositorio git temporal con los scripts copiados a `.coordinacion/scripts/`.
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const gitEnv = {

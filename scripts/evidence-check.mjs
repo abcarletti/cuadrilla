@@ -15,6 +15,9 @@
 //     apertura se recalcula aunque lo escribiera un task-done antiguo (desde 0.3.1, task-done solo corre en la base).
 //   - Un resultado pendiente de H0 (`{ pending }`) de un DONE o CERRADO vale si el comando estaba a null en el
 //     cuadrilla.json del commit de su línea (o ese commit no tiene uno válido): configurarlo después no lo invalida.
+//   - Un DONE puede ir de un merge anterior a su commit (`task-done --sha`) y puede terminar en `covered-by <tarea>`: la
+//     otra tarea debe tener DONE posterior al merge, y el e2e rojo de la cubierta queda explicado.
+//   - Cada merge `merge: <hito> <área> task <id>` de un hito abierto (desde su apertura) necesita su línea DONE.
 //   - Para cada CERRADO vigente y estricto (posterior a la primera apertura): sin código nuevo entre su commit y el
 //     final de su tramo, y sin ejecuciones en rojo con pruebas identificadas sobre su código que nadie haya
 //     explicado. La memoria de ejecuciones está en `<git common dir>/cuadrilla/runs.jsonl`. La salida es
@@ -32,8 +35,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, validateConfig } from './lib/config.mjs'
-import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, milestoneState, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, touchesE2E } from './lib/evidence.mjs'
-import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems } from './lib/closes.mjs'
+import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
+import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
 import { changedPaths, lineCommit } from './lib/status-commit.mjs'
 
@@ -47,14 +50,24 @@ function sameSet(a, b) {
 
 export { parsePorcelain } from './lib/evidence.mjs'
 
+// Is the evidence anchored to the commit of its line: the merge is its only parent, or (a DONE written later by
+// `task-done --sha`) an older merge that names the task and is an ancestor of that parent.
+function anchoredAt(kind, label, evidence, info, commitInfo, isAncestor) {
+  if (info.parents.length !== 1) return false
+  if (info.parents[0] === evidence.sha) return true
+  if (kind !== 'DONE' || typeof evidence.sha !== 'string' || !isAncestor(evidence.sha, info.parents[0])) return false
+  const merge = commitInfo(evidence.sha)
+  return merge.parents.length === 2 && merge.subject.startsWith('merge:') && mergeNamesTask(merge.subject, label)
+}
+
 // Problemas del commit que introdujo la línea.
-function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPaths) {
+function commitProblems({ label, kind }, evidence, evidenceFile, info, changedPaths, commitInfo, isAncestor) {
   const problems = []
   const subject = commitSubject(label, kind)
   if (info.subject !== subject) problems.push(`el asunto del commit es «${info.subject}», no «${subject}»`)
   if (!sameSet(info.files, [ESTADO, evidenceFile])) problems.push(`el commit toca los ficheros ${info.files.join(', ')}; solo debe tocar ${ESTADO} y ${evidenceFile}`)
   if (kind !== 'CERRADO') {
-    if (info.parents.length !== 1 || info.parents[0] !== evidence.sha) problems.push(`el único padre del commit debe ser ${evidence.sha}`)
+    if (info.parents.length !== 1 || !anchoredAt(kind, label, evidence, info, commitInfo, isAncestor)) problems.push(`el único padre del commit debe ser ${evidence.sha}`)
   } else {
     const outside = changedPaths(evidence.sha, info.commit).filter(isCodePath)
     if (outside.length > 0) problems.push(`entre la evidencia y su commit cambió código fuera de .coordinacion/ y docs/: ${outside.join(', ')}`)
@@ -101,6 +114,7 @@ export function validateWithNotes({
   codeOf,
   records,
   commitExists,
+  mergesSince = () => [],
 }) {
   const errors = []
   const commits = new Map()
@@ -152,12 +166,13 @@ export function validateWithNotes({
       continue
     }
     const commit = lineCommit(line)
+    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, isAncestor }) : []
     // Un pendiente de H0 se valida con el cuadrilla.json del commit que escribió la línea y su evidencia (null si no lo
     // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
     // Solo esa regla; el resto, con la configuración de hoy. Una línea sin commitear usa la de hoy, que es la que se
     // commiteará. Solo se lee si hay algún pendiente.
     const pendingConfig = commit !== null && pendingKeys(evidence).length > 0 ? configAt(commit) : config
-    let problems = checkEvidence(line, evidence, config, { pendingConfig })
+    let problems = [...checkEvidence(line, evidence, config, { pendingConfig }), ...coveredProblems]
     if (kind === 'ABIERTO' || kind === 'REABIERTO') {
       // ABIERTO solo abre un hito sin líneas anteriores; REABIERTO solo reabre un CERRADO.
       const before = milestoneState(entries.filter(e => e.index < position), label)
@@ -173,26 +188,48 @@ export function validateWithNotes({
       if (!sameSet(dirtyPaths, [ESTADO, file])) problems.push(`línea sin commit propio (¿entró en un merge o a mano?): el árbol tampoco tiene exactamente ${ESTADO} y ${file} modificados`)
     } else {
       const info = { ...commitInfo(commit), commit }
-      if (problems.length === 0) problems = commitProblems(m.groups, evidence, file, info, changedPaths)
+      if (problems.length === 0) problems = commitProblems(m.groups, evidence, file, info, changedPaths, commitInfo, isAncestor)
       // La evidencia es la que escribió el commit de su línea, no otra editada después.
       if (readRaw(file) !== evidenceAt(commit, file)) problems.push(`evidencia modificada después del commit de su línea: ${file}`)
       // Solo si el commit de la línea cuelga del merge de la evidencia: así `evidence.sha` es un commit real.
       // `screens` se recalcula en todo DONE cuyo commit no es ancestro del de la primera apertura: lo que entró en la
       // rama después de ella, también desde una rama que salió antes y se mergeó después. Los ancestros de la apertura
       // los escribió un task-done de otra versión (decisión 9). Se decide por commits, no por la posición de la línea.
-      if (kind === 'DONE' && openingCommit !== null && !isAncestor(commit, openingCommit) && info.parents.length === 1 && info.parents[0] === evidence.sha) {
+      if (kind === 'DONE' && openingCommit !== null && !isAncestor(commit, openingCommit) && anchoredAt(kind, label, evidence, info, commitInfo, isAncestor)) {
         problems.push(...screensProblems(evidence, configAt(commit), commitInfo, changedPaths))
       }
     }
     if (problems.length > 0) errors.push(`${line}\n  ${problems.join('\n  ')}`)
   }
   const readEvidenceOf = entry => readEvidence(evidencePath(entry.label, entry.kind, entry.sha.slice(0, 7)))
+  // A task merged under an open milestone needs its DONE line (a closed milestone is judged by close-milestone).
+  for (const label of openMilestones(entries)) {
+    const commit = lineCommit(openingEntry(entries, label).line)
+    if (commit === null) continue
+    const log = mergesSince(commit).filter(subject => subject.startsWith(`merge: ${label.toLowerCase()} `))
+    for (const merge of tasksWithoutDone(allLines.join('\n'), log)) {
+      const [, , area, , id] = merge.split(' ')
+      errors.push(`${merge} has no DONE line in ${ESTADO}\n  next: node .coordinacion/scripts/task-done.mjs --task "${area.toUpperCase()} TASK ${id.toUpperCase()}" --sha <the merge commit> (HOTFIX instead of TASK for a hotfix)`)
+    }
+  }
   const codePathsBetween = (a, b) => changedPaths(a, b).filter(isCodePath)
   errors.push(...codeAfterCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, codePathsBetween }))
+  // A red e2e of a task registered covered-by another one is explained once the covering DONE follows it.
+  records = withCoveredNotes({ entries, readEvidence: readEvidenceOf, records })
   errors.push(...redRunProblems({ entries, readEvidence: readEvidenceOf, codeOf, records }))
   const strict = strictCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists })
   errors.push(...strict.problems)
   return { errors, notes: strict.notes }
+}
+
+// Problems of a `covered-by` line: the covering task needs a DONE line whose commit comes after the merge of this task.
+function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCommit, isAncestor }) {
+  const covering = entries.findLast(e => e.kind === 'DONE' && e.label === coveredBy)
+  if (!covering) return [`${label} is covered-by ${coveredBy}, which has no DONE line`]
+  const coveringCommit = lineCommit(covering.line)
+  if (coveringCommit === null || commit === null || typeof evidence.sha !== 'string') return []
+  if (!isAncestor(evidence.sha, coveringCommit)) return [`${label} is covered-by ${coveredBy}, whose DONE is not after the merge of ${label} (${evidence.sha.slice(0, 7)})`]
+  return []
 }
 
 // Líneas de estado.md de antes del marcador.
@@ -284,6 +321,7 @@ function main() {
     },
     codeOf: sha => codeHash(sha),
     records,
+    mergesSince: commit => git(['log', '--first-parent', '--merges', '--format=%s', `${commit}..HEAD`]).split('\n').filter(Boolean),
     commitExists: sha => {
       try {
         git(['cat-file', '-e', `${sha}^{commit}`])

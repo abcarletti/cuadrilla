@@ -56,9 +56,11 @@ const areaPattern = areas => areas.map(escapeRegex).join('|')
 // ABIERTO y REABIERTO (sin anotación) y CERRADO solo valen con etiqueta de hito (lo comprueba checkEvidence y filtra
 // statusEntries), y DONE solo con etiqueta de tarea. Un CERRADO puede llevar la anotación ` (pendiente de H0: e2e, stress)` (solo lo pendiente, en ese orden):
 // close-milestone la escribe cuando un comando está a null en la configuración. Un DONE no la admite.
+// A DONE (only a DONE, see checkEvidence) may end with ` covered-by <AREA> (TASK|HOTFIX) <id>`: the task had a red e2e that
+// another task, already DONE, fixed.
 export function statusLineRegex(areas) {
   return new RegExp(
-    `^(?<label>(?:${areaPattern(areas)}) (?:TASK|HOTFIX) [A-Za-z0-9-]+|H\\d+[A-Z]?) (?<kind>DONE|CERRADO|ABIERTO|REABIERTO)(?<pending>(?<=CERRADO) \\(pendiente de H0: (?:e2e, stress|e2e|stress)\\))? (?<at>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}) (?<sha>[0-9a-f]{7,40})$`,
+    `^(?<label>(?:${areaPattern(areas)}) (?:TASK|HOTFIX) [A-Za-z0-9-]+|H\\d+[A-Z]?) (?<kind>DONE|CERRADO|ABIERTO|REABIERTO)(?<pending>(?<=CERRADO) \\(pendiente de H0: (?:e2e, stress|e2e|stress)\\))? (?<at>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}) (?<sha>[0-9a-f]{7,40})(?: covered-by (?<coveredBy>(?:${areaPattern(areas)}) (?:TASK|HOTFIX) [A-Za-z0-9-]+))?$`,
   )
 }
 
@@ -97,6 +99,9 @@ export function pendingKeys(evidence) {
 // el pendiente vale.
 function runOrPending(evidence, config, key) {
   if (pendingKeys(evidence).includes(key)) return config === null || config.commands[key] === null
+  // A task whose red e2e was fixed by another one (`covered-by`); checkEvidence ties it to the line and evidence-check
+  // to the covering DONE.
+  if (key === 'e2e' && typeof evidence.e2e?.coveredBy === 'string') return true
   return runPassed(evidence[key])
 }
 
@@ -133,7 +138,7 @@ function v2Problems(evidence) {
 export function checkEvidence(line, evidence, config, { pendingConfig = config } = {}) {
   const m = statusLineRegex(config.areas).exec(line)
   if (!m) return [`línea de estado mal formada: ${line}`]
-  const { label, kind, at, sha, pending } = m.groups
+  const { label, kind, at, sha, pending, coveredBy } = m.groups
   if (!kindFitsLabel(kind, label)) return [`tipo de línea incompatible con la etiqueta: ${line}`]
   const problems = []
   const [evidenceKind, field] = EVIDENCE_OF[kind]
@@ -145,6 +150,13 @@ export function checkEvidence(line, evidence, config, { pendingConfig = config }
   if (evidence.recordedAt !== at) problems.push(`recordedAt de la evidencia (${evidence.recordedAt}) difiere de la línea (${at})`)
   if (kind === 'DONE' && evidence.screens === true && !runOrPending(evidence, pendingConfig, 'e2e')) {
     problems.push('la tarea toca pantallas y su e2e no está en verde ni pendiente (H0)')
+  }
+  // A covered-by line and the e2e result of its evidence say the same task, and only a DONE can be covered.
+  const evidenceCover = evidence.e2e?.coveredBy
+  if (coveredBy !== undefined && kind !== 'DONE') problems.push(`covered-by only goes on a DONE line: ${line}`)
+  if (coveredBy === label) problems.push('a task cannot be covered-by itself')
+  if (kind === 'DONE' && (coveredBy ?? null) !== (evidenceCover ?? null)) {
+    problems.push(`covered-by of the line (${coveredBy ?? 'none'}) differs from e2e.coveredBy of the evidence (${evidenceCover ?? 'none'})`)
   }
   if (kind === 'REABIERTO') {
     if (typeof evidence.closedSha !== 'string' || !/^[0-9a-f]{40}$/.test(evidence.closedSha)) problems.push('closedSha de la evidencia debe ser un sha de 40 caracteres hexadecimales')
@@ -186,11 +198,12 @@ export function commitSubject(label, kind) {
 const ANSI = /\u001b\[[0-9;]*m/g
 
 function count(output, word) {
-  const m = new RegExp(`^(?:[^\\s:]+:[^\\s:]+:)?\\s*(\\d+) ${word}\\b`, 'm').exec(output.replace(ANSI, ''))
-  return m ? Number(m[1]) : 0
+  // Every summary counts (one per package under turbo, for example), not only the first.
+  const matches = output.replace(ANSI, '').matchAll(new RegExp(`^(?:[^\\s:]+:[^\\s:]+:)?\\s*(\\d+) ${word}\\b`, 'gm'))
+  return [...matches].reduce((sum, m) => sum + Number(m[1]), 0)
 }
 
-// Resumen de la salida de Playwright; lo que no aparece vale 0.
+// Resumen de la salida de Playwright, sumando todos los resúmenes que haya; lo que no aparece vale 0.
 export function parseE2E(output) {
   return { passed: count(output, 'passed'), skipped: count(output, 'skipped'), failed: count(output, 'failed'), flaky: count(output, 'flaky') }
 }
@@ -227,9 +240,31 @@ export function statusEntries(lines, areas) {
   const entries = []
   lines.forEach((line, index) => {
     const m = re.exec(line)
-    if (m && kindFitsLabel(m.groups.kind, m.groups.label)) entries.push({ index, line, label: m.groups.label, kind: m.groups.kind, at: m.groups.at, sha: m.groups.sha })
+    if (m && kindFitsLabel(m.groups.kind, m.groups.label)) entries.push({ index, line, label: m.groups.label, kind: m.groups.kind, at: m.groups.at, sha: m.groups.sha, ...(m.groups.coveredBy === undefined ? {} : { coveredBy: m.groups.coveredBy }) })
   })
   return entries
+}
+
+// Does the merge subject name this task? `APP TASK B9` needs `app task b9` between spaces or at an end.
+// `task` already fits /^[A-Z0-9-]+ (TASK|HOTFIX) [A-Za-z0-9-]+$/: it has no RegExp special characters.
+export function mergeNamesTask(subject, task) {
+  return new RegExp(`(?:^|\\s)${task.toLowerCase()}(?:\\s|$)`).test(subject)
+}
+
+// The task merges of `log` (subjects shaped `merge: <h> <area> task|hotfix <id> <title>`) whose task has no DONE line in
+// estado.md (covered-by lines count): each as `merge: <h> <area> task <id>`. The caller scopes `log` to the milestone.
+export function tasksWithoutDone(estado, log) {
+  const done = new Set()
+  for (const line of estado.split('\n')) {
+    const m = /^[\s*-]*([A-Z0-9-]+ (?:TASK|HOTFIX) [A-Za-z0-9-]+) DONE\b/.exec(line)
+    if (m) done.add(m[1].toLowerCase())
+  }
+  const missing = []
+  for (const subject of log) {
+    const m = /^merge: (h\d+[a-z]?) ([a-z0-9-]+ (?:task|hotfix) [a-z0-9-]+)(?:\s|$)/.exec(subject)
+    if (m && !done.has(m[2])) missing.push(`merge: ${m[1]} ${m[2]}`)
+  }
+  return missing
 }
 
 const MILESTONE_KINDS = ['ABIERTO', 'REABIERTO', 'CERRADO']
