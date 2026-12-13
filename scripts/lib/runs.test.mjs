@@ -401,9 +401,26 @@ test('codeHash ignores every entry of CODE_EXEMPT, whatever the list holds', t =
   }
 })
 
-test('unresolvedReds ignores a red run on a dirty tree', () => {
-  const red = rec({ id: 'R', ok: false, code: 'X', at: T1, failures: ['a'], dirty: true })
-  assert.deepEqual(unresolvedReds([red], opts), [])
+test('unresolvedReds keeps a dirty red that identifies a test and ignores one that does not', () => {
+  const dirty = rec({ id: 'R', ok: false, code: 'X', at: T1, failures: ['a'], dirty: true })
+  assert.deepEqual(unresolvedReds([dirty], opts).map(r => r.missing), [['a']])
+  assert.deepEqual(unresolvedReds([dirty, repeat({ target: 'a', at: T2 })], opts).map(r => r.missing), [])
+  assert.deepEqual(unresolvedReds([rec({ id: 'N', ok: false, code: 'X', at: T1, failures: [], dirty: true })], opts), [])
+  // a dirty red on the closing code is still debt: it was never a verdict on committed code
+  assert.equal(unresolvedReds([{ ...dirty, code: 'C' }], opts).length, 1)
+})
+
+test('unresolvedReds asks a stress red for a repeat with its seed', () => {
+  const red = rec({ id: 'S', kind: 'stress', ok: false, code: 'X', at: T1, failures: ['a'], seed: '42' })
+  const result = unresolvedReds([red], opts)
+  assert.deepEqual(result[0].seeds, { a: ['42'] })
+  const missing = records => unresolvedReds(records, opts).map(r => r.missing)
+  assert.deepEqual(missing([red, repeat({ target: 'a', at: T2 })]), [['a']])
+  assert.deepEqual(missing([red, repeat({ target: 'a', at: T2, seed: '7' })]), [['a']])
+  assert.deepEqual(missing([red, repeat({ target: 'a', at: T2, seed: '42' })]), [])
+  // a red without seed, or a check red, settles as before
+  assert.deepEqual(missing([{ ...red, seed: undefined }, repeat({ target: 'a', at: T2 })]), [])
+  assert.deepEqual(missing([{ ...red, kind: 'check' }, repeat({ target: 'a', at: T2 })]), [])
 })
 
 test('unresolvedReds does not settle a block failure with a green check on the same code', () => {

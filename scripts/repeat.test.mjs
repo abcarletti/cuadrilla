@@ -338,3 +338,57 @@ test('--pending refuses a milestone that is not open with exit code 2', t => {
   assert.equal(result.status, 2, result.stdout + result.stderr)
   assert.match(result.stderr, /H1 no está abierto/)
 })
+
+test('repeatCommand fills {seed} and refuses an unsafe seed or a missing one', () => {
+  assert.equal(repeatCommand('node:a.test.mjs', 'node --test --seed={seed} {file}', 3, '42').command, 'node --test --seed=42 a.test.mjs')
+  assert.throws(() => repeatCommand('node:a.test.mjs', 'x {seed}', 3, '4 2'), /seed/)
+  assert.throws(() => repeatCommand('node:a.test.mjs', 'x {seed}', 3, null), /seed/)
+  assert.equal(repeatCommand('node:a.test.mjs', 'x {file}', 3, null).command, 'x a.test.mjs')
+})
+
+test('--seed without {seed} in the template exits 2 with a next: line', t => {
+  const { dir } = repo(t)
+  const result = repeatIn(dir, ['--id', 'node:t.test.mjs', '--seed', '42'])
+  assert.equal(result.status, 2, result.stdout + result.stderr)
+  assert.match(result.stderr, /no \{seed\}/)
+  assert.match(result.stderr, /next: this runner template has no \{seed\}; add it to repeat\.node/)
+  assert.equal(records(dir).length, 0)
+})
+
+test('--id --seed passes the seed to the command and records it', t => {
+  const { dir } = repo(t, { repeat: { node: 'echo seed={seed} {file}' } })
+  const result = repeatIn(dir, ['--id', 'node:t.test.mjs', '--seed', '42'])
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /seed=42 t\.test\.mjs/)
+  assert.equal(records(dir)[0].seed, '42')
+  assert.equal(records(dir)[0].command, 'echo seed=42 t.test.mjs')
+})
+
+test('--pending lists a stress red with its seed; only a repeat with that seed settles it', t => {
+  const { dir, git } = repo(t, { repeat: { node: 'echo seed={seed} {file}' } })
+  assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  writeRed(dir, git, 'stress-rojo', ['node:t.test.mjs'], { kind: 'stress', seed: '42' })
+  const listed = repeatIn(dir, ['--pending', '--milestone', 'H1', '--list'])
+  assert.match(listed.stdout, /node:t\.test\.mjs.*seed 42/)
+  // a repeat without the seed does not settle it
+  const plain = repeatIn(dir, ['--id', 'node:t.test.mjs', '--seed', '7'])
+  assert.equal(plain.status, 0, plain.stdout + plain.stderr)
+  assert.match(repeatIn(dir, ['--pending', '--milestone', 'H1', '--list']).stdout, /seed 42/)
+  // --pending replays it with the stored seed
+  const pending = repeatIn(dir, ['--pending', '--milestone', 'H1'])
+  assert.equal(pending.status, 0, pending.stdout + pending.stderr)
+  assert.match(pending.stdout, /seed=42 t\.test\.mjs/)
+  assert.doesNotMatch(repeatIn(dir, ['--pending', '--milestone', 'H1', '--list']).stdout, /node:t\.test\.mjs/)
+})
+
+test('--pending counts a dirty red that identifies a test', t => {
+  const { dir, git } = repo(t)
+  assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  writeRed(dir, git, 'sucio', ['node:t.test.mjs'], { dirty: true })
+  assert.match(repeatIn(dir, ['--pending', '--milestone', 'H1', '--list']).stdout, /node:t\.test\.mjs/)
+})
+
+test('--seed is refused with --pending', t => {
+  const { dir } = repo(t)
+  assert.equal(repeatIn(dir, ['--pending', '--milestone', 'H1', '--seed', '1']).status, 2)
+})

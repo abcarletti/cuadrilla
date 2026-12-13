@@ -428,14 +428,16 @@ export function unexplainedReds(records, code) {
 //     descendiente y con otro `code`: un verde sobre el mismo código demuestra que no era determinista, y eso hay
 //     que explicarlo;
 //   - el resto: cada prueba necesita una repetición en verde de `repeatTimes` veces sobre `code`, posterior al rojo.
+// A red on a dirty tree that identifies tests is debt too (it was never a verdict on committed code), even on the
+// closing code. A stress red with a stored seed is settled only by a repeat with that same seed (`seeds`: id -> seeds).
 export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor }) {
   const result = []
   for (const run of records) {
-    if (!isRun(run) || run.ok !== false || run.dirty || run.code === code) continue
+    if (!isRun(run) || run.ok !== false || (!run.dirty && run.code === code)) continue
     if (new Date(run.at) < since || explanationOf(records, run.id) !== null) continue
     const failures = run.failures ?? []
     if (failures.length === 0) {
-      if (run.flaky) result.push({ run, missing: [], block: false, flaky: true })
+      if (run.flaky && !run.dirty) result.push({ run, missing: [], block: false, flaky: true })
       continue
     }
     const later = r => r.ok === true && !r.dirty && new Date(r.at) > new Date(run.at)
@@ -444,8 +446,9 @@ export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds
       if (!settled) result.push({ run, missing: [], block: true, flaky: false })
       continue
     }
-    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes))
-    if (missing.length > 0) result.push({ run, missing, block: false, flaky: false })
+    const seed = run.kind === 'stress' && run.seed !== undefined ? String(run.seed) : null
+    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes && (seed === null || String(r.seed) === seed)))
+    if (missing.length > 0) result.push({ run, missing, block: false, flaky: false, seeds: Object.fromEntries(missing.map(id => [id, seed === null ? [] : [seed]])) })
   }
   return result
 }
