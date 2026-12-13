@@ -1,7 +1,8 @@
 // Latido sin tokens: avisa de las ramas de tarea paradas. Una rama cuenta como parada si no es la rama base ni una
 // de `keepBranches`, no está mergeada (o está mergeada pero conserva un worktree vivo) y su última actividad (el
 // commit o el reflog más reciente) tiene al menos `heartbeat.staleMinutes` minutos. NUNCA toca el repositorio: solo
-// escribe su estado en `<git common dir>/cuadrilla/heartbeat.json`.
+// escribe su estado en `<git common dir>/cuadrilla/heartbeat.json`; solo cuando un `escalate` queda sin atender,
+// `attention.mjs` anota además en `.coordinacion/ATENCION.md` del árbol principal.
 //
 // Uso: node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> | --herdr <agente> | --exit-on-stale --as <nombre>)...
 //        [--branch <rama>]... [--once]
@@ -9,12 +10,16 @@
 // él. `--branch` limita las ramas vigiladas. Cada `heartbeat.everyMinutes` minutos hace una pasada; `--once` hace solo
 // una. Avisa por `hc send`, `herdr agent prompt` o, con `--exit-on-stale`, imprimiendo el mensaje y saliendo con 1 al
 // terminar la pasada. No repite la misma rama y commit al mismo consumidor antes de `heartbeat.repeatMinutes`.
+// Además vigila los terminales de Herdr etiquetados `cuadrilla.task` y `cuadrilla.branch` (vía `hc`, o el ejecutable de
+// `CUADRILLA_HC`): estados working, waiting-permission, stalled y zombie; un `escalate` sin atender tras
+// `heartbeat.repeatMinutes` se anota con `attention.mjs add --kind blocked`.
 // Salida: 0 bien (o nada parado), 1 con `--exit-on-stale` y ramas paradas, 2 uso o estado incorrecto.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isKept, listWorktrees } from './clean-check.mjs'
+import { addEntry } from './attention.mjs'
 import { loadConfig } from './lib/config.mjs'
 import { runsDir } from './lib/runs.mjs'
 
@@ -74,6 +79,97 @@ export function listBranches(cwd, config, only = []) {
 export function staleBranches(branches, { now, staleMs }) {
   return branches.filter(b => (!b.merged || b.worktree !== null) && now - b.lastActivity >= staleMs)
 }
+
+const HC = () => process.env.CUADRILLA_HC || 'hc'
+export const PERMISSION_PATTERN = /(allow|approve|permission|permiso|\[y\/n\])/i
+const ACTIONS = { stalled: 'nudge', 'waiting-permission': 'escalate', zombie: 'escalate' }
+
+// Run `hc` with loose arguments. → stdout, or null if it is missing or fails (terminals are then simply not watched).
+function hc(args) {
+  try {
+    return execFileSync(HC(), args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: SEND_TIMEOUT_MS, maxBuffer: 1 << 26 })
+  } catch {
+    return null
+  }
+}
+
+const hcJson = args => {
+  const out = hc(args)
+  if (out === null) return null
+  try {
+    return JSON.parse(out)
+  } catch {
+    return null
+  }
+}
+
+// Pure: state of one terminal. `detail` is `hc get --json`, `screen` the last lines of `hc read`, `lastChange` the ms of
+// the latest commit or turn change. → 'working' | 'waiting-permission' | 'stalled' | 'zombie' | 'ok'.
+export function classifyTerminal({ detail, screen, merged, lastChange, now, staleMs }) {
+  if (detail.state !== 'live') return merged ? 'ok' : 'zombie'
+  if (detail.status?.state === 'working') return 'working'
+  if (PERMISSION_PATTERN.test(screen)) return 'waiting-permission'
+  if (now - lastChange >= staleMs) return 'stalled'
+  return 'ok'
+}
+
+// Branch facts for a terminal: { sha, lastActivity, merged } or null if the branch does not exist.
+function branchFacts(cwd, config, name) {
+  let sha
+  try {
+    sha = git(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]).trim()
+  } catch {
+    return null
+  }
+  const committed = Number(git(cwd, ['log', '-1', '--format=%ct', sha]).trim()) * 1000
+  return { sha, lastActivity: Math.max(committed, reflogActivity(cwd, name)), merged: isMerged(cwd, sha, config.baseBranch) }
+}
+
+// Watch the labelled terminals. `prev` is the `terminals` map of the last pass. → { current, alerts } where `alerts` are
+// { key, address, task, branch, state, action, since, unattended }.
+function watchTerminals(cwd, config, opts, prev, now) {
+  const listing = hcJson(['ls', '--all', '--json'])
+  const alerts = []
+  // A failed or malformed listing says nothing about the terminals: keep what the last pass knew.
+  if (!listing || !Array.isArray(listing.terminals)) return { current: prev, alerts }
+  const current = {}
+  const staleMs = config.heartbeat.staleMinutes * MINUTE
+  const repeatMs = config.heartbeat.repeatMinutes * MINUTE
+  for (const { address, turn } of listing.terminals) {
+    const detail = hcJson(['get', address, '--json'])
+    if (detail === null) {
+      if (prev[address]) current[address] = prev[address]
+      continue
+    }
+    const task = detail?.labels?.['cuadrilla.task']
+    const name = detail?.labels?.['cuadrilla.branch']
+    if (!task || !name) continue
+    if (opts.branches.length > 0 && !opts.branches.includes(name)) continue
+    const facts = branchFacts(cwd, config, name)
+    if (facts === null && detail.state !== 'live') continue
+    const before = prev[address] ?? {}
+    const turnAt = before.turn === turn && before.turnAt !== undefined ? before.turnAt : now
+    const screen = detail.state === 'live' && detail.status?.state !== 'working' ? (hc(['read', address]) ?? '').split('\n').slice(-40).join('\n') : ''
+    const state = classifyTerminal({
+      detail,
+      screen,
+      merged: facts?.merged ?? true,
+      lastChange: Math.max(facts?.lastActivity ?? 0, turnAt),
+      now,
+      staleMs,
+    })
+    const since = before.state === state ? before.since : now
+    const rec = { task, branch: name, state, since, turn, turnAt }
+    if (before.state === state && before.attentionAt !== undefined) rec.attentionAt = before.attentionAt
+    current[address] = rec
+    const action = ACTIONS[state]
+    if (!action) continue
+    alerts.push({ address, task, branch: name, state, action, since, unattended: action === 'escalate' && now - since >= repeatMs && rec.attentionAt === undefined, rec })
+  }
+  return { current, alerts }
+}
+
+export const terminalMessage = a => `LATIDO: ${a.task} (${a.address}, branch ${a.branch}) ${a.state} -> ${a.action}`
 
 const noticeKey = (consumer, b) => `${consumer}:${b.name}@${b.sha}`
 
@@ -211,10 +307,27 @@ function pass(cwd, config, opts, stateFile) {
     // Un envío que falla no se anota: la pasada siguiente lo vuelve a intentar.
     if (consumer.deliver(heartbeatMessage(due, now))) for (const b of due) noticed[noticeKey(consumer.id, b)] = now
   }
+  const watched = watchTerminals(cwd, config, opts, state.terminals ?? {}, now)
+  for (const alert of watched.alerts) {
+    if (alert.unattended) {
+      try {
+        addEntry(cwd, { kind: 'blocked', from: `heartbeat:${alert.task}`, text: `${alert.state} on ${alert.address} (branch ${alert.branch}) for ${Math.floor((now - alert.since) / MINUTE)} min` })
+        alert.rec.attentionAt = now
+      } catch (error) {
+        console.error(`heartbeat: could not write to ATENCION.md: ${error.message}`)
+      }
+    }
+    for (const consumer of consumers) {
+      const key = `${consumer.id}:terminal:${alert.address}:${alert.state}`
+      const last = state[key]
+      if (last !== undefined && now - last < repeatMs) continue
+      if (consumer.deliver(terminalMessage(alert))) noticed[key] = now
+    }
+  }
   // Se vuelve a leer el estado justo antes de escribir, para no pisar los avisos que otro latido haya anotado mientras
   // tanto, y se descartan los avisos de hace `repeatMs` o más: `dueBranches` los trata igual que si no existieran.
-  const merged = { ...readState(stateFile), ...noticed }
-  for (const [key, at] of Object.entries(merged)) if (now - at >= repeatMs) delete merged[key]
+  const merged = { ...readState(stateFile), ...noticed, terminals: watched.current }
+  for (const [key, at] of Object.entries(merged)) if (typeof at === 'number' && now - at >= repeatMs) delete merged[key]
   writeState(stateFile, merged)
   return exit
 }
