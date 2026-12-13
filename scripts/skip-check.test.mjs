@@ -69,6 +69,11 @@ test('scanText counts every JS skip form and every only form', () => {
   assert.deepEqual(scanText(text, 'js'), { skips: 4, only: 3 })
 })
 
+test('scanText counts it.failing and test.failing as skips and test.fail.only as an only', () => {
+  assert.deepEqual(scanText("it.failing('a', f)\ntest.failing('b', f)", 'js'), { skips: 2, only: 0 })
+  assert.equal(scanText("test.fail.only('a', f)", 'js').only, 1)
+})
+
 test('scanText counts it.fails, test.fails and test.fail() as skips, but not assert.fail()', () => {
   assert.deepEqual(scanText("it.fails('a', f)\ntest.fails('b', f)\ntest.fail()\ntest.fail(true, 'why')", 'js'), { skips: 4, only: 0 })
   assert.deepEqual(scanText("assert.fail('x')\nt.fail()\nmyTest.fail()", 'js'), { skips: 0, only: 0 })

@@ -26,7 +26,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { instant, openingEntry, parseE2E } from './lib/evidence.mjs'
-import { ENV_FAULT_CODES, appendRun, cleanEnv, exitOnEnvFault, forbiddenEnvProblems, isAncestor, newRunId, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState, writeRunLog } from './lib/runs.mjs'
+import { ENV_FAULT_CODES, appendRun, cleanEnv, exitOnEnvFault, forbiddenEnvProblems, isAncestor, newRunId, pendingEntries, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState, writeRunLog } from './lib/runs.mjs'
 import { readEntries, readEvidenceOf } from './lib/status-commit.mjs'
 
 // Sin `-` al principio: un valor así llegaría al runner como una opción.
@@ -58,19 +58,23 @@ export function parseId(id) {
 
 // Fills the placeholders of `template` (`{pkg}`, `{test}`, `{file}`, `{project}`, `{times}`, `{seed}`). Used values
 // must be safe and non-empty. With `{times}` the runner repeats (one lap); without it, the script loops `times` times.
-// `{seed}` needs a seed, and a seed needs `{seed}` in the template.
+// Text between `[[` and `]]` is kept (without the brackets) when there is a seed and dropped when there is none, so one
+// template serves seeded and unseeded reds. `{seed}` outside `[[…]]` needs a seed, and a seed needs a `{seed}`.
+// Errors that the caller maps to a `next:` line carry a `code`.
+const coded = (code, message) => Object.assign(new Error(message), { code })
 export function repeatCommand(id, template, times, seed = null) {
   const { runner, fields } = parseId(id)
   let loops = times
   if (seed !== null && !SAFE_VALUE.test(seed)) throw new Error(`unsafe seed «${seed}»: only A-Z, a-z, 0-9, @ . _ / - (no leading -)`)
-  if (seed !== null && !template.includes('{seed}')) throw new Error(`this runner template has no {seed}; add it to repeat.${runner}`)
+  template = template.replace(/\[\[(.*?)\]\]/gs, (_, inner) => (seed === null ? '' : inner))
+  if (seed !== null && !template.includes('{seed}')) throw coded('NO_SEED_MARKER', `this runner template has no {seed}; add [[…{seed}…]] to repeat.${runner}`)
   const command = template.replace(/\{([a-z]+)\}/g, (marker, name) => {
     if (name === 'times') {
       loops = 1
       return String(times)
     }
     if (name === 'seed') {
-      if (seed === null) throw new Error(`the template uses {seed} but there is no seed for ${id}; pass --seed <n>`)
+      if (seed === null) throw coded('SEED_REQUIRED', `the template uses {seed} outside [[…]] but there is no seed for ${id}`)
       return seed
     }
     if (!Object.hasOwn(fields, name)) throw new Error(`el marcador ${marker} no existe para el runner ${runner} (usa ${Object.keys(fields).map(n => `{${n}}`).join(', ')} y {times})`)
@@ -192,7 +196,7 @@ export function fromTemplate(id, config, top, times, seed = null) {
   try {
     return { built: repeatCommand(id, template, times, seed) }
   } catch (error) {
-    return { error: error.message }
+    return { error: error.message, code: error.code }
   }
 }
 
@@ -226,12 +230,14 @@ async function repeatId(args, top, config) {
   let plan
   if (args.command === null) {
     const result = fromTemplate(id, config, top, times, args.seed)
-    if (result.error?.startsWith('this runner template has no {seed}')) fail(2, `repeat: ${result.error}\nnext: ${result.error}`)
+    if (result.code === 'NO_SEED_MARKER') fail(2, `repeat: ${result.error}\nnext: ${result.error}`)
+    if (result.code === 'SEED_REQUIRED') fail(2, `repeat: ${result.error}\nnext: pass --seed <n>`)
     if (result.error) fail(2, `repeat: ${result.error}: usa --command`)
     plan = result.built
   } else {
     if (!ID_PATTERN.test(id)) fail(2, `repeat: el identificador «${id}» solo puede llevar A-Z, a-z, 0-9, @ . _ / : -`)
-    if (fromTemplate(id, config, top, times).built) fail(2, `repeat: hay plantilla repeat.${id.split(':')[0]}: no se acepta --command`)
+    if (fromTemplate(id, config, top, times, args.seed).built) fail(2, `repeat: hay plantilla repeat.${id.split(':')[0]}: no se acepta --command`)
+    if (args.seed === null && args.command.includes('{seed}')) fail(2, 'repeat: --command uses {seed} but there is no --seed\nnext: pass --seed <n>, or drop {seed} from --command')
     if (args.seed !== null && !args.command.includes('{seed}')) fail(2, 'repeat: this command has no {seed}\nnext: add {seed} to --command, or drop --seed')
     const command = args.command.replaceAll('{times}', String(times)).replaceAll('{seed}', args.seed ?? '{seed}')
     plan = { command, loops: command === args.command.replaceAll('{seed}', args.seed ?? '{seed}') ? times : 1 }
@@ -252,15 +258,9 @@ async function repeatPending(args, top, config) {
   const { repeatTimes, maxRepeatIds } = config.closing
   const { records } = readRuns(runsFile(top))
   const state = workingState(top)
-  const reds = unresolvedReds(records, { code: state.code, since, repeatTimes, maxRepeatIds, commands: config.commands, isAncestor: (a, b) => isAncestor(a, b, top) })
-  // One entry per test and seed: a stress red with a stored seed is replayed with it; others have no seed.
-  const entries = new Map()
-  for (const r of reds) {
-    for (const id of r.missing) {
-      for (const seed of r.seeds?.[id]?.length ? r.seeds[id] : [null]) entries.set(`${id}\0${seed ?? ''}`, { id, seed })
-    }
-  }
-  const ids = [...entries.values()].sort((a, b) => (a.id + (a.seed ?? '')).localeCompare(b.id + (b.seed ?? '')))
+  const ropts = { code: state.code, since, repeatTimes, maxRepeatIds, commands: config.commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 2 }
+  const reds = unresolvedReds(records, ropts)
+  const ids = pendingEntries(records, ropts)
   const others = reds.filter(r => r.block || r.flaky)
   console.log(`repeat: desde la apertura de ${args.milestone} (${since.toISOString()}), código ${state.sha.slice(0, 7)}:`)
   if (ids.length === 0 && others.length === 0) console.log('  no queda nada pendiente')

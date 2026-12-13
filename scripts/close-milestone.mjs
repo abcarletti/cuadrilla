@@ -37,7 +37,7 @@ import {
   forbiddenEnvProblems,
   greenCount,
   isAncestor,
-  pendingIds,
+  pendingEntries,
   readEnvFiles,
   readRuns,
   exitOnEnvFault,
@@ -138,11 +138,11 @@ async function main() {
   } catch (error) {
     fail(2, `${NAME}: ${error.message}`)
   }
-  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top) })
+  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 2 })
   const owed = unresolvedReds(readMemory(), opts())
-  const unfit = [...new Set(owed.flatMap(r => r.missing))].sort().flatMap(id => {
-    const plan = fromTemplate(id, config, top, closing.repeatTimes)
-    return plan.error ? [`  ${id}: ${plan.error}\n    ${manualRepeatHint(id)}`] : []
+  const unfit = pendingEntries(readMemory(), opts()).flatMap(({ id, seed }) => {
+    const plan = fromTemplate(id, config, top, closing.repeatTimes, seed)
+    return plan.error ? [`  ${id}: ${plan.error}\n    ${manualRepeatHint(id)}${seed === null ? '' : ` --seed ${seed}`}`] : []
   })
   const flaky = owed.filter(r => r.flaky).map(({ run }) => `  ${run.id} (${run.kind}, ${run.at}): intermitente sin pruebas identificadas; solo se salda explicándolo: ${explainHint(run.id)}`)
   if (unfit.length > 0 || flaky.length > 0) {
@@ -178,14 +178,14 @@ async function main() {
     )
     fail(1, `${NAME}: hay rojos de código anterior sin saldar; no se escribe nada:\n${lines.join('\n')}`)
   }
-  for (const id of pendingIds(readMemory(), opts())) {
-    const plan = fromTemplate(id, config, top, closing.repeatTimes)
+  for (const { id, seed } of pendingEntries(readMemory(), opts())) {
+    const plan = fromTemplate(id, config, top, closing.repeatTimes, seed)
     if (plan.error) {
-      fail(1, `${NAME}: ${id}: ${plan.error}\n  ${manualRepeatHint(id)}\n  y vuelve a cerrar; no se escribe nada`)
+      fail(1, `${NAME}: ${id}: ${plan.error}\n  ${manualRepeatHint(id)}${seed === null ? '' : ` --seed ${seed}`}\n  y vuelve a cerrar; no se escribe nada`)
     }
     const { command, loops } = plan.built
-    console.log(`\n== ${NAME}: repeat ${id}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
-    const result = await repeatOnce({ id, command, loops, times: closing.repeatTimes, cwd: top, closing })
+    console.log(`\n== ${NAME}: repeat ${id}${seed === null ? '' : ` (seed ${seed})`}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
+    const result = await repeatOnce({ id, command, loops, times: closing.repeatTimes, cwd: top, closing, seed })
     stopIfNotRun(`repeat ${id}`, result)
     if (!result.record.ok) fail(1, `${NAME}: la repetición de ${id} falló (id ${result.record.id}); no se escribe nada`)
   }
@@ -233,6 +233,7 @@ async function main() {
     subject: COMMIT_SUBJECT.milestone(milestone),
     evidenceOf: ({ recordedAt, offset }) => ({
       v: 2,
+      redRules: 2,
       kind: 'milestone',
       milestone,
       sha,
