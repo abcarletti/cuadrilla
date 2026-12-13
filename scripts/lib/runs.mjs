@@ -10,6 +10,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { CODE_EXEMPT, isCodePath, parseE2E, porcelainPaths } from './evidence.mjs'
 
+// Exit codes that mean the command could not run at all (permission denied, not found): an environment fault, not a
+// verdict on the code. Handled like `closing.notRunExitCodes` but not configurable.
+export const ENV_FAULT_CODES = [126, 127]
 export const RESULT_KINDS = ['check', 'e2e', 'stress', 'repeat']
 // Variables con las que `make` pasa a sus hijos las variables de la línea de órdenes (`make x X=…`).
 export const STRIPPED_ENV = ['MAKEFLAGS', 'MFLAGS', 'MAKEOVERRIDES', 'MAKELEVEL']
@@ -300,7 +303,7 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
     }
     child.on('error', error => {
       release()
-      resolve({ exitCode: 127, signal: null, interrupted, seconds: 0, output: String(error) })
+      resolve({ exitCode: 127, signal: null, interrupted, seconds: 0, durationMs: 0, output: String(error) })
     })
     child.on('close', (code, signal) => {
       release()
@@ -312,6 +315,7 @@ export function runShell(command, { cwd, env = process.env, echo = true }) {
         signal,
         interrupted,
         seconds: Math.round((Date.now() - started) / 1000),
+        durationMs: Date.now() - started,
         output,
       })
     })
@@ -336,7 +340,11 @@ export function writeRunLog(cwd, id, output) {
 export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
   const state = workingState(cwd)
   const result = await runShell(command, { cwd, env })
-  const { exitCode, seconds, output } = result
+  const { exitCode, seconds, output, durationMs } = result
+  // An environment fault (126/127, or ENOENT launching the shell) is not registered and creates no repeat debt.
+  if (!result.interrupted && ENV_FAULT_CODES.includes(exitCode)) {
+    return { exitCode, seconds, output, record: null, envFault: true }
+  }
   if (result.interrupted || closing.notRunExitCodes.includes(exitCode)) {
     return { exitCode, seconds, output, record: null }
   }
@@ -352,7 +360,12 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
   }
   const after = workingState(cwd)
   const dirty = state.dirty || after.dirty || after.code !== state.code
-  const record = { id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, failures, unidentified }
+  const record = { id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
+  const ratio = ok ? suspectRatio(readRuns(runsFile(cwd)).records, { kind, command, durationMs }) : null
+  if (ratio !== null) {
+    record.suspect = true
+    console.error(`warning: this run took ${ratio.toFixed(1)}× the median of the last greens; check the machine load before trusting it`)
+  }
   if (closing.seedPattern !== null) {
     const seed = new RegExp(closing.seedPattern, 'm').exec(output)
     if (seed && seed[1] !== undefined) record.seed = seed[1]
@@ -361,6 +374,21 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
     writeRunLog(cwd, record.id, output)
   }
   return { exitCode, seconds, output, record: appendRun(runsFile(cwd), record) }
+}
+
+// Duration of a record in ms (older records only have whole seconds).
+const durationOf = r => (typeof r.durationMs === 'number' ? r.durationMs : (r.seconds ?? 0) * 1000)
+
+// How many times slower than the median of the last 5 greens of the same kind and command this run was, when that is
+// more than 3 and there are at least 3 previous greens; null otherwise.
+export function suspectRatio(records, { kind, command, durationMs }) {
+  const greens = records.filter(r => r.kind === kind && r.command === command && r.ok === true && r.flaky !== true).slice(-5)
+  if (greens.length < 3) return null
+  const sorted = greens.map(durationOf).sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+  if (median <= 0) return null
+  return durationMs > 3 * median ? durationMs / median : null
 }
 
 const isRun = record => RESULT_KINDS.includes(record.kind)
