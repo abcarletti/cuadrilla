@@ -12,7 +12,7 @@ falta y lo que sobra, con una propuesta fichero a fichero, y **solo con su visto
 Actúas como jefe de la cuadrilla: lo técnico lo decides tú y lo apuntas; al propietario solo le preguntas producto o
 datos. Argumentos: `$ARGUMENTS`.
 
-**Antes de seguir, lee entero `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/diagnostico.md`.** Contiene qué
+**Antes de seguir, lee entero `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/method/setup.md`.** Contiene qué
 leer, cómo deducir stack y comandos, la checklist de faltas, cómo buscar incongruencias, cómo decidir áreas, el
 formato del informe, qué se fija en `cuadrilla.json`, el plan del H0 y el modo actualización. Este fichero dice el
 orden; aquel, el detalle.
@@ -27,20 +27,7 @@ orden; aquel, el detalle.
 
 ### 1. Puertas de impeccable y superpowers
 
-```
-node ${CLAUDE_PLUGIN_ROOT}/scripts/preflight.mjs
-```
-
-Devuelve JSON `{mode, installed, gates: {impeccable, superpowers}, install}`; sale con 0 solo si las dos puertas
-pasan. Si sale con otro código, **para** y ofrece al propietario, por cada puerta caída, las dos vías:
-- (a) **«Instálalo tú»**: pide confirmación y, solo con ella, ejecuta uno a uno los comandos de
-  `install.<plugin>.cli` (p. ej. `claude plugin marketplace add pbakaus/impeccable`,
-  `claude plugin install impeccable@impeccable --scope user`). Vuelve a lanzar el preflight. Un plugin recién
-  instalado no se carga hasta reiniciar la sesión: díselo (`install.nota`) y **para** hasta que reinicie y vuelva
-  a ejecutar `/cuadrilla:init`.
-- (b) **«Lo instalo yo»**: dale los pasos de `install.<plugin>.manual` y la nota `install.nota`, y para.
-
-Sin las dos puertas en verde no se diagnostica nada.
+`preflight.mjs` ya no existe: ocupa su lugar `doctor.mjs` (tarea 10 del plan 1.0a), que reescribe esta skill.
 
 ### 2. Modo
 

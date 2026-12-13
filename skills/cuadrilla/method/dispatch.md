@@ -1,0 +1,109 @@
+# Dispatch: who does each task, and how sessions run
+
+**Goal.** Give every task and review to a suitable executor, launch it where the owner can see it, hear back from it,
+and keep the cost of context low.
+
+**Why.** The method says how work is done, not who does it. A computed choice is cheaper and more consistent than a
+choice made from memory, and keeps review independent of the author.
+
+**Done when** every assignment of the milestone is in `asignaciones.jsonl` with its result, and no session the lead or
+a coordinator opened is left running.
+
+## What the plan says
+
+Each task has a `level` (`light`, `medium`, `strong`, `max`; the plan may write `ligero`, `medio`, `fuerte`, `maximo`)
+and a `type` (`mecanica`, `patron`, `seguridad`, `diseno`, `docs`, `otro`). It never names a tool or a model.
+
+## The registry
+
+`~/.config/cuadrilla/executors.json` lists the executors of this machine: their command template, billing (`free`,
+`subscription`, `metered`), provider, the model for each level, how many may run in parallel, their features and
+whether they are `verified` or `experimental`. `executors.mjs detect` creates and updates it; it never overwrites a
+key the owner changed and never deletes an executor whose binary is gone (it marks it `missing`). The first time, and
+when a new executor appears, show the owner the proposal. `executors.mjs list` shows it.
+
+## Choosing
+
+```
+node .coordinacion/scripts/executors.mjs pick --role <role> --level <level> --type <type> --milestone <H> \
+  [--task <t>] [--implemented-by <executor>/<model>] [--brief <absolute path>] [--override "<reason>"] [--json]
+```
+
+Roles: `implementer`, `reviewer`, `planner`, `plan-reviewer`, `design-reviewer`, `auditor`. It answers with the
+executor, model, provider, the filled command and the reason. Its policy, in order: the project's `executors.allowed`;
+executors with the level (and the `design` feature for `diseno`); independence (a reviewer from another provider than
+the implementer, else another model, else a separate session; `seguridad` reviews at `strong` or above; the auditor at
+the highest level, from another provider than most of the milestone); the project's `executors.prefer`; one `strong`
+implementation per milestone; history (an executor with repeated high or medium findings in a type stops getting it);
+`maxParallel`; cost (free, then subscription, then metered).
+
+Follow its answer. Deviate only with `--override "<reason>"`, which stays on record. What the owner says rules, by
+message or in `cuadrilla.json`. With no candidate it exits 1 with a `next:` line.
+
+## Recording
+
+After each assignment (`--status open`) and when it ends:
+`executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m> --level <level> --type <type>`
+with, as they apply, `--of <reviewed executor>` (required for reviewers), `--status open|green|red|env-fault`,
+`--first-try true|false`, `--findings high=N,medium=N,low=N`, `--minutes N`, `--cost-usd N`, `--reason "<r>"`.
+The history feeds `pick`.
+
+## Launching
+
+1. Fill the brief (`briefs/<kind>.md`) into `.coordinacion/encargos/<milestone>-<id>.md` on the main worktree.
+2. `pick … --brief <absolute path of that file>`; the command only says «read and carry out» that file, so no text is
+   escaped through the shell.
+3. Launch with Herdr, visible to the owner:
+
+```
+hc run --bg --name <milestone>-<role>-<id> --cwd <worktree> --label herdr.space=<space> --label herdr.tab=<tab> \
+  --label cuadrilla.task=<task> --label cuadrilla.branch=<branch> -- sh -c '<command from pick>'
+```
+
+Read your own `herdr.space` and `herdr.tab` once with `hc get --json "$HC_TERMINAL_ID"`; without them nobody sees the
+session. If the first message was not sent, read the screen (`hc read`) before sending anything again.
+
+## Hearing back
+
+- Sessions report with `hc send <parent> '<line>'` (`SKILL.md`, Messages). The parent writes its own id, already
+  expanded, into the brief as `{{parent}}`.
+- Every wait has a deadline: `hc wait --children any --timeout <heartbeat.staleMinutes × 60>`. One wait for all
+  children, never one per session, never `sleep` in a loop. A timeout is the moment to look: `hc ls`, the last commit
+  of each branch, `hc read --lines <n> <t>` of whoever is not moving. Then nudge, interrupt or escalate.
+- Before believing a `DONE`, run `task-verify.mjs --branch <branch> --base <sha>`.
+- When a session's result is read, close it with `hc kill <t>`. Close only what you launched.
+
+## Heartbeat and attention
+
+The lead launches one heartbeat when the milestone opens and stops it at the close:
+
+```
+hc run --bg --no-notify --outlive-parent --name <milestone>-heartbeat --cwd <main worktree> \
+  -- node .coordinacion/scripts/heartbeat.mjs --hc "$HC_TERMINAL_ID"
+```
+
+It costs no tokens. For every session labelled `cuadrilla.task` it names a state: `working`; `waiting-permission`
+(escalate); `stalled`, with no commits and no turn change for `staleMinutes` (nudge); `zombie`, gone with its branch
+unmerged (escalate). A `LATIDO:` message is handled like an expired deadline. An escalation left unattended for
+`repeatMinutes` goes to `ATENCION.md` through `attention.mjs add --kind blocked`, which also notifies the owner's
+desktop. `attention.mjs list` and `clear --index <n>` manage it.
+
+## Permissions without supervision
+
+Sessions run unattended with a permission list per project, written by `init` for each tool:
+- allowed: editing and running commands inside the worktree;
+- denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`, anything outside the worktree;
+- anything else: ask, and the heartbeat reports the session as `waiting-permission`.
+Permission checks are never switched off. Folder trust for the project and its worktrees folder is settled before
+launching; `doctor.mjs` reports it.
+
+## Without Herdr
+
+Without `hc` there is a single executor: the lead's own tool, delegating its own way if it can. Say so at the start.
+
+## Context costs
+
+Most of the cost is rereading context, so: a coordinator hands over every 3 merged tasks; a plan has at most 10 tasks;
+a task fits in about 100 k tokens; the lead clears its context after opening and after closing a milestone; long
+output and screenshots go to files; one wait with a deadline; one call per step; a coordinator does not reread others'
+work (diffs and code belong to the worker and the reviewer) and reads only summaries, counts and verdicts.

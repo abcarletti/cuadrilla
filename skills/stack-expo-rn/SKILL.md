@@ -9,11 +9,11 @@ La doctrina de arquitectura (navegación nativa, `@expo/ui`, NativeWind y CVA, f
 usuario **`arquitectura-rn`**: se invoca al arrancar la app, crear una pantalla o un componente y no se duplica
 aquí. Si no está instalada, se avisa al jefe y no se improvisa la doctrina. Esta skill añade solo la comprobación y
 el control que exige cuadrilla. Lo de diseño de interfaz (`impeccable`, `DESIGN.md`) está en
-`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/diseno.md`.
+`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/method/design.md`.
 
 ## Comprobación en simulador (obligatoria en toda tarea de UI)
 Simulador iOS **y** emulador Android, en claro **y** oscuro, con capturas a fichero (nunca árboles de accesibilidad
-en el contexto). Capturas a una ruta absoluta fuera del repo (el scratchpad de la sesión), como pide `diseno.md`.
+en el contexto). Capturas a una ruta absoluta fuera del repo (el scratchpad de la sesión), como pide `method/design.md`.
 
 ```
 xcrun simctl ui booted appearance dark        # o light
@@ -56,4 +56,4 @@ adb exec-out screencap -p > /ruta/absoluta/scratchpad/android-dark.png
 
 ## Antes de dar por hecho
 Check único en verde, `npx expo install --check` limpio y las capturas de arriba revisadas; el resto (i18n, revisión
-de diseño independiente) está en `diseno.md`.
+de diseño independiente) está en `method/design.md`.

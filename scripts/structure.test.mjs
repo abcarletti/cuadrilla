@@ -39,9 +39,7 @@ const caps = [
   ['skills/cuadrilla/briefs/*.md', 60, () => walk(path.join(skillsDir, 'cuadrilla', 'briefs')).filter(f => f.endsWith('.md'))],
 ]
 for (const [label, max, files] of caps) {
-  // The 0.6 skills/cuadrilla/SKILL.md still has 170 lines; task 9 rewrites it.
-  const opts = label === 'skills/cuadrilla/SKILL.md' ? { todo: 'task 9' } : {}
-  test(`line cap of ${max} for ${label}`, opts, t => {
+  test(`line cap of ${max} for ${label}`, t => {
     const found = files().filter(f => fs.existsSync(f))
     if (found.length === 0) return t.skip(`${label} does not exist yet`)
     for (const file of found) assert.ok(lines(file) <= max, `${path.relative(root, file)} has ${lines(file)} lines (max ${max})`)
@@ -57,14 +55,11 @@ const claudeOffenders = files => files
   .filter(f => CLAUDE_TERMS.test(fs.readFileSync(f, 'utf8')))
   .map(f => path.relative(root, f))
 
-// Temporary exemption: remove in task 9 (the preflight moves into the adapter).
-const SCRIPTS_EXEMPT = new Set(['scripts/preflight.mjs'])
-
 test('no Claude-specific terms in the scripts', () => {
-  assert.deepEqual(claudeOffenders(walk(path.join(root, 'scripts'))).filter(f => !SCRIPTS_EXEMPT.has(f)), [])
+  assert.deepEqual(claudeOffenders(walk(path.join(root, 'scripts'))), [])
 })
 
-test('no Claude-specific terms in the method', { todo: 'task 9' }, () => {
+test('no Claude-specific terms in the method', () => {
   assert.deepEqual(claudeOffenders(walk(path.join(skillsDir, 'cuadrilla'))), [])
 })
 
