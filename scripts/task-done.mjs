@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
 import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, mergeNamesTask, parseE2E, stamp, statusEntries, touchesE2E } from './lib/evidence.mjs'
-import { changedPaths, lineCommit, readEvidenceOf, requireBaseBranch } from './lib/status-commit.mjs'
+import { changedPaths, existingChangedPaths, lineCommit, readEvidenceOf, requireBaseBranch } from './lib/status-commit.mjs'
 import { cleanEnv, codeHash, exitOnEnvFault, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
 
 const USAGE = 'usage: task-done.mjs --task "BACKEND TASK B9" [--sha <merge>] [--covered-by "<other task>"]\nnext: pass --task and, if needed, --sha and --covered-by once each with their value'
@@ -72,7 +72,7 @@ function git(...args) {
 // `e2e-task`; with none configured, the full `commands.e2e` as kind `e2e` (what only a `--covered-by` can still need).
 function taskE2E(config, sha) {
   if (config.commands.e2eTask === null) return { kind: 'e2e', command: config.commands.e2e }
-  return { kind: 'e2e-task', command: expandE2ETask(config.commands.e2eTask, { base: git('rev-parse', `${sha}^1`), paths: changedPaths(`${sha}^1`, sha) }) }
+  return { kind: 'e2e-task', command: expandE2ETask(config.commands.e2eTask, { base: git('rev-parse', `${sha}^1`), paths: existingChangedPaths(`${sha}^1`, sha) }) }
 }
 
 async function main() {

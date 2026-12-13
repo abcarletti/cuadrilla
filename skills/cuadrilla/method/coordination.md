@@ -54,9 +54,11 @@ adds them to `.gitignore`) and live only in the main worktree.
 - `commands`: `check` (the one check: lint, types, tests, `evidence-check`, `skip-check`, the UI detector); `e2e` and
   `stress` (a command or `null`, which means pending H0, never green); `quietCheck` (replaces the built-in
   `quiet-check` if set); `cleanCheck` (an extra clean check run at close); `e2eTask` (a command or `null`: the e2e of
-  what a task touched, with `{base}`, the first parent of the merge, and `{files}`, the changed paths, each in single
-  quotes; for Playwright `npx playwright test --only-changed={base}`). `e2eTriggers`: path prefixes whose change
-  makes `task-done` run `e2eTask` (nothing if it is `null`); the full `e2e` runs once per milestone, at the close.
+  what a task touched, with `{base}`, the first parent of the merge, and `{files}`, the changed paths that still exist,
+  each in single quotes and with `./` before one that starts with `-`; any other `{` is shell text, and `${base}` is
+  refused). With Playwright prefer `npx playwright test --only-changed={base}` to listing files.
+  `e2eTriggers`: path prefixes whose change makes `task-done` run `e2eTask` (nothing if it is `null`); the full
+  `e2e` runs once per milestone, at the close.
 - `closing`: `minGreenRuns` (30), `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes`
   ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed), `forbiddenEnv` (variables
   that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env
@@ -78,7 +80,7 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock busy, 124 dea
 
 | Script | Does |
 |---|---|
-| `run.mjs check\|e2e\|e2e-task\|stress` | Runs `commands.<kind>` (`e2e-task`: `e2eTask` for the merge at HEAD) and records it |
+| `run.mjs check\|e2e\|e2e-task\|stress` | Runs `commands.<kind>` (`e2e-task`: for the merge at HEAD), records it |
 | `runs.mjs status` · `explain --run <id> --reason "<r>"` · `repeat.mjs --id <id> [--seed <n>]` · `--pending --milestone <H> [--list]` | Shows the memory · explains an environment red · repeats one test · what the milestone owes |
 | `run-with-deadline.mjs [--lock <name> [--wait <s>]] <seconds> <command>` | Runs a command with a deadline and an optional lock (`check`, `e2e`, `merge`, `smoke`) |
 | `task-close.mjs --task <t> --milestone <H> --branch <b> --title <t> [--dry-run]` | Lock, merge guard, merge, `task-done` (`task-merge.mjs` is its deprecated alias) |

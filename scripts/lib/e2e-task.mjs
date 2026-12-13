@@ -1,19 +1,23 @@
 // The per-task e2e command (`commands.e2eTask`): a template with two placeholders, `{base}` (the first parent of the
-// task merge) and `{files}` (the paths the merge changed, each single-quoted for `sh`).
+// task merge) and `{files}` (the paths the merge changed and still exist, each single-quoted for `sh`). A `{` that is
+// not one of them (`awk '{print}'`, `${CI:+--retries=2}`) is plain shell text; `${base}` and `${files}` are refused, as
+// they look like placeholders but would be shell parameters.
 
-const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g
-export const PLACEHOLDERS = ['base', 'files']
+// The one definition of a placeholder, for validating and for expanding.
+const PLACEHOLDER = /(?<!\$)\{(base|files)\}/g
+const SHELL_LOOKALIKE = /\$\{(base|files)\}/
 
-// The placeholders of `template` that are not `{base}` or `{files}`.
-export function unknownPlaceholders(template) {
-  return [...template.matchAll(PLACEHOLDER)].map(m => m[1]).filter(name => !PLACEHOLDERS.includes(name))
-}
+// Does the template contain `${base}` or `${files}`?
+export const hasShellLookalike = template => SHELL_LOOKALIKE.test(template)
 
 // One path as a single `sh` word: single quotes, with each `'` closed, escaped and reopened.
 export const shellQuote = path => `'${path.replaceAll("'", `'\\''`)}'`
 
+// A path that starts with `-` would read as an option: `./` goes before it.
+const asArgument = path => (path.startsWith('-') ? `./${path}` : path)
+
 // The command to run for a merge: `base` is a commit sha, `paths` the changed paths.
 export function expandE2ETask(template, { base, paths }) {
-  const values = { base, files: paths.map(shellQuote).join(' ') }
-  return template.replace(PLACEHOLDER, (whole, name) => (name in values ? values[name] : whole))
+  const values = { base, files: paths.map(p => shellQuote(asArgument(p))).join(' ') }
+  return template.replace(PLACEHOLDER, (whole, name) => values[name])
 }

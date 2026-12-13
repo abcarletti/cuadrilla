@@ -235,13 +235,18 @@ async function main() {
   step('skip-check', process.execPath, [SKIP_CHECK], top, env)
   const check = await runCommand('check', { top, config, env })
   // D14: the full e2e runs once per milestone, on the code of the close. A green clean run of `commands.e2e` on exactly
-  // that code already in the memory (say, on an integration branch of the milestone) is the run of the close; a run of
+  // that code, recorded since the milestone was opened or reopened (say, on an integration branch of the milestone), is
+  // the run of the close; one from before (a previous close of a reopened milestone) is not; a run of
   // `commands.e2eTask` never is, since it is another kind. Otherwise it runs here.
-  const earlier = commands.e2e === null ? undefined : readMemory().findLast(r => r.kind === 'e2e' && r.command === commands.e2e && r.ok === true && r.dirty === false && r.flaky !== true && r.suspect !== true && r.code === code)
+  // The opening instant has a resolution of a minute, so the e2e that an earlier close of this milestone cited is also out.
+  const citedBefore = new Set(entries.filter(e => e.kind === 'CERRADO' && e.label === milestone).map(e => readEvidence(e)?.e2e?.runId))
+  const earlier = commands.e2e === null ? undefined : readMemory().findLast(r => r.kind === 'e2e' && r.command === commands.e2e && r.ok === true && r.dirty === false && r.flaky !== true && r.suspect !== true && r.code === code && Date.parse(r.at) >= since.getTime() && !citedBefore.has(r.id))
   let e2e
   if (earlier) {
     console.log(`\n== ${NAME}: reusing the green e2e ${earlier.id} recorded on the exact code of this close`)
-    e2e = { exitCode: 0, seconds: earlier.seconds, output: '', record: earlier }
+    // Only a red run leaves a log, so a reused green one usually has no counts; when its log is there, they are read from it.
+    const log = path.join(runsDir(top), 'logs', `${earlier.id}.log`)
+    e2e = { exitCode: 0, seconds: earlier.seconds, output: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '', record: earlier }
   } else {
     e2e = await runCommand('e2e', { top, config, env })
   }

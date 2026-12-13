@@ -464,3 +464,13 @@ test('checkEvidence judges a DONE with e2eRules 2 by its scope and leaves the ol
   assert.match(checkEvidence(line, { ...v2({ scope: 'milestone' }), e2eRules: 3 }, full).join('\n'), /e2eRules/)
   assert.deepEqual(checkEvidence(line, v2({ pending: 'H0' }), config), [])
 })
+
+test('checkEvidence: under e2eRules 2 a pending e2e is not valid when commands.e2eTask is configured', () => {
+  const line = 'APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa'
+  const base = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true, e2e: { pending: 'H0' } }
+  const noE2E = { ...config, commands: { ...config.commands, e2eTask: 'pw {files}' } }
+  assert.deepEqual(checkEvidence(line, { ...base, e2eRules: 2 }, config), [])
+  assert.match(checkEvidence(line, { ...base, e2eRules: 2 }, noE2E).join('\n'), /no está en verde/)
+  // Without e2eRules (written before) the pending is judged as ever.
+  assert.deepEqual(checkEvidence(line, base, noE2E), [])
+})

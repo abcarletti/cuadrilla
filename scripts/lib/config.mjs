@@ -1,7 +1,7 @@
 // Lectura y validación de `.coordinacion/cuadrilla.json`, la configuración de cuadrilla de cada proyecto.
 import fs from 'node:fs'
 import path from 'node:path'
-import { unknownPlaceholders } from './e2e-task.mjs'
+import { hasShellLookalike } from './e2e-task.mjs'
 
 export const CONFIG_FILE = '.coordinacion/cuadrilla.json'
 
@@ -182,8 +182,7 @@ export function validateConfig(config) {
   }
   if (commands.e2eTask !== undefined && commands.e2eTask !== null) {
     if (!isCommand(commands.e2eTask)) throw invalid('commands.e2eTask must be a non-empty string or null')
-    const unknown = unknownPlaceholders(commands.e2eTask)
-    if (unknown.length > 0) throw invalid(`commands.e2eTask only accepts the placeholders {base} and {files}, not ${unknown.map(n => `{${n}}`).join(', ')}`)
+    if (hasShellLookalike(commands.e2eTask)) throw invalid('commands.e2eTask: write {base} and {files}, not ${base} or ${files} (a shell parameter would stay empty)')
   }
   if (config.language !== undefined && !LANGUAGES.includes(config.language)) throw invalid(`language must be one of ${LANGUAGES.join(', ')}`)
   return {

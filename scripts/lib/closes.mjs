@@ -198,6 +198,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
         found.kind === kind &&
         found.ok === true &&
         found.dirty === false &&
+        !(kind === 'e2e' && found.suspect === true) &&
         found.code === evidence.code &&
         (kind === 'repeat' ? found.target === repeat.id && found.times === repeat.times && found.passes === repeat.passes && found.command === repeat.command : found.command === cfg.commands[kind])
       if (!same) problem(`el cierre cita la ejecución ${id}, que no está en la memoria así (${kind} en verde, limpio y con ${kind === 'repeat' ? 'la prueba y las pasadas que dice' : 'el comando configurado'} sobre el código del cierre)`)

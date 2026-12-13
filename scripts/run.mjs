@@ -22,7 +22,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
-import { changedPaths } from './lib/status-commit.mjs'
+import { existingChangedPaths } from './lib/status-commit.mjs'
 import { cleanEnv, exitOnEnvFault, forbiddenEnvProblems, readEnvFiles, runAndRecord, runsDir } from './lib/runs.mjs'
 
 const KINDS = ['check', 'e2e', 'e2e-task', 'stress']
@@ -51,7 +51,7 @@ async function main() {
     process.chdir(top)
     const parents = execFileSync('git', ['rev-list', '--parents', '-n', '1', 'HEAD'], { encoding: 'utf8' }).trim().split(' ')
     if (parents.length !== 3) fail(2, 'run: e2e-task runs on the merge of a task, and HEAD is not a merge\nnext: check out the merge commit (git worktree add <dir> <sha>) and rerun there')
-    command = expandE2ETask(command, { base: parents[1], paths: changedPaths('HEAD^1', 'HEAD') })
+    command = expandE2ETask(command, { base: parents[1], paths: existingChangedPaths('HEAD^1', 'HEAD') })
   }
   const problems = forbiddenEnvProblems({ forbidden: config.closing.forbiddenEnv, env: process.env, envFiles: readEnvFiles(top, config) })
   if (problems.length > 0) fail(2, `run: no se ejecuta nada:\n  ${problems.join('\n  ')}`)

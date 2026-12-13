@@ -101,7 +101,11 @@ export function pendingKeys(evidence) {
 // H0); con un comando configurado hace falta una ejecución real en verde. Con `config` a null (no se sabe cuál regía)
 // el pendiente vale.
 function runOrPending(evidence, config, key) {
-  if (pendingKeys(evidence).includes(key)) return config === null || config.commands[key] === null
+  // A DONE under e2eRules 2 with a per-task command configured cannot be pending: that command had to run.
+  if (pendingKeys(evidence).includes(key)) {
+    const perTask = key === 'e2e' && evidence.kind === 'task' && evidence.e2eRules === 2 && Boolean(config?.commands.e2eTask)
+    return config === null || (config.commands[key] === null && !perTask)
+  }
   // A task whose red e2e was fixed by another one (`covered-by`); checkEvidence ties it to the line and evidence-check
   // to the covering DONE.
   if (key === 'e2e' && typeof evidence.e2e?.coveredBy === 'string') return true

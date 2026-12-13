@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { expandE2ETask, shellQuote, unknownPlaceholders } from './e2e-task.mjs'
+import { expandE2ETask, hasShellLookalike, shellQuote } from './e2e-task.mjs'
 
-test('unknownPlaceholders lists only names other than base and files', () => {
-  assert.deepEqual(unknownPlaceholders('pw --only-changed={base} {files}'), [])
-  assert.deepEqual(unknownPlaceholders('pw {head} {base} {x1}'), ['head', 'x1'])
-  assert.deepEqual(unknownPlaceholders('echo {a,b} {}'), [])
+test('hasShellLookalike spots ${base} and ${files} only', () => {
+  assert.equal(hasShellLookalike('pw ${base}'), true)
+  assert.equal(hasShellLookalike('pw ${files} {base}'), true)
+  assert.equal(hasShellLookalike('pw {base} {files} ${CI:+--retries=2} awk \'{print}\''), false)
 })
 
 test('expandE2ETask substitutes base and quotes every path for sh, quotes and spaces included', () => {
@@ -16,11 +16,20 @@ test('expandE2ETask substitutes base and quotes every path for sh, quotes and sp
   assert.equal(result.stdout, `abc123|${paths.join('|')}|`)
 })
 
+test('other braces are left alone: ${VAR}, ${CI:+x}, awk blocks and {unknown}', () => {
+  const template = "echo ${HOME:+x} {head} $(echo a | awk '{print}') {base}"
+  assert.equal(expandE2ETask(template, { base: 'b', paths: [] }), "echo ${HOME:+x} {head} $(echo a | awk '{print}') b")
+  assert.equal(expandE2ETask('echo ${base} {base}', { base: 'b', paths: [] }), 'echo ${base} b')
+})
+
+test('a path that starts with a dash gets ./ so it is not read as an option', () => {
+  assert.equal(expandE2ETask('pw {files}', { base: 'b', paths: ['-x.ts', 'a/-y.ts'] }), "pw './-x.ts' 'a/-y.ts'")
+})
+
 test('shellQuote escapes single quotes', () => {
   assert.equal(shellQuote("a'b"), `'a'\\''b'`)
 })
 
 test('a placeholder inside a substituted path is not expanded again', () => {
-  const command = expandE2ETask('echo {files}', { base: 'x', paths: ['{base}'] })
-  assert.equal(command, "echo '{base}'")
+  assert.equal(expandE2ETask('echo {files}', { base: 'x', paths: ['{base}'] }), "echo '{base}'")
 })

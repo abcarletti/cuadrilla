@@ -260,8 +260,13 @@ test('commands.e2eTask defaults to null and accepts a command with {base} and {f
   assert.equal(loadConfig(root(t, { ...valid, commands: { ...valid.commands, e2eTask: command } })).commands.e2eTask, command)
 })
 
-test('commands.e2eTask rejects an empty string, a non-string and any other placeholder', t => {
-  for (const bad of ['', '  ', 3, 'pw {head}', 'pw {base} {file}']) {
+test('commands.e2eTask rejects an empty string, a non-string and ${base} or ${files}', t => {
+  for (const bad of ['', '  ', 3, 'pw ${base}', 'pw {base} ${files}']) {
     assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, e2eTask: bad } })), /commands\.e2eTask/, String(bad))
   }
+})
+
+test('commands.e2eTask accepts other braces: shell parameters and awk blocks', t => {
+  const command = "pw {base} ${CI:+--retries=2} $(echo x | awk '{print}') {files}"
+  assert.equal(loadConfig(root(t, { ...valid, commands: { ...valid.commands, e2eTask: command } })).commands.e2eTask, command)
 })

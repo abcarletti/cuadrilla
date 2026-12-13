@@ -39,7 +39,7 @@ import { expandE2ETask } from './lib/e2e-task.mjs'
 import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
-import { changedPaths, codePathsBetween, lineCommit } from './lib/status-commit.mjs'
+import { changedPaths, codePathsBetween, existingChangedPaths, lineCommit } from './lib/status-commit.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
 
@@ -170,7 +170,7 @@ export function validateWithNotes({
       continue
     }
     const commit = lineCommit(line)
-    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, expected: redRunExpected(evidence, (commit === null ? null : configAt(commit)) ?? config, commitInfo, changedPaths) }) : []
+    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, expected: redRunExpected(evidence, (commit === null ? null : configAt(commit)) ?? config, commitInfo) }) : []
     if (kind === 'DONE') coveredProblems.push(...e2eRunProblems({ evidence, records, codeOf }))
     // Un pendiente de H0 se valida con el cuadrilla.json del commit que escribió la línea y su evidencia (null si no lo
     // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
@@ -270,12 +270,12 @@ function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCo
 // The run a `covered-by` task must have had red (as task-done looks for it): for a task written under e2eRules 2 with
 // `commands.e2eTask` configured, a run of that command expanded for the merge (kind `e2e-task`); otherwise a run of the
 // full `commands.e2e`. `cfg` is the configuration of the commit that wrote the line.
-function redRunExpected(evidence, cfg, commitInfo, changedPaths) {
+function redRunExpected(evidence, cfg, commitInfo) {
   const full = { kind: 'e2e', command: cfg.commands.e2e }
   if (evidence.e2eRules !== 2 || !cfg.commands.e2eTask || typeof evidence.sha !== 'string') return full
   try {
     const base = commitInfo(evidence.sha).parents[0]
-    return { kind: 'e2e-task', command: expandE2ETask(cfg.commands.e2eTask, { base, paths: changedPaths(base, evidence.sha) }) }
+    return { kind: 'e2e-task', command: expandE2ETask(cfg.commands.e2eTask, { base, paths: existingChangedPaths(base, evidence.sha) }) }
   } catch {
     return full
   }

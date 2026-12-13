@@ -849,3 +849,63 @@ test('D14: an e2e-task run, a red, dirty or other-code e2e, or one of another co
   assert.equal(fs.existsSync(sentinel), true, 'the full e2e ran')
   assert.equal(closeEvidenceOf(dir, git).e2e.runId, records(dir).findLast(r => r.kind === 'e2e').id)
 })
+
+test('D14: a reopened milestone does not reuse the e2e of its previous close', t => {
+  const sentinel = path.join(os.tmpdir(), `cuadrilla-close-sentinel-${process.pid}-${Date.now()}`)
+  t.after(() => fs.rmSync(sentinel, { force: true }))
+  const { dir, git } = repo(t, { e2e: `touch ${sentinel}` })
+  open(dir)
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  assert.equal(fs.existsSync(sentinel), true)
+  fs.rmSync(sentinel)
+  // Reopened with no code change: a red on the code of the close is the reason.
+  const sha = git('rev-parse', 'HEAD~1').trim()
+  const redRun = red(dir, sha, { sha })
+  const reopened = script(dir, 'reopen-milestone', {}, '--milestone', 'H1')
+  assert.equal(reopened.status, 0, reopened.stdout + reopened.stderr)
+  assert.equal(script(dir, 'runs', {}, 'explain', '--run', redRun.id, '--reason', 'environment').status, 0)
+  const again = runIn(dir, '--milestone', 'H1')
+  assert.equal(again.status, 0, again.stdout + again.stderr)
+  assert.equal(fs.existsSync(sentinel), true, 'the full e2e ran again')
+  assert.equal(records(dir).filter(r => r.kind === 'e2e').length, 2)
+})
+
+test('D14: a suspect or older-than-the-opening e2e is not reused', t => {
+  const { dir, git } = repo(t, { e2e: 'echo ok' })
+  const sha0 = git('rev-parse', 'HEAD').trim()
+  const base = { kind: 'e2e', command: 'echo ok', sha: sha0, branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [] }
+  appendRun(runsFile(dir), { ...base, code: codeHash(sha0, dir), at: new Date(Date.now() - 3_600_000).toISOString() })
+  open(dir)
+  appendRun(runsFile(dir), { ...base, code: codeHash(sha0, dir), suspect: true })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const e2es = records(dir).filter(r => r.kind === 'e2e')
+  assert.equal(e2es.length, 3, 'a third run was made')
+  assert.equal(closeEvidenceOf(dir, git).e2e.runId, e2es[2].id)
+  assert.equal(evidenceCheck(dir).status, 0)
+})
+
+test('D14: a reused e2e takes its Playwright counts from its log when there is one', t => {
+  const e2e = 'echo never'
+  const { dir, git } = repo(t, { e2e })
+  open(dir)
+  const sha = git('rev-parse', 'HEAD').trim()
+  const earlier = appendRun(runsFile(dir), { kind: 'e2e', command: e2e, sha, code: codeHash(sha, dir), branch: 'x', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 5, failures: [], unidentified: [] })
+  fs.mkdirSync(path.join(dir, '.git/cuadrilla/logs'), { recursive: true })
+  fs.writeFileSync(path.join(dir, '.git/cuadrilla/logs', `${earlier.id}.log`), '  7 passed (1m)\n  1 skipped\n')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.deepEqual(closeEvidenceOf(dir, git).e2e, { exitCode: 0, seconds: 5, runId: earlier.id, passed: 7, skipped: 1, failed: 0, flaky: 0 })
+})
+
+test('D14: evidence-check rejects a close whose cited e2e is marked suspect', t => {
+  const { dir } = repo(t, { e2e: 'echo ok' })
+  open(dir)
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  assert.equal(evidenceCheck(dir).status, 0)
+  const file = runsFile(dir)
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/("kind":"e2e",.*?)"ok":true/, '$1"ok":true,"suspect":true'))
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 1, check.stdout + check.stderr)
+  assert.match(check.stdout + check.stderr, /el cierre cita la ejecución/)
+})
