@@ -94,4 +94,6 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock busy, 124 dea
 
 The run memory (`runs.jsonl`, the log of each red, the heartbeat state) lives in `<git common dir>/cuadrilla/`,
 outside the tree and shared by all worktrees. The guards are friction and traceability, not a signature: the memory
-can be edited by hand, and review watches for that.
+can be edited by hand, and review watches for that. Limits: a merge changing only the guards (`scripts/`, `hooks/`,
+`cuadrilla.json`) passes on the base's green check, so its review is the defence; no guard sees `--no-verify`,
+`cherry-pick`, `update-ref` or a push; base merges are `--no-ff`, so pull the base with `git pull --ff-only`.

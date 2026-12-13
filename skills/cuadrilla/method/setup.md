@@ -52,7 +52,7 @@ recommendation, or «none». Then stop until he gives the go-ahead.
 
 ## 3. Set up, after the go-ahead
 
-1. A worktree on `chore/cuadrilla-init` (or `chore/cuadrilla-update`) from the default branch.
+1. A worktree on `chore/cuadrilla-init` from the default branch (or `chore/cuadrilla-update` from `baseBranch`).
 2. `node <cuadrilla>/scripts/install.mjs --project <worktree> [--update] [--dry-run]`. It copies the guards to
    `.coordinacion/scripts/`, the hooks to `.coordinacion/hooks/` and links them (into an existing hook file with one
    marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops and says what to add, then

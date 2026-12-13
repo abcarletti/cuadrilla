@@ -21,7 +21,7 @@ const count = (text, needle) => text.split(needle).length - 1
 test('HOOK_LINE is the documented line, marked and without exec', () => {
   assert.equal(
     HOOK_LINE('pre-commit'),
-    '[ -f "$(git rev-parse --show-toplevel)/.coordinacion/scripts/hook.mjs" ] && command -v node >/dev/null 2>&1 && { node "$(git rev-parse --show-toplevel)/.coordinacion/scripts/hook.mjs" pre-commit || exit 1; } # cuadrilla-hook',
+    'if [ -f "$(git rev-parse --show-toplevel)/.coordinacion/scripts/hook.mjs" ] && command -v node >/dev/null 2>&1; then node "$(git rev-parse --show-toplevel)/.coordinacion/scripts/hook.mjs" pre-commit || exit 1; fi # cuadrilla-hook',
   )
   assert.doesNotMatch(HOOK_LINE('pre-merge-commit'), /\bexec\b/)
   assert.throws(() => HOOK_LINE('post-commit'), /pre-commit or pre-merge-commit/)
@@ -86,10 +86,10 @@ test('ensureHookLine puts the line first in a hook without a shebang', t => {
   assert.equal(fs.readFileSync(file, 'utf8'), `${HOOK_LINE('pre-merge-commit')}\necho mine\n`)
 })
 
-test('ensureHookLine creates a missing hook from the template, executable', t => {
+test('ensureHookLine creates a missing hook as a shebang and the guarded line, executable', t => {
   const file = path.join(tmp(t), 'hooks', 'pre-commit')
   assert.equal(ensureHookLine(file, 'pre-commit'), 'created')
-  assert.equal(fs.readFileSync(file, 'utf8'), fs.readFileSync(path.join(templates, 'pre-commit'), 'utf8'))
+  assert.equal(fs.readFileSync(file, 'utf8'), `#!/bin/sh\n${HOOK_LINE('pre-commit')}\n`)
   assert.equal(fs.statSync(file).mode & 0o777, 0o755)
   assert.equal(ensureHookLine(file, 'pre-commit'), 'present')
 })
@@ -108,4 +108,26 @@ test('the templates are executable sh scripts that skip without node and exec ho
       ].join('\n'),
     )
   }
+})
+
+test('a foreign hook with only a shebang and the line: commits pass without hook.mjs and stop when it refuses', t => {
+  const repo = tmp(t)
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: path.join(repo, 'nogitconfig'), GIT_CONFIG_NOSYSTEM: '1' }
+  const git = (...args) => spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd: repo, env, encoding: 'utf8' })
+  git('init', '-q')
+  const hook = path.join(repo, '.git', 'hooks', 'pre-commit')
+  fs.writeFileSync(hook, '#!/bin/sh\n', { mode: 0o755 })
+  ensureHookLine(hook, 'pre-commit')
+  assert.equal(fs.readFileSync(hook, 'utf8'), `#!/bin/sh\n${HOOK_LINE('pre-commit')}\n`)
+  fs.writeFileSync(path.join(repo, 'a.txt'), '1\n')
+  git('add', 'a.txt')
+  const passes = git('commit', '-q', '-m', 'without hook.mjs')
+  assert.equal(passes.status, 0, passes.stderr)
+  fs.mkdirSync(path.join(repo, '.coordinacion', 'scripts'), { recursive: true })
+  fs.writeFileSync(path.join(repo, '.coordinacion', 'scripts', 'hook.mjs'), 'process.exit(1)\n')
+  fs.writeFileSync(path.join(repo, 'a.txt'), '2\n')
+  git('add', '-A')
+  const refused = git('commit', '-q', '-m', 'with a refusing hook.mjs')
+  assert.notEqual(refused.status, 0)
+  assert.equal(git('rev-list', '--count', 'HEAD').stdout.trim(), '1')
 })

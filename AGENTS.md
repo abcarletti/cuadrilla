@@ -2,15 +2,23 @@
 
 ## Qué es
 `cuadrilla` es un plugin de Claude Code (repo privado en GitHub, licencia MIT) que empaqueta una metodología
-de trabajo con varios agentes: jefe, coordinadores, implementadores y revisores, con un cerebro compartido en
-`.coordinacion/` dentro de cada proyecto. El diseño está en `docs/superpowers/specs/2026-11-16-cuadrilla-design.md`.
+de trabajo con varios agentes de cualquier herramienta: jefe, coordinadores, implementadores y revisores, con guardas
+mecánicas y un cerebro compartido en `.coordinacion/` dentro de cada proyecto. El diseño de la 1.0 está en
+`docs/diseno/2026-12-13-cuadrilla-agnostica.md`; el plan de 1.0a, en `docs/planes/2026-12-13-cuadrilla-1.0a.md`.
 
 ## Estructura
-- `.claude-plugin/`: `plugin.json` y `marketplace.json`.
-- `skills/` y `agents/`: el contenido del plugin (los comandos `/cuadrilla:init` y `/cuadrilla:siguiente` son skills).
-- `templates/`: plantillas que `/cuadrilla:init` copia al proyecto.
-- `scripts/`: herramientas en Node (ESM `.mjs`, sin dependencias) con sus tests `*.test.mjs`.
-- `docs/`: la spec de diseño (`docs/superpowers/specs/`) y los registros de pruebas de las skills (`docs/pruebas/`).
+- `.claude-plugin/`: `plugin.json` y `marketplace.json` (el plugin sigue en la raíz, decisión D1).
+- `skills/cuadrilla/`: el método, independiente de la herramienta (`SKILL.md`, `method/`, `briefs/`).
+- `skills/init/` y `skills/siguiente/`: el adaptador fino de Claude Code (`/cuadrilla:init` y `/cuadrilla:siguiente`).
+- `skills/stack-*/`: skills de stack opcionales.
+- `templates/`: lo que `install.mjs` y `init` copian al proyecto (`coordinacion/`, `hooks/`, `AGENTS.md`, `PRODUCT.md`).
+- `scripts/`: herramientas en Node (ESM `.mjs`, sin dependencias) con sus tests `*.test.mjs`. `install.mjs` copia al
+  proyecto todo `scripts/*.mjs` y `scripts/lib/*.mjs` salvo los tests y `INSTALL_ONLY` (`lib/install-plan.mjs`);
+  `doctor.mjs` diagnostica máquina y proyecto. Lo específico de Claude Code vive solo en `lib/claude-code.mjs` y
+  `lib/executors-known.mjs`.
+- `docs/`: diseño (`diseno/`), planes (`planes/`), investigación, registros de pruebas (`pruebas/`) y la guía de
+  migración `migration-0.6-to-1.0.md` (en inglés).
+- `README.md`, `CHANGELOG.md` (en inglés), `LICENSE` y `.github/workflows/test.yml`.
 - `.claude/CLAUDE.md`: importa este fichero (un `CLAUDE.md` en la raíz hace fallar `validate --strict`).
 
 ## Convenciones
@@ -33,6 +41,7 @@ de trabajo con varios agentes: jefe, coordinadores, implementadores y revisores,
 ```
 npm test
 claude plugin validate ./ --strict
+node scripts/version.mjs
 ```
 
 ## Instalación y publicación
