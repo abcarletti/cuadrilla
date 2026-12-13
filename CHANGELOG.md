@@ -45,7 +45,8 @@ is described in [`docs/migration-0.6-to-1.0.md`](docs/migration-0.6-to-1.0.md).
   `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`); no `.claude/settings.json` is written, so the lead
   and the owner are not bound. `doctor` warns about a `claude` template without it.
 - **`opencode` is experimental.** No adapter or permission list until 1.0b: `executors.mjs pick` skips it unless
-  `executors.allowed` names it.
+  `executors.allowed` names it. With Claude Code as the only verified tool, a reviewer of the same level is the same
+  model in a separate session: independence by provider waits for 1.0b.
 - **New `cuadrilla.json` keys**, all optional with defaults: `language`, `limits`, `executors`,
   `commands.quietCheck`, `commands.cleanCheck`, `commands.e2eTask`, `closing.quietPatterns`.
 - **License: MIT.**

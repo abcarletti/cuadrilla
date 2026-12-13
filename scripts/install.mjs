@@ -255,7 +255,7 @@ export function plan(opts) {
   if (hooks.mode === 'own') {
     for (const h of hooks.files) {
       if (h.action !== 'present') actions.push({ kind: 'hook', path: path.relative(top, h.file).startsWith('..') ? h.file : path.relative(top, h.file), name: h.name, file: h.file, detail: h.action === 'create' ? 'create with the cuadrilla line' : 'insert the cuadrilla line after the shebang' })
-      if (h.ownGuards) warnings.push(`${h.file} already calls its own merge-lock-guard or merge-check-guard: remove those calls and those scripts (docs/migration-0.6-to-1.0.md)`)
+      if (h.ownGuards) warnings.push(`${h.file} already calls its own merge-lock-guard or merge-check-guard: remove those calls and those scripts in the first task of the next milestone, not in this update (docs/migration-0.6-to-1.0.md)`)
     }
   }
   // What this install changes, and among it the versioned paths outside `.coordinacion/`: `managed` in the lock, kept

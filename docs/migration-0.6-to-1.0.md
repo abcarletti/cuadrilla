@@ -48,23 +48,34 @@ need a green check on the base's code.)
 
 ## By hand, in the update branch, before its commit
 
+Only the installer's own changes and edits under `.coordinacion/` and `docs/` go in the update branch: after a close,
+anything else counts as code after the close and blocks the next opening (`evidence-check`, `open-milestone`).
+
 1. **Plans: models become levels.** In any plan still to be run: `opus` → `strong`, `sonnet` → `medium`,
    `haiku` → `light`. Plans name a level and a type, never a tool or a model.
-2. **One `run-with-deadline`, all at once.** If the project had its own `run-with-deadline`, point every use of it to
-   `node .coordinacion/scripts/run-with-deadline.mjs` in the same commit: `commands.*` and `repeat.*` in
-   `cuadrilla.json`, the Makefile, CI and the hooks. The new locks are per repository and do not exclude the old ones,
-   so a mix lets two checks run at once.
-3. **Refresh `tests.expectedSkips`.** Run `node .coordinacion/scripts/skip-check.mjs --print` and put its output in
+2. **Refresh `tests.expectedSkips`.** Run `node .coordinacion/scripts/skip-check.mjs --print` and put its output in
    `tests.expectedSkips` of `cuadrilla.json`; the new skip check compares against it.
-4. **The first merge needs a fresh check.** Changing `commands.check` invalidates the earlier greens (a green counts
-   only with the same command): the first merge after migrating asks for `run.mjs check`.
-5. **Remove the guards 1.0 replaces.** Take out of your own hooks the calls to guards the cuadrilla hook now runs
-   (the installer warns when a hook calls `merge-lock-guard` or `merge-check-guard`), and delete those scripts.
-6. **`task-merge.mjs` is deprecated.** Use `task-close.mjs` with the same arguments; update `AGENTS.md`, the briefs
-   and any script that calls it.
+3. **Decide `commands.e2eTask`** (new, `null` by default): the e2e of what a task touched (below, in the example).
 
 Then commit the update branch, run `node .coordinacion/scripts/run.mjs check` in the worktree, merge with your
 go-ahead and run `doctor` again. Sessions cannot push (the denied list): the owner or the lead pushes by hand.
+
+## First task of the next milestone, once it is open
+
+These change code (hooks, Makefile, CI, own scripts), so they go in a task of the next milestone, after
+`open-milestone`, reviewed and merged with `task-close` like any other:
+
+1. **One `run-with-deadline`, all at once.** If the project had its own `run-with-deadline`, point every use of it to
+   `node .coordinacion/scripts/run-with-deadline.mjs` in one commit: `commands.*` and `repeat.*` in
+   `cuadrilla.json`, the Makefile, CI and the hooks. The new locks are per repository and do not exclude the old ones,
+   so a mix lets two checks run at once.
+2. **Remove the guards 1.0 replaces.** Take out of your own hooks the calls to guards the cuadrilla hook now runs
+   (the installer warns when a hook calls `merge-lock-guard` or `merge-check-guard`), and delete those scripts.
+3. **`task-merge.mjs` is deprecated.** Use `task-close.mjs` with the same arguments; update `AGENTS.md`, the briefs
+   and any script that calls it.
+
+Changing `commands.check` invalidates the earlier greens (a green counts only with the same command): the merge of
+that task asks for a fresh `run.mjs check`.
 
 ## Example: Tavertti (a real project, as an illustration only)
 
@@ -73,18 +84,17 @@ go-ahead and run `doctor` again. Sessions cannot push (the denied list): the own
   longer HEAD); then P1 with `--covered-by "FRONTEND TASK P1B"` only if P1's red e2e on its merge is in the run
   memory; otherwise a line in `decisiones.md` with the exact merge subject
   (`merge: h10c frontend task p1 eye icon for the password toggle`) and the reason.
-- `core.hooksPath` is `.githooks`: the installer inserts the cuadrilla line into `.githooks/pre-commit` and
-  `.githooks/pre-merge-commit`, and warns that both call `scripts/merge-lock-guard.mjs` and
-  `scripts/merge-check-guard.mjs`. Remove those calls.
-- Delete the project's own `scripts/merge-check-guard.mjs`, `scripts/merge-lock-guard.mjs`,
-  `scripts/pendientes-check.mjs`, `scripts/quiet-check.mjs` and `scripts/task-close.sh`, with their tests and
-  Makefile targets.
-- Decide `commands.e2eTask` (new, `null` by default): the e2e of what a task touched, e.g.
-  `npx playwright test --only-changed={base}` (`{base}` is the first parent of the merge, `{files}` the changed paths
-  in single quotes). From 1.0 a merge that touches `e2eTriggers` runs that command and no longer the full `e2e`; with
-  `null` it runs nothing. The full `e2e` runs once per milestone, at the close, which reuses a green clean run on
-  the exact code of the close (for example one made on an integration branch). `DONE` lines written before keep
-  their rules.
-- Point `commands.check`, `commands.e2e` and `repeat.playwright` (today `node scripts/run-with-deadline.mjs …`) and the
-  Makefile to `node .coordinacion/scripts/run-with-deadline.mjs`, all in one commit, and drop
-  `scripts/run-with-deadline.mjs`.
+- Update branch: the installer inserts the cuadrilla line into `.githooks/pre-commit` and
+  `.githooks/pre-merge-commit` (`core.hooksPath` is `.githooks`) and warns that both call
+  `scripts/merge-lock-guard.mjs` and `scripts/merge-check-guard.mjs`; leave them for now. Refresh
+  `tests.expectedSkips` (`apps/web/src/test/fail-on-console.test.ts` now counts its `it.fails`) and decide
+  `commands.e2eTask`, e.g. `npx playwright test --only-changed={base}` (`{base}` is the first parent of the merge,
+  `{files}` the changed paths in single quotes). From 1.0 a merge that touches `e2eTriggers` runs that command and no
+  longer the full `e2e`; with `null` it runs nothing. The full `e2e` runs once per milestone, at the close, which
+  reuses a green clean run on the exact code of the close (for example one made on an integration branch). `DONE`
+  lines written before keep their rules.
+- First task of H11: point `commands.check`, `commands.e2e`, `repeat.playwright` and the Makefile to
+  `node .coordinacion/scripts/run-with-deadline.mjs` in one commit; remove the calls to the old guards from
+  `.githooks/*`; delete `scripts/merge-check-guard.mjs`, `scripts/merge-lock-guard.mjs`,
+  `scripts/pendientes-check.mjs`, `scripts/quiet-check.mjs`, `scripts/run-with-deadline.mjs` and
+  `scripts/task-close.sh`, with their tests and Makefile targets.
