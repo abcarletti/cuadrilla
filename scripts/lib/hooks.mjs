@@ -50,7 +50,7 @@ function makeExecutable(file) {
 }
 
 // The shell of a `#!` line (also through `env`), null without a shebang, false for anything that is not a known shell.
-function shebangShell(text) {
+export function shebangShell(text) {
   if (!text.startsWith('#!')) return null
   const words = text.split('\n')[0].slice(2).trim().split(/\s+/)
   let program = path.basename(words[0] ?? '')

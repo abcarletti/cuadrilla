@@ -1,0 +1,182 @@
+// Tests for doctor.mjs on temporary repositories with a temporary HOME: each check gives ok, warn or fail, and any
+// fail makes the exit code 1.
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+
+const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
+const INSTALL = path.join(scriptsDir, 'install.mjs')
+const DOCTOR = path.join(scriptsDir, 'doctor.mjs')
+
+function tmp(t, prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return fs.realpathSync(dir)
+}
+
+// A temporary HOME with git identity, a fake `hc` on PATH, and the project and its worktrees folder trusted.
+function setup(t, { registry = true, trusted = true, hc = true } = {}) {
+  const home = tmp(t, 'cuadrilla-doctor-home-')
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tname = Test\n\temail = test@example.com\n')
+  const bin = path.join(home, 'bin')
+  fs.mkdirSync(bin)
+  if (hc) fs.writeFileSync(path.join(bin, 'hc'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const env = {
+    ...process.env,
+    HOME: home,
+    GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    CUADRILLA_CONFIG_DIR: path.join(home, 'cfg'),
+    PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
+  }
+  const parent = tmp(t, 'cuadrilla-doctor-')
+  const dir = path.join(parent, 'app')
+  fs.mkdirSync(dir)
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(r.stderr)
+    return r.stdout.trim()
+  }
+  git('init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(dir, 'app.js'), '1\n')
+  git('add', '-A')
+  git('commit', '-q', '--no-verify', '-m', 'init')
+  if (registry) {
+    fs.mkdirSync(env.CUADRILLA_CONFIG_DIR)
+    fs.writeFileSync(path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json'), JSON.stringify({ version: 1, executors: { a: { command: 'a {brief}' } } }))
+  }
+  if (trusted) fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ projects: { [parent]: { hasTrustDialogAccepted: true } } }))
+  return { env, dir, git, home }
+}
+
+function installed(t, opts) {
+  const s = setup(t, opts)
+  const r = spawnSync(process.execPath, [INSTALL, '--project', s.dir], { env: s.env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  return s
+}
+
+function doctor(env, dir) {
+  const r = spawnSync(process.execPath, [DOCTOR, '--project', dir, '--json'], { env, encoding: 'utf8' })
+  const checks = JSON.parse(r.stdout)
+  return { code: r.status, checks, by: id => checks.find(c => c.id === id) }
+}
+
+test('a fresh install with registry, hc and trust has no warn or fail', t => {
+  const { env, dir } = installed(t)
+  const r = doctor(env, dir)
+  assert.equal(r.code, 0)
+  assert.deepEqual(r.checks.filter(c => c.status !== 'ok').map(c => `${c.id}: ${c.message}`), [])
+  for (const id of ['node', 'git', 'config', 'version', 'hooks', 'lock', 'registry', 'hc', 'trust', 'mergeoptions']) assert.ok(r.by(id), id)
+})
+
+test('the text output names each check and its state', t => {
+  const { env, dir } = installed(t)
+  const r = spawnSync(process.execPath, [DOCTOR, '--project', dir], { env, encoding: 'utf8' })
+  assert.equal(r.status, 0)
+  assert.match(r.stdout, /^ok\s+config/m)
+})
+
+test('without an executor registry: warn', t => {
+  const { env, dir } = installed(t, { registry: false })
+  const r = doctor(env, dir)
+  assert.equal(r.code, 0)
+  assert.equal(r.by('registry').status, 'warn')
+  assert.match(r.by('registry').next, /executors\.mjs detect/)
+})
+
+test('an executor marked missing: warn', t => {
+  const { env, dir } = installed(t)
+  fs.writeFileSync(path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json'), JSON.stringify({ version: 1, executors: { a: { command: 'a', missing: true } } }))
+  assert.equal(doctor(env, dir).by('registry').status, 'warn')
+})
+
+test('an invalid cuadrilla.json: fail and exit 1', t => {
+  const { env, dir } = installed(t)
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ version: 1, areas: [] }))
+  const r = doctor(env, dir)
+  assert.equal(r.code, 1)
+  assert.equal(r.by('config').status, 'fail')
+})
+
+test('a project without cuadrilla.json: warn, not set up', t => {
+  const { env, dir } = setup(t)
+  const r = doctor(env, dir)
+  assert.equal(r.code, 0)
+  assert.equal(r.by('config').status, 'warn')
+  assert.match(r.by('config').next, /init/)
+})
+
+test('an older installed version: warn with init --update', t => {
+  const { env, dir } = installed(t)
+  const file = path.join(dir, '.coordinacion/cuadrilla.json')
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), cuadrillaVersion: '0.6.0' }))
+  const r = doctor(env, dir)
+  assert.equal(r.by('version').status, 'warn')
+  assert.match(r.by('version').next, /--update/)
+})
+
+test('a linked hook that is not executable: fail', t => {
+  const { env, dir } = installed(t)
+  fs.chmodSync(path.join(dir, '.coordinacion/hooks/pre-commit'), 0o644)
+  const r = doctor(env, dir)
+  assert.equal(r.code, 1)
+  assert.equal(r.by('hooks').status, 'fail')
+  assert.match(r.by('hooks').message, /executable/)
+})
+
+test('hooks not linked: fail; behind husky with the line: ok; husky without it: warn', t => {
+  const { env, dir, git } = installed(t)
+  git('config', '--unset', 'core.hooksPath')
+  assert.equal(doctor(env, dir).by('hooks').status, 'fail')
+  fs.mkdirSync(path.join(dir, '.husky'))
+  fs.writeFileSync(path.join(dir, '.husky/pre-commit'), 'npm test\n')
+  assert.equal(doctor(env, dir).by('hooks').status, 'warn')
+  fs.writeFileSync(path.join(dir, '.husky/pre-commit'), 'node .coordinacion/scripts/hook.mjs pre-commit\n')
+  fs.writeFileSync(path.join(dir, '.husky/pre-merge-commit'), 'node .coordinacion/scripts/hook.mjs pre-merge-commit\n')
+  assert.equal(doctor(env, dir).by('hooks').status, 'ok')
+})
+
+test('a guard edited by hand: warn naming the file', t => {
+  const { env, dir } = installed(t)
+  fs.appendFileSync(path.join(dir, '.coordinacion/scripts/run.mjs'), '// mine\n')
+  const r = doctor(env, dir)
+  assert.equal(r.by('lock').status, 'warn')
+  assert.match(r.by('lock').message, /run\.mjs/)
+})
+
+test('without --no-ff in the base branch mergeoptions: fail', t => {
+  const { env, dir, git } = installed(t)
+  git('config', '--unset', 'branch.main.mergeoptions')
+  const r = doctor(env, dir)
+  assert.equal(r.code, 1)
+  assert.equal(r.by('mergeoptions').status, 'fail')
+})
+
+test('without hc: warn, single executor mode', t => {
+  const { env, dir } = installed(t, { hc: false })
+  const r = doctor(env, dir)
+  assert.equal(r.by('hc').status, 'warn')
+  assert.match(r.by('hc').message, /single executor/)
+})
+
+test('without folder trust: warn with the folder to open', t => {
+  const { env, dir, home } = installed(t, { trusted: false })
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ projects: { [dir]: { hasTrustDialogAccepted: true } } }))
+  const r = doctor(env, dir)
+  const trust = r.checks.filter(c => c.id === 'trust')
+  assert.equal(trust.length, 2)
+  assert.equal(trust[0].status, 'ok')
+  assert.equal(trust[1].status, 'warn')
+  assert.match(trust[1].next, new RegExp(`open claude once in ${path.dirname(dir)}/app-worktrees`))
+})
+
+test('usage errors exit 2 with a next: line', () => {
+  const r = spawnSync(process.execPath, [DOCTOR, '--bogus'], { encoding: 'utf8' })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /next: /)
+})

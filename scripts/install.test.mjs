@@ -1,0 +1,365 @@
+// Tests for install.mjs on temporary repositories: a new setup, an update from 0.6, the gates that refuse without
+// writing anything, the hook linking of decision D6 and the permission list.
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { HOOK_LINE } from './lib/hooks.mjs'
+import { GITIGNORE_ENTRIES, HASHES_0_6_0, installableScripts, sha256 } from './lib/install-plan.mjs'
+import { DENY } from './lib/claude-code.mjs'
+
+const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
+const root = path.dirname(scriptsDir)
+const INSTALL = path.join(scriptsDir, 'install.mjs')
+const VERSION = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
+const HAS_0_6 = spawnSync('git', ['cat-file', '-e', '8bb8007^{commit}'], { cwd: root }).status === 0
+
+function tmp(t, prefix = 'cuadrilla-install-') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return fs.realpathSync(dir)
+}
+
+// An environment with no user or system git configuration and a temporary HOME.
+function isolatedEnv(t) {
+  const home = tmp(t, 'cuadrilla-home-')
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n')
+  return { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1', CUADRILLA_CONFIG_DIR: path.join(home, 'cfg'), XDG_CONFIG_HOME: path.join(home, 'xdg') }
+}
+
+function git(env, cwd, ...args) {
+  const r = spawnSync('git', args, { cwd, env, encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`)
+  return r.stdout.trim()
+}
+
+const gitConfig = (env, cwd, key) => spawnSync('git', ['config', '--get', key], { cwd, env, encoding: 'utf8' }).stdout.trim()
+
+function repo(t, env) {
+  const dir = tmp(t)
+  git(env, dir, 'init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(dir, 'app.js'), 'console.log(1)\n')
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n')
+  commitAll(env, dir, 'init')
+  return dir
+}
+
+function commitAll(env, dir, message) {
+  git(env, dir, 'add', '-A')
+  git(env, dir, 'commit', '-q', '--no-verify', '-m', message)
+}
+
+function write(dir, rel, content) {
+  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+  fs.writeFileSync(path.join(dir, rel), content)
+}
+
+// A project as 0.6.0 left it: its scripts and its `.coordinacion/` templates, from commit 8bb8007.
+function seed06(env, dir) {
+  const show = file => spawnSync('git', ['show', `8bb8007:${file}`], { cwd: root }).stdout
+  for (const rel of Object.keys(HASHES_0_6_0)) write(dir, `.coordinacion/scripts/${rel}`, show(`scripts/${rel}`))
+  for (const name of ['README.md', 'arquitectura.md', 'decisiones.md', 'estado.md', 'flujo-agentes.md', 'negocio.md', 'pendientes.md']) {
+    write(dir, `.coordinacion/${name}`, show(`templates/coordinacion/${name}`))
+  }
+  const config = JSON.parse(show('templates/coordinacion/cuadrilla.json'))
+  config.cuadrillaVersion = '0.6.0'
+  config.closing.minGreenRuns = 21
+  write(dir, '.coordinacion/cuadrilla.json', `${JSON.stringify(config, null, 2)}\n`)
+  commitAll(env, dir, 'chore: set up cuadrilla 0.6.0')
+}
+
+function install(env, ...args) {
+  const r = spawnSync(process.execPath, [INSTALL, ...args], { env, encoding: 'utf8' })
+  return { code: r.status, out: r.stdout, err: r.stderr }
+}
+
+const status = (env, dir) => git(env, dir, 'status', '--porcelain', '--untracked-files=all')
+const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8')
+
+function appendStatusLine(dir, line) {
+  const file = path.join(dir, '.coordinacion/estado.md')
+  fs.writeFileSync(file, read(dir, '.coordinacion/estado.md').replace('<!-- evidencia obligatoria desde aquí -->', `<!-- evidencia obligatoria desde aquí -->\n${line}`))
+}
+
+test('a new setup creates .coordinacion from the templates, the guards, the hooks, the lock and the permission list', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  const r = install(env, '--project', dir)
+  assert.equal(r.code, 0, r.err)
+  for (const rel of installableScripts(scriptsDir)) assert.ok(fs.existsSync(path.join(dir, '.coordinacion/scripts', rel)), rel)
+  assert.ok(!fs.existsSync(path.join(dir, '.coordinacion/scripts/install.mjs')))
+  assert.ok(!fs.existsSync(path.join(dir, '.coordinacion/scripts/lib/hooks.mjs')))
+  assert.ok(fs.existsSync(path.join(dir, '.coordinacion/estado.md')))
+  assert.match(read(dir, '.coordinacion/estado.md'), /<</, 'templates are not filled')
+  const config = JSON.parse(read(dir, '.coordinacion/cuadrilla.json'))
+  assert.equal(config.cuadrillaVersion, VERSION)
+  for (const name of ['pre-commit', 'pre-merge-commit']) {
+    assert.ok(fs.statSync(path.join(dir, '.coordinacion/hooks', name)).mode & 0o100, name)
+  }
+  assert.equal(gitConfig(env, dir, 'core.hooksPath'), '.coordinacion/hooks')
+  assert.equal(gitConfig(env, dir, 'branch.main.mergeoptions'), '--no-ff')
+  for (const entry of GITIGNORE_ENTRIES) assert.ok(read(dir, '.gitignore').split('\n').includes(entry), entry)
+  assert.ok(read(dir, '.gitignore').startsWith('node_modules\n'))
+  const lock = JSON.parse(read(dir, '.coordinacion/cuadrilla-lock.json'))
+  assert.equal(lock.version, VERSION)
+  assert.equal(lock.files['.coordinacion/scripts/run.mjs'], sha256(fs.readFileSync(path.join(scriptsDir, 'run.mjs'))))
+  assert.ok(lock.files['.coordinacion/hooks/pre-commit'])
+  assert.deepEqual(JSON.parse(read(dir, '.claude/settings.json')).permissions.deny, DENY)
+  assert.equal(git(env, dir, 'log', '--oneline').split('\n').length, 1, 'no commits')
+})
+
+test('a new setup refuses when cuadrilla.json already exists, and --update refuses without it', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  const update = install(env, '--project', dir, '--update')
+  assert.equal(update.code, 2)
+  assert.match(update.err, /next: /)
+  write(dir, '.coordinacion/cuadrilla.json', '{}\n')
+  commitAll(env, dir, 'x')
+  const fresh = install(env, '--project', dir)
+  assert.equal(fresh.code, 2)
+  assert.match(fresh.err, /next: .*--update/)
+  assert.equal(status(env, dir), '')
+})
+
+test('--update of a 0.6 project installs the new guards, adds keys without changing values, and a second pass changes nothing', { skip: !HAS_0_6 && 'commit 8bb8007 missing' }, t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  seed06(env, dir)
+  const before = JSON.parse(read(dir, '.coordinacion/cuadrilla.json'))
+  const r = install(env, '--project', dir, '--update')
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, /0\.6\.0/)
+  assert.ok(fs.existsSync(path.join(dir, '.coordinacion/scripts/run-with-deadline.mjs')))
+  assert.ok(fs.existsSync(path.join(dir, '.coordinacion/scripts/task-close.mjs')))
+  assert.equal(read(dir, '.coordinacion/scripts/run.mjs'), read(scriptsDir, 'run.mjs'), 'an untouched 0.6 script is replaced')
+  const after = JSON.parse(read(dir, '.coordinacion/cuadrilla.json'))
+  assert.equal(after.closing.minGreenRuns, 21)
+  assert.deepEqual(Object.keys(after).slice(0, Object.keys(before).length), Object.keys(before))
+  for (const [key, value] of Object.entries(before)) {
+    if (key === 'cuadrillaVersion' || key === 'commands' || key === 'closing') continue
+    assert.deepEqual(after[key], value, key)
+  }
+  assert.equal(after.cuadrillaVersion, VERSION)
+  assert.equal(after.language, 'es')
+  assert.deepEqual(after.closing.quietPatterns, [])
+  assert.equal(after.commands.quietCheck, null)
+  assert.ok(fs.existsSync(path.join(dir, '.coordinacion/cuadrilla-lock.json')))
+  assert.equal(gitConfig(env, dir, 'core.hooksPath'), '.coordinacion/hooks')
+  commitAll(env, dir, 'chore: update cuadrilla')
+  const config = read(dir, '.coordinacion/cuadrilla.json')
+  const again = install(env, '--project', dir, '--update')
+  assert.equal(again.code, 0, again.err)
+  assert.equal(status(env, dir), '', 'the second pass changes nothing')
+  assert.equal(read(dir, '.coordinacion/cuadrilla.json'), config)
+})
+
+test('--update keeps a 0.6 script edited by hand, installs the rest and exits 1', { skip: !HAS_0_6 && 'commit 8bb8007 missing' }, t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  seed06(env, dir)
+  fs.appendFileSync(path.join(dir, '.coordinacion/scripts/runs.mjs'), '// local fix\n')
+  write(dir, '.coordinacion/scripts/preflight.mjs', '// old\n')
+  commitAll(env, dir, 'local fix')
+  const r = install(env, '--project', dir, '--update')
+  assert.equal(r.code, 1)
+  assert.match(r.out + r.err, /runs\.mjs/)
+  assert.match(read(dir, '.coordinacion/scripts/runs.mjs'), /local fix/)
+  assert.equal(read(dir, '.coordinacion/scripts/run.mjs'), read(scriptsDir, 'run.mjs'))
+  assert.ok(!fs.existsSync(path.join(dir, '.coordinacion/scripts/preflight.mjs')), 'REMOVED_SINCE deletes preflight.mjs')
+  const lock = JSON.parse(read(dir, '.coordinacion/cuadrilla-lock.json'))
+  assert.equal(lock.files['.coordinacion/scripts/runs.mjs'], undefined, 'a kept file is not recorded as installed')
+})
+
+test('with a lock, a script edited after the install is kept and one that matches is replaced', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  assert.equal(install(env, '--project', dir).code, 0)
+  commitAll(env, dir, 'setup')
+  const lockFile = path.join(dir, '.coordinacion/cuadrilla-lock.json')
+  const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'))
+  // Pretend an older version installed different content for run.mjs and repeat.mjs; repeat.mjs was then edited.
+  write(dir, '.coordinacion/scripts/run.mjs', '// old run\n')
+  lock.files['.coordinacion/scripts/run.mjs'] = sha256('// old run\n')
+  write(dir, '.coordinacion/scripts/repeat.mjs', '// edited\n')
+  lock.version = '1.0.0-alpha.0'
+  fs.writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`)
+  commitAll(env, dir, 'older')
+  const r = install(env, '--project', dir, '--update')
+  assert.equal(r.code, 1, r.out + r.err)
+  assert.equal(read(dir, '.coordinacion/scripts/run.mjs'), read(scriptsDir, 'run.mjs'))
+  assert.equal(read(dir, '.coordinacion/scripts/repeat.mjs'), '// edited\n')
+  assert.match(r.out, /repeat\.mjs/)
+})
+
+test('an open milestone refuses with 2 and writes nothing, also when --project is a worktree', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  assert.equal(install(env, '--project', dir).code, 0)
+  git(env, dir, 'config', '--unset', 'core.hooksPath')
+  git(env, dir, 'config', '--unset', 'branch.main.mergeoptions')
+  appendStatusLine(dir, 'H1 ABIERTO 2026-12-13 10:00 abcdef1')
+  commitAll(env, dir, 'setup with H1 open')
+  const r = install(env, '--project', dir, '--update')
+  assert.equal(r.code, 2)
+  assert.match(r.err, /H1/)
+  assert.match(r.err, /next: /)
+  assert.equal(status(env, dir), '')
+  const wt = path.join(tmp(t, 'cuadrilla-wt-'), 'chore')
+  git(env, dir, 'worktree', 'add', '-q', '-b', 'chore/cuadrilla-update', wt)
+  const fromWorktree = install(env, '--project', wt, '--update')
+  assert.equal(fromWorktree.code, 2)
+  assert.match(fromWorktree.err, /H1/)
+  assert.equal(status(env, wt), '')
+  assert.equal(gitConfig(env, dir, 'core.hooksPath'), '')
+  assert.equal(gitConfig(env, dir, 'branch.main.mergeoptions'), '')
+})
+
+test('--update from a worktree reads the gates in the main tree and writes into the worktree', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  assert.equal(install(env, '--project', dir).code, 0)
+  commitAll(env, dir, 'setup')
+  const wt = path.join(tmp(t, 'cuadrilla-wt-'), 'chore')
+  git(env, dir, 'worktree', 'add', '-q', '-b', 'chore/cuadrilla-update', wt)
+  fs.rmSync(path.join(wt, '.coordinacion/scripts/run.mjs'))
+  git(env, wt, 'commit', '-q', '--no-verify', '-am', 'drop run')
+  const r = install(env, '--project', wt, '--update')
+  assert.equal(r.code, 0, r.err)
+  assert.ok(fs.existsSync(path.join(wt, '.coordinacion/scripts/run.mjs')))
+  assert.equal(status(env, dir), '')
+})
+
+test('the main tree off its base branch or a dirty project refuses with 2', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  assert.equal(install(env, '--project', dir).code, 0)
+  commitAll(env, dir, 'setup')
+  fs.writeFileSync(path.join(dir, 'app.js'), 'dirty\n')
+  const dirty = install(env, '--project', dir, '--update')
+  assert.equal(dirty.code, 2)
+  assert.match(dirty.err, /next: /)
+  git(env, dir, 'checkout', '-q', '--', 'app.js')
+  git(env, dir, 'checkout', '-q', '-b', 'other')
+  const off = install(env, '--project', dir, '--update')
+  assert.equal(off.code, 2)
+  assert.match(off.err, /main/)
+  assert.equal(status(env, dir), '')
+})
+
+test('--dry-run reports what it would do and writes nothing', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  const r = install(env, '--project', dir, '--dry-run')
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, /dry run/i)
+  assert.match(r.out, /run-with-deadline\.mjs/)
+  assert.equal(status(env, dir), '')
+  assert.equal(gitConfig(env, dir, 'core.hooksPath'), '')
+  assert.equal(gitConfig(env, dir, 'branch.main.mergeoptions'), '')
+})
+
+test('--json prints the plan as JSON', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  const r = install(env, '--project', dir, '--dry-run', '--json')
+  assert.equal(r.code, 0, r.err)
+  const report = JSON.parse(r.out)
+  assert.equal(report.dryRun, true)
+  assert.equal(report.mode, 'new')
+  assert.equal(report.version, VERSION)
+  assert.ok(report.actions.some(a => a.path === '.coordinacion/scripts/run.mjs' && a.kind === 'add'))
+})
+
+test('a project with .husky or lefthook refuses with 2 and a next: line, and --skip-hooks goes on', t => {
+  const env = isolatedEnv(t)
+  for (const marker of ['.husky/pre-commit', 'lefthook.yml']) {
+    const dir = repo(t, env)
+    write(dir, marker, 'x\n')
+    commitAll(env, dir, 'hooks')
+    const r = install(env, '--project', dir)
+    assert.equal(r.code, 2, marker)
+    assert.match(r.err, /next: add "node \.coordinacion\/scripts\/hook\.mjs <name>" to your hook manager for pre-commit and pre-merge-commit, then rerun with --skip-hooks/)
+    assert.equal(status(env, dir), '')
+    const skipped = install(env, '--project', dir, '--skip-hooks')
+    assert.equal(skipped.code, 0, skipped.err)
+    assert.equal(gitConfig(env, dir, 'core.hooksPath'), '')
+    assert.ok(!fs.existsSync(path.join(dir, '.coordinacion/hooks')))
+  }
+})
+
+test('an own hook in .git/hooks with core.hooksPath empty gets the line there and core.hooksPath stays unset', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  const hook = path.join(dir, '.git/hooks/pre-commit')
+  fs.writeFileSync(hook, '#!/bin/sh\necho mine\nexit 0\n', { mode: 0o755 })
+  const r = install(env, '--project', dir)
+  assert.equal(r.code, 0, r.err)
+  assert.equal(read(dir, '.git/hooks/pre-commit'), `#!/bin/sh\n${HOOK_LINE('pre-commit')}\necho mine\nexit 0\n`)
+  assert.ok(fs.existsSync(path.join(dir, '.git/hooks/pre-merge-commit')), 'the missing hook is created')
+  assert.equal(gitConfig(env, dir, 'core.hooksPath'), '')
+})
+
+test('an own core.hooksPath gets the line in its hooks, warns about own guards, and twice installs it once', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  write(dir, '.githooks/pre-commit', '#!/bin/sh\nnode scripts/merge-lock-guard.mjs || exit 1\nexec node scripts/merge-check-guard.mjs --index\n')
+  fs.chmodSync(path.join(dir, '.githooks/pre-commit'), 0o755)
+  commitAll(env, dir, 'own hooks')
+  git(env, dir, 'config', 'core.hooksPath', '.githooks')
+  const r = install(env, '--project', dir)
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, /merge-lock-guard|merge-check-guard/)
+  assert.equal(gitConfig(env, dir, 'core.hooksPath'), '.githooks')
+  assert.equal(read(dir, '.githooks/pre-commit').split('# cuadrilla-hook').length - 1, 1)
+  assert.ok(fs.existsSync(path.join(dir, '.githooks/pre-merge-commit')))
+  commitAll(env, dir, 'setup')
+  assert.equal(install(env, '--project', dir, '--update').code, 0)
+  assert.equal(read(dir, '.githooks/pre-commit').split('# cuadrilla-hook').length - 1, 1)
+})
+
+test('a core.hooksPath outside the project or a non-shell hook refuses with 2 before writing', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  git(env, dir, 'config', 'core.hooksPath', tmp(t, 'cuadrilla-global-hooks-'))
+  const outside = install(env, '--project', dir)
+  assert.equal(outside.code, 2)
+  assert.match(outside.err, /next: .*--skip-hooks/)
+  git(env, dir, 'config', '--unset', 'core.hooksPath')
+  fs.writeFileSync(path.join(dir, '.git/hooks/pre-commit'), '#!/usr/bin/env python3\nprint(1)\n', { mode: 0o755 })
+  const python = install(env, '--project', dir)
+  assert.equal(python.code, 2)
+  assert.match(python.err, /next: /)
+  assert.equal(status(env, dir), '')
+})
+
+test('an own deny list in .claude/settings.json is kept and the five rules are added', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  write(dir, '.claude/settings.json', JSON.stringify({ enabledPlugins: { 'a@b': true }, permissions: { deny: ['Bash(curl:*)'] } }))
+  commitAll(env, dir, 'settings')
+  assert.equal(install(env, '--project', dir).code, 0)
+  const settings = JSON.parse(read(dir, '.claude/settings.json'))
+  assert.deepEqual(settings.enabledPlugins, { 'a@b': true })
+  assert.deepEqual(settings.permissions.deny, ['Bash(curl:*)', ...DENY])
+})
+
+test('mergeoptions keeps other options and adds --no-ff once', t => {
+  const env = isolatedEnv(t)
+  const dir = repo(t, env)
+  git(env, dir, 'config', 'branch.main.mergeoptions', '--log')
+  assert.equal(install(env, '--project', dir).code, 0)
+  assert.equal(gitConfig(env, dir, 'branch.main.mergeoptions'), '--log --no-ff')
+})
+
+test('usage errors exit 2 with a next: line', t => {
+  const env = isolatedEnv(t)
+  for (const args of [[], ['--project'], ['--project', '/nonexistent/x'], ['--bogus']]) {
+    const r = install(env, ...args)
+    assert.equal(r.code, 2, args.join(' '))
+    assert.match(r.err, /next: /)
+  }
+})
