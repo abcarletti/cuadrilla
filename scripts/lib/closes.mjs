@@ -228,3 +228,28 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
   })
   return { problems, notes }
 }
+
+// A red e2e of a task registered `covered-by` another task is explained when the covering task's DONE follows it: the
+// task had a red e2e that the other task fixed. Returns `records` plus one synthetic `note` per such red run, so
+// `unexplainedReds` and `unresolvedReds` treat it like a run explained by hand. The red run is the one recorded on the
+// merge of the covered task (`evidence.sha`).
+//   readEvidence(entry)   evidence of a status line, or null.
+export function withCoveredNotes({ entries, readEvidence, records }) {
+  const notes = []
+  for (const entry of entries) {
+    if (entry.kind !== 'DONE' || entry.coveredBy === undefined) continue
+    const covering = entries.findLast(e => e.kind === 'DONE' && e.label === entry.coveredBy)
+    const evidence = readEvidence(entry)
+    const coveringEvidence = covering ? readEvidence(covering) : null
+    if (!evidence || !coveringEvidence || typeof evidence.sha !== 'string') continue
+    const coveredAt = instant(coveringEvidence.recordedAt, coveringEvidence.offset).getTime()
+    if (Number.isNaN(coveredAt)) continue
+    // `recordedAt` is truncated to the minute: a red written in the same minute as the covering DONE still precedes it.
+    for (const run of records) {
+      if (run.kind === 'e2e' && run.ok === false && run.sha === evidence.sha && Date.parse(run.at) < coveredAt + 60_000) {
+        notes.push({ v: 1, id: `covered-${run.id}`, at: run.at, kind: 'note', run: run.id, reason: `covered by ${entry.coveredBy}` })
+      }
+    }
+  }
+  return notes.length === 0 ? records : [...records, ...notes]
+}

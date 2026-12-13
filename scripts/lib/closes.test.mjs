@@ -1,8 +1,9 @@
 // Pruebas de closes.mjs: cierres vigentes y código posterior al cierre, sin git (todo entra por parámetro).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, vigentCloses } from './closes.mjs'
+import { codeAfterCloseProblems, withCoveredNotes, milestoneOrderProblems, redRunProblems, strictCloseProblems, vigentCloses } from './closes.mjs'
 import { statusEntries } from './evidence.mjs'
+import { unexplainedReds } from './runs.mjs'
 
 const AREAS = ['APP']
 const at = '2026-11-17 10:00'
@@ -502,4 +503,19 @@ test('a closedAt equal to the opening does not see the runs the close cites', ()
   assert.doesNotMatch(atOpening.problems.join('\n'), /anterior a la apertura/)
   // Un cierre legítimo sigue pasando: closedAt posterior a la apertura aunque la línea vaya truncada al minuto.
   assert.deepEqual(strict({ records }).problems.filter(p => /closedAt/.test(p)), [])
+})
+
+test('withCoveredNotes explains the red e2e of a covered task when the covering DONE follows it', () => {
+  const entries = statusEntries(['APP TASK B9 DONE 2026-11-17 10:30 aaaaaaa covered-by APP TASK B10', 'APP TASK B10 DONE 2026-11-17 10:20 bbbbbbb'], AREAS)
+  const evidences = { 'APP TASK B9': { sha: 'a'.repeat(40) }, 'APP TASK B10': { sha: 'b'.repeat(40), recordedAt: '2026-11-17 10:20', offset: '+0000' } }
+  const readEvidence = entry => evidences[entry.label]
+  const red = (id, over = {}) => ({ v: 1, id, at: '2026-11-17T10:10:00.000Z', kind: 'e2e', sha: 'a'.repeat(40), code: 'c', ok: false, dirty: false, failures: ['t'], ...over })
+  const records = [red('r1'), red('r2', { sha: 'c'.repeat(40) }), red('r3', { kind: 'check' }), red('r4', { at: '2026-11-17T10:21:00.000Z' }), red('r5', { ok: true })]
+  const out = withCoveredNotes({ entries, readEvidence, records })
+  assert.equal(out.length, records.length + 1)
+  assert.deepEqual(out.slice(records.length).map(n => [n.kind, n.run]), [['note', 'r1']])
+  // The helpers that decide what is unexplained then ignore it.
+  assert.deepEqual(unexplainedReds(out, 'c').map(r => r.id), ['r2', 'r3', 'r4'])
+  // Without a covering DONE nothing is explained.
+  assert.equal(withCoveredNotes({ entries: entries.slice(0, 1), readEvidence, records }).length, records.length)
 })
