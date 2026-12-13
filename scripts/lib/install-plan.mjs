@@ -97,6 +97,7 @@ const ADDITIONS = [
   [null, 'executors', { allowed: null, prefer: {} }],
   ['commands', 'quietCheck', null],
   ['commands', 'cleanCheck', null],
+  ['commands', 'e2eTask', null],
   ['closing', 'quietPatterns', []],
 ]
 

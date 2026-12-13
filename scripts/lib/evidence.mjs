@@ -101,10 +101,21 @@ export function pendingKeys(evidence) {
 // H0); con un comando configurado hace falta una ejecución real en verde. Con `config` a null (no se sabe cuál regía)
 // el pendiente vale.
 function runOrPending(evidence, config, key) {
-  if (pendingKeys(evidence).includes(key)) return config === null || config.commands[key] === null
+  // A DONE under e2eRules 2 with a per-task command configured cannot be pending: that command had to run.
+  if (pendingKeys(evidence).includes(key)) {
+    const perTask = key === 'e2e' && evidence.kind === 'task' && evidence.e2eRules === 2 && Boolean(config?.commands.e2eTask)
+    return config === null || (config.commands[key] === null && !perTask)
+  }
   // A task whose red e2e was fixed by another one (`covered-by`); checkEvidence ties it to the line and evidence-check
   // to the covering DONE.
   if (key === 'e2e' && typeof evidence.e2e?.coveredBy === 'string') return true
+  // e2eRules 2 (a DONE written since the full e2e runs once per milestone): `scope: 'task'` is a green run of
+  // commands.e2eTask; `scope: 'milestone'` defers to the full e2e of the close, which is only allowed while no
+  // commands.e2eTask was configured (with `config` null, nothing says which one ruled: it is allowed).
+  if (key === 'e2e' && evidence.kind === 'task' && evidence.e2eRules === 2) {
+    if (evidence.e2e?.scope === 'milestone') return config === null || !config.commands.e2eTask
+    if (evidence.e2e?.scope !== 'task') return false
+  }
   return runPassed(evidence[key])
 }
 
@@ -154,6 +165,7 @@ export function checkEvidence(line, evidence, config, { pendingConfig = config }
   if (kind === 'DONE' && evidence.screens === true && !runOrPending(evidence, pendingConfig, 'e2e')) {
     problems.push('la tarea toca pantallas y su e2e no está en verde ni pendiente (H0)')
   }
+  if (kind === 'DONE' && evidence.e2eRules !== undefined && evidence.e2eRules !== 2) problems.push(`e2eRules of the evidence must be 2 or absent, not ${JSON.stringify(evidence.e2eRules)}`)
   // A covered-by line and the e2e result of its evidence say the same task, and only a DONE can be covered.
   const evidenceCover = evidence.e2e?.coveredBy
   if (coveredBy !== undefined && kind !== 'DONE') problems.push(`covered-by only goes on a DONE line: ${line}`)

@@ -39,7 +39,7 @@ const closingDefaults = {
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
 const testsDefaults = { expectedSkips: {} }
 const heartbeatDefaults = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
-const withQuiet = commands => ({ ...commands, quietCheck: null, cleanCheck: null })
+const withQuiet = commands => ({ ...commands, quietCheck: null, cleanCheck: null, e2eTask: null })
 const limitsDefaults = { reviewRounds: 3, attempts: 2 }
 const executorsDefaults = { allowed: null, prefer: {} }
 const defaults = {
@@ -55,7 +55,7 @@ const defaults = {
 }
 
 test('loadConfig reads a valid file and defaults baseBranch to main and keepBranches to []', t => {
-  assert.deepEqual(loadConfig(root(t, valid)), { ...valid, commands: { ...valid.commands, quietCheck: null, cleanCheck: null }, ...defaults })
+  assert.deepEqual(loadConfig(root(t, valid)), { ...valid, commands: { ...valid.commands, quietCheck: null, cleanCheck: null, e2eTask: null }, ...defaults })
 })
 
 test('loadConfig fills closing and repeat defaults', t => {
@@ -252,4 +252,21 @@ test('loadConfig rejects a bad language, quiet commands and quietPatterns', t =>
   assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, quietCheck: '' } })), /commands\.quietCheck/)
   assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, cleanCheck: 3 } })), /commands\.cleanCheck/)
   assert.throws(() => loadConfig(root(t, { ...valid, closing: { quietPatterns: [1] } })), /closing\.quietPatterns/)
+})
+
+test('commands.e2eTask defaults to null and accepts a command with {base} and {files}', t => {
+  assert.equal(loadConfig(root(t, valid)).commands.e2eTask, null)
+  const command = 'npx playwright test --only-changed={base} {files}'
+  assert.equal(loadConfig(root(t, { ...valid, commands: { ...valid.commands, e2eTask: command } })).commands.e2eTask, command)
+})
+
+test('commands.e2eTask rejects an empty string, a non-string and ${base} or ${files}', t => {
+  for (const bad of ['', '  ', 3, 'pw ${base}', 'pw {base} ${files}']) {
+    assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, e2eTask: bad } })), /commands\.e2eTask/, String(bad))
+  }
+})
+
+test('commands.e2eTask accepts other braces: shell parameters and awk blocks', t => {
+  const command = "pw {base} ${CI:+--retries=2} $(echo x | awk '{print}') {files}"
+  assert.equal(loadConfig(root(t, { ...valid, commands: { ...valid.commands, e2eTask: command } })).commands.e2eTask, command)
 })

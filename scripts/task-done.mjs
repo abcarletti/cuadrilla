@@ -1,11 +1,13 @@
 // Registro de una tarea ya mergeada: escribe la evidencia versionada y la línea `<tarea> DONE …` de estado.md
-// con el hash y la hora reales, en un commit propio. Si la tarea toca rutas de `e2eTriggers`, antes pasa el
-// comando `commands.e2e` de `.coordinacion/cuadrilla.json` (si es null, la evidencia queda con e2e pendiente en H0).
+// con el hash y la hora reales, en un commit propio. Si la tarea toca rutas de `e2eTriggers`, antes pasa el comando
+// `commands.e2eTask` de `.coordinacion/cuadrilla.json` (D14: `{base}` y `{files}` expandidos; el e2e completo se pasa una
+// vez por hito, en close-milestone). Con `e2eTask` a null no corre nada y la evidencia dice `e2e: { scope: 'milestone' }`;
+// con `e2e` y `e2eTask` a null queda con e2e pendiente en H0. La evidencia lleva `e2eRules: 2`.
 //
 // Uso: node .coordinacion/scripts/task-done.mjs --task "BACKEND TASK B9" [--sha <merge>] [--covered-by "<otra tarea>"]
 //   (justo después del merge --no-ff, en el árbol principal y en la rama base; en otra rama sale con 2)
 //   --sha <merge>: registra un merge anterior a HEAD que se quedó sin DONE (ancestro de HEAD, con el asunto de la
-//     tarea). Si hace falta e2e, reutiliza un e2e verde y limpio de la memoria sobre el código exacto de ese merge
+//     tarea). Si hace falta e2e, reutiliza un e2e-task verde y limpio de la memoria sobre el código exacto de ese merge
 //     (con el mismo comando); si no lo hay, sale con 1 y dice cómo obtenerlo. La línea lleva el sha de ese merge y su
 //     commit cuelga de HEAD.
 //   --covered-by "<otra tarea>": la tarea tuvo un e2e rojo que arregla otra tarea que ya tiene DONE, posterior al
@@ -19,7 +21,7 @@
 //   3. HEAD (o el merge de --sha) es un merge (tiene HEAD^2) cuyo asunto empieza por `merge:` y contiene la tarea en minúsculas como
 //      palabras completas (`merge: <hito> <área> task <id> <título>`), para no registrar el merge de otra tarea.
 //   4. Rutas de HEAD^1..HEAD.
-//   5. Si tocan e2eTriggers: commands.e2e (con `sh -c`), que queda en la memoria de ejecuciones (un e2e interrumpido
+//   5. Si tocan e2eTriggers: commands.e2eTask (con `sh -c`; kind `e2e-task`), que queda en la memoria de ejecuciones (un e2e interrumpido
 //      o con un código de `closing.notRunExitCodes` para aquí con su código, sin escribir nada; uno intermitente
 //      cuenta como rojo).
 //   6. Evidencia.   7. Línea de estado.md y commit.
@@ -33,8 +35,9 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
+import { expandE2ETask } from './lib/e2e-task.mjs'
 import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, mergeNamesTask, parseE2E, stamp, statusEntries, touchesE2E } from './lib/evidence.mjs'
-import { changedPaths, lineCommit, readEvidenceOf, requireBaseBranch } from './lib/status-commit.mjs'
+import { changedPaths, existingChangedPaths, lineCommit, readEvidenceOf, requireBaseBranch } from './lib/status-commit.mjs'
 import { cleanEnv, codeHash, exitOnEnvFault, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
 
 const USAGE = 'usage: task-done.mjs --task "BACKEND TASK B9" [--sha <merge>] [--covered-by "<other task>"]\nnext: pass --task and, if needed, --sha and --covered-by once each with their value'
@@ -63,6 +66,13 @@ function fail(code, message) {
 
 function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8' }).trim()
+}
+
+// The e2e a task of this merge runs (D14): the per-task command `commands.e2eTask`, expanded for the merge, as kind
+// `e2e-task`; with none configured, the full `commands.e2e` as kind `e2e` (what only a `--covered-by` can still need).
+function taskE2E(config, sha) {
+  if (config.commands.e2eTask === null) return { kind: 'e2e', command: config.commands.e2e }
+  return { kind: 'e2e-task', command: expandE2ETask(config.commands.e2eTask, { base: git('rev-parse', `${sha}^1`), paths: existingChangedPaths(`${sha}^1`, sha) }) }
 }
 
 async function main() {
@@ -140,9 +150,12 @@ async function main() {
     }
     const coveringTime = Date.parse(git('log', '-1', '--format=%cI', coveringCommit))
     const code = codeHash(sha, top)
-    redRun = readRuns(runsFile(top)).records.findLast(r => r.kind === 'e2e' && r.ok === false && r.dirty === false && r.flaky !== true && r.command === config.commands.e2e && r.code === code && Date.parse(r.at) < coveringTime)
+    // The red run is of the command the task ran: commands.e2eTask (as expanded for this merge) when one is configured,
+    // else the full commands.e2e. A run of one kind never stands for the other.
+    const { kind: redKind, command: redCommand } = taskE2E(config, sha)
+    redRun = readRuns(runsFile(top)).records.findLast(r => r.kind === redKind && r.ok === false && r.dirty === false && r.flaky !== true && r.command === redCommand && r.code === code && Date.parse(r.at) < coveringTime)
     if (!redRun) {
-      refuse(1, `no clean red e2e of «${config.commands.e2e}» on the exact code of ${sha.slice(0, 7)}, before the DONE of ${other}, is in the run memory`, `a task is covered only if its e2e was red; run node .coordinacion/scripts/run.mjs e2e on that merge, or register ${task} with its own green e2e`)
+      refuse(1, `no clean red e2e of «${redCommand}» on the exact code of ${sha.slice(0, 7)}, before the DONE of ${other}, is in the run memory`, `a task is covered only if its e2e was red; ${redKind === 'e2e-task' ? 'run that command' : 'run node .coordinacion/scripts/run.mjs e2e'} on that merge, or register ${task} with its own green e2e`)
     }
   }
 
@@ -152,34 +165,38 @@ async function main() {
   let e2e = null
   if (args.coveredBy !== undefined) {
     e2e = { coveredBy: args.coveredBy, redRun: redRun.id }
-  } else if (screens && config.commands.e2e === null) {
+  } else if (screens && config.commands.e2eTask === null && config.commands.e2e === null) {
     // Sin comando de e2e configurado la tarea no falla: queda pendiente hasta que H0 lo defina.
     e2e = { pending: 'H0' }
+  } else if (screens && config.commands.e2eTask === null) {
+    // D14: the full e2e runs once per milestone, at the close; with no per-task command nothing runs here.
+    e2e = { scope: 'milestone' }
   } else if (screens) {
-    // With --sha, a green clean e2e of the same command on the exact code of that merge is reused.
+    const { kind, command } = taskE2E(config, sha)
+    // With --sha, a green clean run of the same command on the exact code of that merge is reused.
     const code = args.sha === undefined ? null : codeHash(sha, top)
-    const green = args.sha === undefined ? undefined : readRuns(runsFile(top)).records.findLast(r => r.kind === 'e2e' && r.ok === true && r.dirty === false && r.flaky !== true && r.suspect !== true && r.command === config.commands.e2e && r.code === code)
+    const green = args.sha === undefined ? undefined : readRuns(runsFile(top)).records.findLast(r => r.kind === kind && r.ok === true && r.dirty === false && r.flaky !== true && r.suspect !== true && r.command === command && r.code === code)
     if (green) {
-      console.log(`\n== task-done: reusing the green e2e ${green.id} on the code of ${sha.slice(0, 7)}`)
-      e2e = { exitCode: 0, seconds: green.seconds, runId: green.id }
+      console.log(`\n== task-done: reusing the green ${kind} ${green.id} on the code of ${sha.slice(0, 7)}`)
+      e2e = { scope: 'task', exitCode: 0, seconds: green.seconds, runId: green.id }
     } else if (sha !== head) {
-      refuse(1, `no green clean run of «${config.commands.e2e}» on the exact code of ${sha.slice(0, 7)} is in the run memory, and it cannot run on an older merge from here; nothing is written`, `git worktree add <dir> ${sha}, run node .coordinacion/scripts/run.mjs e2e there, remove that worktree and rerun with --sha`)
+      refuse(1, `no green clean run of «${command}» on the exact code of ${sha.slice(0, 7)} is in the run memory, and it cannot run on an older merge from here; nothing is written`, `git worktree add <dir> ${sha}, run that command there with node .coordinacion/scripts/run.mjs e2e-task, remove that worktree and rerun with --sha`)
     } else {
-      console.log(`\n== task-done: la tarea toca rutas de e2eTriggers: ${config.commands.e2e}`)
-      const result = await runAndRecord({ kind: 'e2e', command: config.commands.e2e, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
+      console.log(`\n== task-done: la tarea toca rutas de e2eTriggers: ${command}`)
+      const result = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
       exitOnEnvFault(result)
-      if (result.record === null) fail(result.exitCode, `task-done: «${config.commands.e2e}» interrumpido o con un código de closing.notRunExitCodes (${result.exitCode}); no se escribe nada`)
-      if (result.record.flaky) fail(1, `«${config.commands.e2e}» pasó solo al reintentar (intermitente, id ${result.record.id}); no se escribe nada`)
-      if (result.exitCode !== 0) fail(1, `«${config.commands.e2e}» falló; no se escribe nada`)
+      if (result.record === null) fail(result.exitCode, `task-done: «${command}» interrumpido o con un código de closing.notRunExitCodes (${result.exitCode}); no se escribe nada`)
+      if (result.record.flaky) fail(1, `«${command}» pasó solo al reintentar (intermitente, id ${result.record.id}); no se escribe nada`)
+      if (result.exitCode !== 0) fail(1, `«${command}» falló; no se escribe nada`)
       const summary = parseE2E(result.output)
       // Solo Playwright da recuentos; otros runners guardan únicamente exitCode y seconds.
       const isPlaywright = Object.values(summary).some(n => n > 0)
-      e2e = { exitCode: result.exitCode, seconds: result.seconds, runId: result.record.id, ...(isPlaywright ? summary : {}) }
+      e2e = { scope: 'task', exitCode: result.exitCode, seconds: result.seconds, runId: result.record.id, ...(isPlaywright ? summary : {}) }
     }
   }
 
   const { recordedAt, offset } = stamp()
-  const evidence = { kind: 'task', task, sha, recordedAt, offset, screens, e2e }
+  const evidence = { kind: 'task', task, sha, recordedAt, offset, screens, e2eRules: 2, e2e }
   // El e2e no debe haber movido HEAD ni ensuciado el árbol: la evidencia es de `sha` y el commit lleva solo dos ficheros.
   if (git('rev-parse', 'HEAD') !== head) fail(1, 'task-done: HEAD cambió durante el e2e; no se escribe nada')
   if (git('status', '--porcelain') !== '') fail(1, 'task-done: el árbol quedó sucio tras el e2e; no se escribe nada')

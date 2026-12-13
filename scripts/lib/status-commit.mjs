@@ -24,6 +24,12 @@ export function changedPaths(from, to) {
   return git('diff', '--name-only', '-z', '--no-renames', from, to).split('\0').filter(Boolean)
 }
 
+// The paths changed between two commits that still exist in `to` (no deletions): what `{files}` of `commands.e2eTask`
+// expands to. `changedPaths` keeps the deleted ones, which `screens` needs.
+export function existingChangedPaths(from, to) {
+  return git('diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', from, to).split('\0').filter(Boolean)
+}
+
 // The code paths (everything outside `.coordinacion/` and `docs/`) that change between two commits, leaving out those
 // that only the installer's commits change (D11, `installer-commit.mjs`): a commit, merges included (against their
 // first parent), whose diff is exactly the installer's.

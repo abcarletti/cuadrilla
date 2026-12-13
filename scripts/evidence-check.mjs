@@ -35,10 +35,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, validateConfig } from './lib/config.mjs'
+import { expandE2ETask } from './lib/e2e-task.mjs'
 import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
-import { changedPaths, codePathsBetween, lineCommit } from './lib/status-commit.mjs'
+import { changedPaths, codePathsBetween, existingChangedPaths, lineCommit } from './lib/status-commit.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
 
@@ -169,13 +170,13 @@ export function validateWithNotes({
       continue
     }
     const commit = lineCommit(line)
-    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, e2eCommand: (commit === null ? null : configAt(commit))?.commands.e2e ?? config.commands.e2e }) : []
+    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, expected: redRunExpected(evidence, (commit === null ? null : configAt(commit)) ?? config, commitInfo) }) : []
     if (kind === 'DONE') coveredProblems.push(...e2eRunProblems({ evidence, records, codeOf }))
     // Un pendiente de H0 se valida con el cuadrilla.json del commit que escribió la línea y su evidencia (null si no lo
     // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
     // Solo esa regla; el resto, con la configuración de hoy. Una línea sin commitear usa la de hoy, que es la que se
     // commiteará. Solo se lee si hay algún pendiente.
-    const pendingConfig = commit !== null && pendingKeys(evidence).length > 0 ? configAt(commit) : config
+    const pendingConfig = commit !== null && (pendingKeys(evidence).length > 0 || evidence.e2e?.scope === 'milestone') ? configAt(commit) : config
     let problems = [...checkEvidence(line, evidence, config, { pendingConfig }), ...coveredProblems]
     if (kind === 'ABIERTO' || kind === 'REABIERTO') {
       // ABIERTO solo abre un hito sin líneas anteriores; REABIERTO solo reabre un CERRADO.
@@ -232,7 +233,7 @@ export function validateWithNotes({
 // Problems of a `covered-by` line: the covering task needs a DONE line whose commit comes after the merge of this task and
 // a real green e2e in its evidence (no pending, no chain of covered-by); and the red run named by `e2e.redRun`, if the
 // runs memory holds it, is a clean red e2e of the configured command on the code of this merge, before the covering DONE.
-function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, e2eCommand }) {
+function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, expected }) {
   const covering = entries.findLast(e => e.kind === 'DONE' && e.label === coveredBy)
   if (!covering) return [`${label} is covered-by ${coveredBy}, which has no DONE line`]
   const problems = []
@@ -259,11 +260,25 @@ function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCo
     // The one time reference, as in task-done: the commit time of the covering DONE (unknown while it is uncommitted).
     const coveringAt = coveringCommit === null ? Number.NaN : Date.parse(commitInfo(coveringCommit).time)
     const before = Number.isNaN(coveringAt) || Date.parse(red.at) < coveringAt
-    if (red.kind !== 'e2e' || red.ok !== false || red.dirty !== false || red.flaky === true || red.command !== e2eCommand || (code !== null && red.code !== code) || !before) {
-      problems.push(`${label}: redRun ${redRun} in the runs memory is not a clean red e2e of ${e2eCommand} on the code of its merge before the DONE of ${coveredBy}`)
+    if (red.kind !== expected.kind || red.ok !== false || red.dirty !== false || red.flaky === true || red.command !== expected.command || (code !== null && red.code !== code) || !before) {
+      problems.push(`${label}: redRun ${redRun} in the runs memory is not a clean red ${expected.kind} of ${expected.command} on the code of its merge before the DONE of ${coveredBy}`)
     }
   }
   return problems
+}
+
+// The run a `covered-by` task must have had red (as task-done looks for it): for a task written under e2eRules 2 with
+// `commands.e2eTask` configured, a run of that command expanded for the merge (kind `e2e-task`); otherwise a run of the
+// full `commands.e2e`. `cfg` is the configuration of the commit that wrote the line.
+function redRunExpected(evidence, cfg, commitInfo) {
+  const full = { kind: 'e2e', command: cfg.commands.e2e }
+  if (evidence.e2eRules !== 2 || !cfg.commands.e2eTask || typeof evidence.sha !== 'string') return full
+  try {
+    const base = commitInfo(evidence.sha).parents[0]
+    return { kind: 'e2e-task', command: expandE2ETask(cfg.commands.e2eTask, { base, paths: existingChangedPaths(base, evidence.sha) }) }
+  } catch {
+    return full
+  }
 }
 
 // The run recorded as `e2e.runId` of a DONE evidence, if the runs memory holds it, ran on the code of the merge and its
@@ -273,6 +288,9 @@ function e2eRunProblems({ evidence, records, codeOf }) {
   const run = typeof id === 'string' ? records.find(r => r.id === id) : undefined
   if (!run || typeof evidence.sha !== 'string') return []
   const problems = []
+  // A run of the per-task command never stands for the full e2e, nor the other way round.
+  const kind = evidence.e2e.scope === 'task' ? 'e2e-task' : 'e2e'
+  if (run.kind !== kind) problems.push(`the run ${id} in the runs memory is of kind ${run.kind}, and the evidence needs a ${kind} run`)
   let code = null
   try {
     code = codeOf(evidence.sha)

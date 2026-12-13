@@ -53,8 +53,12 @@ adds them to `.gitignore`) and live only in the main worktree.
 - `language`: `es` or `en`, the language of `.coordinacion/` and of the markers the guards look for.
 - `commands`: `check` (the one check: lint, types, tests, `evidence-check`, `skip-check`, the UI detector); `e2e` and
   `stress` (a command or `null`, which means pending H0, never green); `quietCheck` (replaces the built-in
-  `quiet-check` if set); `cleanCheck` (an extra clean check run at close). `e2eTriggers`: path prefixes whose change
-  runs the e2e before `task-done`.
+  `quiet-check` if set); `cleanCheck` (an extra clean check run at close); `e2eTask` (a command or `null`: the e2e of
+  what a task touched, with `{base}`, the first parent of the merge, and `{files}`, the changed paths that still exist,
+  each in single quotes and with `./` before one that starts with `-`; any other `{` is shell text, and `${base}` is
+  refused). With Playwright prefer `npx playwright test --only-changed={base}` to listing files.
+  `e2eTriggers`: path prefixes whose change makes `task-done` run `e2eTask` (nothing if it is `null`); the full
+  `e2e` runs once per milestone, at the close.
 - `closing`: `minGreenRuns` (30), `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes`
   ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed), `forbiddenEnv` (variables
   that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env
@@ -76,11 +80,11 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock busy, 124 dea
 
 | Script | Does |
 |---|---|
-| `run.mjs check\|e2e\|stress` | Runs `commands.<kind>` and records it in the run memory |
+| `run.mjs check\|e2e\|e2e-task\|stress` | Runs `commands.<kind>` (`e2e-task`: for the merge at HEAD), records it |
 | `runs.mjs status` · `explain --run <id> --reason "<r>"` · `repeat.mjs --id <id> [--seed <n>]` · `--pending --milestone <H> [--list]` | Shows the memory · explains an environment red · repeats one test · what the milestone owes |
 | `run-with-deadline.mjs [--lock <name> [--wait <s>]] <seconds> <command>` | Runs a command with a deadline and an optional lock (`check`, `e2e`, `merge`, `smoke`) |
 | `task-close.mjs --task <t> --milestone <H> --branch <b> --title <t> [--dry-run]` | Lock, merge guard, merge, `task-done` (`task-merge.mjs` is its deprecated alias) |
-| `task-done.mjs --task <t> [--sha <merge>] [--covered-by <task>]` · `task-verify.mjs --branch <b> --base <sha>` | e2e if triggered, evidence, `DONE` line · the branch has commits and a clean worktree |
+| `task-done.mjs --task <t> [--sha <merge>] [--covered-by <task>]` · `task-verify.mjs --branch <b> --base <sha>` | `e2eTask` if triggered, evidence, `DONE` line · the branch has commits and a clean worktree |
 | `open-milestone.mjs` · `close-milestone.mjs` · `reopen-milestone.mjs --milestone <H>` | `ABIERTO` · `CERRADO` · `REABIERTO` |
 | `pendientes-check.mjs [--opening <H>] [--closing <H>] [--touching <base>...<b>]` | Pending entries that this step triggers |
 | `quiet-check.mjs` | No foreign test or build process on the whole machine (`closing.quietPatterns`, `commands.quietCheck`) |

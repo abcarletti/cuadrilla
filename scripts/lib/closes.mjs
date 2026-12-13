@@ -198,6 +198,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
         found.kind === kind &&
         found.ok === true &&
         found.dirty === false &&
+        !(kind === 'e2e' && found.suspect === true) &&
         found.code === evidence.code &&
         (kind === 'repeat' ? found.target === repeat.id && found.times === repeat.times && found.passes === repeat.passes && found.command === repeat.command : found.command === cfg.commands[kind])
       if (!same) problem(`el cierre cita la ejecución ${id}, que no está en la memoria así (${kind} en verde, limpio y con ${kind === 'repeat' ? 'la prueba y las pasadas que dice' : 'el comando configurado'} sobre el código del cierre)`)
@@ -250,7 +251,7 @@ export function withCoveredNotes({ entries, readEvidence, records, commitTime = 
     const limit = committed === null || committed === undefined ? instant(coveringEvidence.recordedAt, coveringEvidence.offset).getTime() + 60_000 : committed
     if (Number.isNaN(limit)) continue
     for (const run of records) {
-      if (run.kind === 'e2e' && run.ok === false && run.flaky !== true && run.sha === evidence.sha && Date.parse(run.at) < limit) {
+      if ((run.kind === 'e2e' || run.kind === 'e2e-task') && run.ok === false && run.flaky !== true && run.sha === evidence.sha && Date.parse(run.at) < limit) {
         notes.push({ v: 1, id: `covered-${run.id}`, at: run.at, kind: 'note', run: run.id, reason: `covered by ${entry.coveredBy}` })
       }
     }

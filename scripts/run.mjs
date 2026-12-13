@@ -1,7 +1,9 @@
-// Ejecuta un comando de `.coordinacion/cuadrilla.json` (`check`, `e2e` o `stress`) y lo registra en la memoria de
+// Ejecuta un comando de `.coordinacion/cuadrilla.json` (`check`, `e2e`, `e2e-task` o `stress`) y lo registra en la memoria de
 // ejecuciones (`<git common dir>/cuadrilla/runs.jsonl`), con el código sobre el que corrió.
 //
-// Uso: node .coordinacion/scripts/run.mjs check|e2e|stress
+// Uso: node .coordinacion/scripts/run.mjs check|e2e|e2e-task|stress
+//   e2e-task: `commands.e2eTask` expandida para el merge que es HEAD (`{base}` su primer padre, `{files}` sus rutas); sale
+//   con 2 si HEAD no es un merge.
 //
 // Rechaza (código 2, sin ejecutar nada) un tipo desconocido, un comando a null y las variables de
 // `closing.forbiddenEnv` presentes en el entorno o en `closing.envFiles`. Una ejecución que recibe SIGINT, SIGTERM
@@ -19,10 +21,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
+import { expandE2ETask } from './lib/e2e-task.mjs'
+import { existingChangedPaths } from './lib/status-commit.mjs'
 import { cleanEnv, exitOnEnvFault, forbiddenEnvProblems, readEnvFiles, runAndRecord, runsDir } from './lib/runs.mjs'
 
-const KINDS = ['check', 'e2e', 'stress']
-const USAGE = 'uso: run.mjs check|e2e|stress'
+const KINDS = ['check', 'e2e', 'e2e-task', 'stress']
+const USAGE = 'uso: run.mjs check|e2e|e2e-task|stress'
 
 function fail(code, message) {
   console.error(message)
@@ -40,8 +44,15 @@ async function main() {
   } catch (error) {
     fail(2, `run: ${error.message}`)
   }
-  const command = config.commands[kind]
-  if (command === null) fail(2, `run: commands.${kind} es null: pendiente de H0, no hay nada que ejecutar`)
+  const configKey = kind === 'e2e-task' ? 'e2eTask' : kind
+  let command = config.commands[configKey]
+  if (command === null) fail(2, `run: commands.${configKey} es null: pendiente de H0, no hay nada que ejecutar`)
+  if (kind === 'e2e-task') {
+    process.chdir(top)
+    const parents = execFileSync('git', ['rev-list', '--parents', '-n', '1', 'HEAD'], { encoding: 'utf8' }).trim().split(' ')
+    if (parents.length !== 3) fail(2, 'run: e2e-task runs on the merge of a task, and HEAD is not a merge\nnext: check out the merge commit (git worktree add <dir> <sha>) and rerun there')
+    command = expandE2ETask(command, { base: parents[1], paths: existingChangedPaths('HEAD^1', 'HEAD') })
+  }
   const problems = forbiddenEnvProblems({ forbidden: config.closing.forbiddenEnv, env: process.env, envFiles: readEnvFiles(top, config) })
   if (problems.length > 0) fail(2, `run: no se ejecuta nada:\n  ${problems.join('\n  ')}`)
 
