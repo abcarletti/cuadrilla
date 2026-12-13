@@ -10,11 +10,16 @@ export const KNOWN_BINARIES = ['claude', 'opencode', 'codex', 'gemini', 'cursor-
 // Claude Code model aliases, by level (fixed list: Claude Code has no command that lists them).
 export const CLAUDE_MODELS = { light: 'haiku', medium: 'sonnet', strong: 'opus', max: 'fable' }
 
-// Commands verified with `--help` on 2026-12-13: `claude --model --effort --permission-mode auto` with the prompt as
-// positional argument; opencode TUI `opencode --model <provider>/<model> --prompt "<text>"`.
+// Denied to every Claude Code executor through its own command line (D10): a `deny` rule in the project's settings would
+// also bind the lead and the owner, who push by hand.
+export const CLAUDE_DISALLOWED = ['Bash(git push:*)', 'Bash(rm -rf:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)']
+
+// Commands verified with `--help` on 2026-12-13: `claude --disallowedTools <tools...> --model --effort --permission-mode
+// auto` with the prompt as positional argument (`--disallowedTools` takes several values, so another flag must follow
+// it before the prompt); opencode TUI `opencode --model <provider>/<model> --prompt "<text>"`.
 export function claudeTemplate({ design }) {
   return {
-    command: 'claude --model {model} --effort {effort} --permission-mode auto "Read and carry out {brief}"',
+    command: `claude --disallowedTools ${CLAUDE_DISALLOWED.map(rule => `"${rule}"`).join(' ')} --model {model} --effort {effort} --permission-mode auto "Read and carry out {brief}"`,
     billing: 'subscription',
     provider: 'anthropic',
     levels: { ...CLAUDE_MODELS },
@@ -59,7 +64,7 @@ export function genericTemplate(binary) {
 const OPENCODE_BILLING = { opencode: 'free', 'github-copilot': 'subscription' }
 
 // Proposed models per level for each opencode provider, best first: the first one that `opencode models` lists wins.
-// Providers without a table get empty levels and `status: experimental`.
+// Providers without a table get empty levels.
 const OPENCODE_LEVELS = {
   opencode: {
     light: ['deepseek-v4.1-flash-free'],
@@ -71,7 +76,9 @@ const OPENCODE_LEVELS = {
   },
 }
 
-// Groups the output of `opencode models` (`<provider>/<model>` per line) into one executor per provider.
+// Groups the output of `opencode models` (`<provider>/<model>` per line) into one executor per provider. Every one is
+// `experimental` in 1.0a (D12): opencode has no adapter nor permission list yet, so `pick` leaves it out unless the
+// project's `executors.allowed` names it.
 export function opencodeTemplates(modelsOutput) {
   const byProvider = new Map()
   for (const line of modelsOutput.split('\n').map(l => l.trim())) {
@@ -97,7 +104,7 @@ export function opencodeTemplates(modelsOutput) {
       prompt: 'flag',
       maxParallel: 2,
       features: [],
-      status: table && Object.keys(levels).length > 0 ? 'verified' : 'experimental',
+      status: 'experimental',
     }
   }
   return templates

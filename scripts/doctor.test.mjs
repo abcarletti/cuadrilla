@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { claudeTemplate } from './lib/executors-known.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const INSTALL = path.join(scriptsDir, 'install.mjs')
@@ -93,6 +94,21 @@ test('an executor marked missing: warn', t => {
   const { env, dir } = installed(t)
   fs.writeFileSync(path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json'), JSON.stringify({ version: 1, executors: { a: { command: 'a', missing: true } } }))
   assert.equal(doctor(env, dir).by('registry').status, 'warn')
+})
+
+test('a claude executor whose command lacks the denials: warn naming it (D10)', t => {
+  const { env, dir } = installed(t)
+  const file = path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json')
+  const bare = { command: 'claude --model {model} --permission-mode auto "Read and carry out {brief}"', levels: { medium: 'sonnet' } }
+  fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { claude: bare, other: { command: 'x {brief}' } } }))
+  const r = doctor(env, dir)
+  assert.equal(r.by('registry').status, 'warn')
+  assert.match(r.by('registry').message, /claude.*--disallowedTools/)
+  assert.match(r.by('registry').message, /Bash\(git push:\*\)/)
+  assert.match(r.by('registry').next, /executors\.mjs detect/)
+  const denied = { ...bare, command: claudeTemplate({ design: false }).command }
+  fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { claude: denied } }))
+  assert.equal(doctor(env, dir).by('registry').status, 'ok')
 })
 
 test('an invalid cuadrilla.json: fail and exit 1', t => {

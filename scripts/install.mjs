@@ -11,7 +11,8 @@
 //   4. adds only the missing keys to `cuadrilla.json` and sets `cuadrillaVersion` (a new setup copies
 //      `templates/coordinacion/` without filling its gaps);
 //   5. writes `.coordinacion/cuadrilla-lock.json` with a sha256 per installed file;
-//   6. adds the deny list to the project's tool settings, and sets `branch.<base>.mergeoptions` to `--no-ff`.
+//   6. sets `branch.<base>.mergeoptions` to `--no-ff`.
+// It writes no tool settings: what an executor may not do goes in its own command (D10, `executors-known.mjs`).
 // A file edited by hand (its hash differs from the previous lock, or from HASHES_0_6_0 without a lock) is kept and
 // reported, and the exit code is 1. Nothing is committed. `--dry-run` prints the plan and writes nothing.
 //
@@ -21,7 +22,6 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DENY, SETTINGS_FILE, addDenyRules, readSettings } from './lib/claude-code.mjs'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
 import { ESTADO, isCodePath, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
 import { HOOK_MARKER, HOOK_NAMES, ensureHookLine, shebangShell, unusedHookFolders } from './lib/hooks.mjs'
@@ -248,14 +248,6 @@ export function plan(opts) {
   const isIgnored = probe => spawnSync('git', ['check-ignore', '-q', '--no-index', probe], { cwd: top }).status === 0
   const gitignore = addGitignoreEntries(readText(path.join(top, '.gitignore')) ?? '', { isIgnored })
   if (gitignore.added.length) actions.push({ kind: 'update', path: '.gitignore', content: gitignore.text, detail: `add ${gitignore.added.join(', ')}` })
-
-  let settings
-  try {
-    settings = addDenyRules(readSettings(top))
-  } catch (error) {
-    throw new Refusal(error.message, `fix ${SETTINGS_FILE} and rerun`)
-  }
-  if (settings.added.length) actions.push({ kind: fs.existsSync(path.join(top, SETTINGS_FILE)) ? 'update' : 'add', path: SETTINGS_FILE, content: `${JSON.stringify(settings.settings, null, 2)}\n`, detail: `deny ${settings.added.join(', ')}` })
 
   // The lock: what this version installed, and under `kept` each file left as it was, with its hash and the reason.
   const files = {}

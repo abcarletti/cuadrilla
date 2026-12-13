@@ -3,8 +3,9 @@
 // Each check is ok, warn or fail, with a `next:` for anything that is not ok: Node >= 22; git; a valid
 // `cuadrilla.json`; the installed version against this cuadrilla; the hooks present, linked and executable (git skips
 // a hook that is not executable without a word); guards edited by hand (against `cuadrilla-lock.json`); the executor
-// registry, present and with no executor marked missing; `hc` on PATH (without it, a single executor); the lead
-// tool's folder trust for the project and for its worktrees folder; `--no-ff` in `branch.<base>.mergeoptions`.
+// registry, present, with no executor marked missing and every claude executor with its denials in its command (D10);
+// `hc` on PATH (without it, a single executor); the lead tool's folder trust for the project and for its worktrees
+// folder; `--no-ff` in `branch.<base>.mergeoptions`.
 //
 // Usage: node scripts/doctor.mjs --project <dir> [--json]
 // Exit codes: 0 no fail, 1 some fail, 2 usage error.
@@ -14,6 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTrusted } from './lib/claude-code.mjs'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
+import { CLAUDE_DISALLOWED } from './lib/executors-known.mjs'
 import { HOOK_NAMES, unusedHookFolders } from './lib/hooks.mjs'
 import { HOOKS_DIR, LOCK_FILE, SCRIPTS_DIR, compareVersions, installableScripts, sha256 } from './lib/install-plan.mjs'
 import { loadRegistry, registryPath } from './lib/registry.mjs'
@@ -105,8 +107,16 @@ function registryCheck() {
   const file = registryPath()
   if (!fs.existsSync(file)) return check('registry', 'warn', `no executor registry at ${file}`, 'run node .coordinacion/scripts/executors.mjs detect and show the owner the proposal')
   try {
-    const missing = Object.entries(loadRegistry(file).executors).filter(([, e]) => e.missing === true).map(([id]) => id)
+    const executors = Object.entries(loadRegistry(file).executors)
+    const missing = executors.filter(([, e]) => e.missing === true).map(([id]) => id)
     if (missing.length) return check('registry', 'warn', `executors whose binary is gone: ${missing.join(', ')}`, 'reinstall them or remove them from the registry')
+    // D10: a Claude Code executor gets its denials in its own command, never through the project's settings.
+    const undenied = executors.filter(([, e]) => /^claude(\s|$)/.test(String(e.command ?? '').trim()))
+      .map(([id, e]) => [id, CLAUDE_DISALLOWED.filter(rule => !e.command.includes(`"${rule}"`))])
+      .filter(([, lacking]) => lacking.length)
+    if (undenied.length) {
+      return check('registry', 'warn', `claude executors whose command lacks --disallowedTools rules: ${undenied.map(([id, lacking]) => `${id} (${lacking.join(' ')})`).join('; ')}`, `run node .coordinacion/scripts/executors.mjs detect, or add --disallowedTools ${CLAUDE_DISALLOWED.map(r => `"${r}"`).join(' ')} to their command in ${file}`)
+    }
     return check('registry', 'ok', file)
   } catch (error) {
     return check('registry', 'fail', error.message, `fix ${file}`)

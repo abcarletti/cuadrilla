@@ -1,5 +1,5 @@
 // Tests for install.mjs on temporary repositories: a new setup, an update from 0.6, the gates that refuse without
-// writing anything, the hook linking of decision D6 and the permission list.
+// writing anything, the hook linking of decision D6, and no tool settings (D10).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,7 +9,6 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { HOOK_LINE } from './lib/hooks.mjs'
 import { GITIGNORE_ENTRIES, HASHES_0_6_0, installableScripts, sha256 } from './lib/install-plan.mjs'
-import { DENY } from './lib/claude-code.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const root = path.dirname(scriptsDir)
@@ -84,7 +83,7 @@ function appendStatusLine(dir, line) {
   fs.writeFileSync(file, read(dir, '.coordinacion/estado.md').replace('<!-- evidencia obligatoria desde aquí -->', `<!-- evidencia obligatoria desde aquí -->\n${line}`))
 }
 
-test('a new setup creates .coordinacion from the templates, the guards, the hooks, the lock and the permission list', t => {
+test('a new setup creates .coordinacion from the templates, the guards, the hooks and the lock, and no tool settings', t => {
   const env = isolatedEnv(t)
   const dir = repo(t, env)
   const r = install(env, '--project', dir)
@@ -107,7 +106,7 @@ test('a new setup creates .coordinacion from the templates, the guards, the hook
   assert.equal(lock.version, VERSION)
   assert.equal(lock.files['.coordinacion/scripts/run.mjs'], sha256(fs.readFileSync(path.join(scriptsDir, 'run.mjs'))))
   assert.ok(lock.files['.coordinacion/hooks/pre-commit'])
-  assert.deepEqual(JSON.parse(read(dir, '.claude/settings.json')).permissions.deny, DENY)
+  assert.ok(!fs.existsSync(path.join(dir, '.claude')), 'the denials go in the executor command, not in the project (D10)')
   assert.equal(git(env, dir, 'log', '--oneline').split('\n').length, 1, 'no commits')
 })
 
@@ -441,15 +440,16 @@ test('a core.hooksPath outside the project or a non-shell hook refuses with 2 be
   assert.equal(status(env, dir), '')
 })
 
-test('an own deny list in .claude/settings.json is kept and the five rules are added', t => {
+test('an own .claude/settings.json is left exactly as it was (D10)', t => {
   const env = isolatedEnv(t)
   const dir = repo(t, env)
-  write(dir, '.claude/settings.json', JSON.stringify({ enabledPlugins: { 'a@b': true }, permissions: { deny: ['Bash(curl:*)'] } }))
+  const own = JSON.stringify({ enabledPlugins: { 'a@b': true }, permissions: { deny: ['Bash(curl:*)'] } })
+  write(dir, '.claude/settings.json', own)
   commitAll(env, dir, 'settings')
-  assert.equal(install(env, '--project', dir).code, 0)
-  const settings = JSON.parse(read(dir, '.claude/settings.json'))
-  assert.deepEqual(settings.enabledPlugins, { 'a@b': true })
-  assert.deepEqual(settings.permissions.deny, ['Bash(curl:*)', ...DENY])
+  const r = install(env, '--project', dir, '--json')
+  assert.equal(r.code, 0, r.err)
+  assert.equal(read(dir, '.claude/settings.json'), own)
+  assert.ok(!JSON.parse(r.out).actions.some(a => a.path.startsWith('.claude/')))
 })
 
 test('mergeoptions keeps other options and adds --no-ff once', t => {
