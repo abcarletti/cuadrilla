@@ -777,12 +777,12 @@ test('commands.quietCheck replaces the script: a failing one stops the close', t
 })
 
 test('the red e2e of a task covered-by another one does not block the close', t => {
-  const { dir, git } = repo(t, { e2e: 'echo ok' }, { areas: ['APP', 'MOBILE'], e2eTriggers: ['apps/web/'] })
+  const { dir, git } = repo(t, { e2e: 'echo ok', e2eTask: 'echo ok' }, { areas: ['APP', 'MOBILE'], e2eTriggers: ['apps/web/'] })
   open(dir)
   const covered = mergeSide(dir, git, 'covered-side', 'apps/web/a.tsx', 'merge: h1 app task b9 the red one')
   mergeSide(dir, git, 'covering-side', 'apps/web/b.tsx', 'merge: h1 mobile task m1 the fix')
   // The red e2e of the covered merge is recorded now, after the opening; the covering DONE is committed two minutes later.
-  appendRun(runsFile(dir), { kind: 'e2e', command: 'echo ok', sha: covered, code: codeHash(covered, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 3, failures: ['e2e/a.spec.ts'], unidentified: [], at: new Date().toISOString() })
+  appendRun(runsFile(dir), { kind: 'e2e-task', command: 'echo ok', sha: covered, code: codeHash(covered, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 3, failures: ['e2e/a.spec.ts'], unidentified: [], at: new Date().toISOString() })
   const later = new Date(Date.now() + 120_000).toISOString()
   assert.equal(script(dir, 'task-done', { GIT_COMMITTER_DATE: later }, '--task', 'MOBILE TASK M1').status, 0)
   const done = script(dir, 'task-done', {}, '--task', 'APP TASK B9', '--sha', covered, '--covered-by', 'MOBILE TASK M1')
@@ -813,4 +813,39 @@ test('a missing pendientes.md exits 2 with a next line, in open and in close', t
   const closed = runIn(dir2, '--milestone', 'H1')
   assert.equal(closed.status, 2, closed.stdout + closed.stderr)
   assert.match(closed.stderr, /next: create \.coordinacion\/pendientes\.md/)
+})
+
+test('D14: a green clean full e2e already recorded on the exact code of the close is the close e2e and is not run again', t => {
+  const sentinel = path.join(os.tmpdir(), `cuadrilla-close-sentinel-${process.pid}-${Date.now()}`)
+  t.after(() => fs.rmSync(sentinel, { force: true }))
+  const e2e = `touch ${sentinel}`
+  const { dir, git } = repo(t, { e2e })
+  open(dir)
+  const sha = git('rev-parse', 'HEAD').trim()
+  const earlier = appendRun(runsFile(dir), { kind: 'e2e', command: e2e, sha, code: codeHash(sha, dir), branch: 'feat/h1-integration', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 900, failures: [], unidentified: [] })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(fs.existsSync(sentinel), false, 'the full e2e did not run again')
+  assert.equal(records(dir).filter(r => r.kind === 'e2e').length, 1)
+  const evidence = closeEvidenceOf(dir, git)
+  assert.deepEqual(evidence.e2e, { exitCode: 0, seconds: 900, runId: earlier.id })
+  assert.equal(evidenceCheck(dir).status, 0)
+})
+
+test('D14: an e2e-task run, a red, dirty or other-code e2e, or one of another command is not the close e2e', t => {
+  const sentinel = path.join(os.tmpdir(), `cuadrilla-close-sentinel-${process.pid}-${Date.now()}`)
+  t.after(() => fs.rmSync(sentinel, { force: true }))
+  const e2e = `touch ${sentinel}`
+  const { dir, git } = repo(t, { e2e })
+  open(dir)
+  const sha = git('rev-parse', 'HEAD').trim()
+  const base = { kind: 'e2e', command: e2e, sha, code: codeHash(sha, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [] }
+  appendRun(runsFile(dir), { ...base, kind: 'e2e-task' })
+  appendRun(runsFile(dir), { ...base, dirty: true })
+  appendRun(runsFile(dir), { ...base, code: 'other-code' })
+  appendRun(runsFile(dir), { ...base, command: 'other' })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(fs.existsSync(sentinel), true, 'the full e2e ran')
+  assert.equal(closeEvidenceOf(dir, git).e2e.runId, records(dir).findLast(r => r.kind === 'e2e').id)
 })

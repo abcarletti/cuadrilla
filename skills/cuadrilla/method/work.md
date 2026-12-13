@@ -66,8 +66,9 @@ dependencies.
 Generated code is versioned and a guard checks it is current. The area that serves the contract owns it.
 
 **Tests.** Behaviour, not implementation; integration against real services where the risk is the integration. One
-check command (`commands.check`) green before every merge, run by whoever merges. e2e and stress run at each close and
-when a merge touches `e2eTriggers`.
+check command (`commands.check`) green before every merge, run by whoever merges. A merge that touches `e2eTriggers`
+runs the e2e of what it touched (`commands.e2eTask`), not the full one; the full e2e and stress run once per
+milestone, at the close (or earlier on the milestone's integration branch, if the code is the same).
 
 **Repository.** No loose files, test scripts, TODOs without a task or stale documents: a document that stops being
 true is updated or deleted in the same change. A milestone's plans are deleted when it is merged.

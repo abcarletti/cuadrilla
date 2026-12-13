@@ -79,7 +79,8 @@ In this order, because each step relies on the one before:
    that no plan of the milestone is left under `docs/`, `pendientes-check --closing`, `quiet-check` before and after
    its runs, `clean-check`, `skip-check`, `commands.cleanCheck`, and the green runs it requires. Each refusal ends
    with a `next:` line; do that and run it again.
-4. The lead's own check on the final HEAD: `run.mjs check`, and `e2e` and `stress` if configured; `git worktree list`
+4. The lead's own check on the final HEAD: `run.mjs check`, and the full `e2e` (once per milestone: the close reuses a
+   green one on this exact code) and `stress` if configured; `git worktree list`
    with nothing left over; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`.
 5. The auditor (`briefs/audit.md`) on the milestone's changes (`{{range}}`: the commit before its first `ABIERTO`
    `..` the `CERRADO` commit), report in `.coordinacion/auditorias/<date>-<milestone>.md`.

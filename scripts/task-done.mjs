@@ -1,11 +1,13 @@
 // Registro de una tarea ya mergeada: escribe la evidencia versionada y la línea `<tarea> DONE …` de estado.md
-// con el hash y la hora reales, en un commit propio. Si la tarea toca rutas de `e2eTriggers`, antes pasa el
-// comando `commands.e2e` de `.coordinacion/cuadrilla.json` (si es null, la evidencia queda con e2e pendiente en H0).
+// con el hash y la hora reales, en un commit propio. Si la tarea toca rutas de `e2eTriggers`, antes pasa el comando
+// `commands.e2eTask` de `.coordinacion/cuadrilla.json` (D14: `{base}` y `{files}` expandidos; el e2e completo se pasa una
+// vez por hito, en close-milestone). Con `e2eTask` a null no corre nada y la evidencia dice `e2e: { scope: 'milestone' }`;
+// con `e2e` y `e2eTask` a null queda con e2e pendiente en H0. La evidencia lleva `e2eRules: 2`.
 //
 // Uso: node .coordinacion/scripts/task-done.mjs --task "BACKEND TASK B9" [--sha <merge>] [--covered-by "<otra tarea>"]
 //   (justo después del merge --no-ff, en el árbol principal y en la rama base; en otra rama sale con 2)
 //   --sha <merge>: registra un merge anterior a HEAD que se quedó sin DONE (ancestro de HEAD, con el asunto de la
-//     tarea). Si hace falta e2e, reutiliza un e2e verde y limpio de la memoria sobre el código exacto de ese merge
+//     tarea). Si hace falta e2e, reutiliza un e2e-task verde y limpio de la memoria sobre el código exacto de ese merge
 //     (con el mismo comando); si no lo hay, sale con 1 y dice cómo obtenerlo. La línea lleva el sha de ese merge y su
 //     commit cuelga de HEAD.
 //   --covered-by "<otra tarea>": la tarea tuvo un e2e rojo que arregla otra tarea que ya tiene DONE, posterior al
@@ -19,7 +21,7 @@
 //   3. HEAD (o el merge de --sha) es un merge (tiene HEAD^2) cuyo asunto empieza por `merge:` y contiene la tarea en minúsculas como
 //      palabras completas (`merge: <hito> <área> task <id> <título>`), para no registrar el merge de otra tarea.
 //   4. Rutas de HEAD^1..HEAD.
-//   5. Si tocan e2eTriggers: commands.e2e (con `sh -c`), que queda en la memoria de ejecuciones (un e2e interrumpido
+//   5. Si tocan e2eTriggers: commands.e2eTask (con `sh -c`; kind `e2e-task`), que queda en la memoria de ejecuciones (un e2e interrumpido
 //      o con un código de `closing.notRunExitCodes` para aquí con su código, sin escribir nada; uno intermitente
 //      cuenta como rojo).
 //   6. Evidencia.   7. Línea de estado.md y commit.

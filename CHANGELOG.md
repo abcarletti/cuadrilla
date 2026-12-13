@@ -31,6 +31,11 @@ is described in [`docs/migration-0.6-to-1.0.md`](docs/migration-0.6-to-1.0.md).
   first.
 - **`task-done` settles past merges**: `--sha <merge>` for a merge without its `DONE`, and `--covered-by <task>` for a
   task whose red e2e another task fixed.
+- **The full e2e runs once per milestone.** A task whose merge touches `e2eTriggers` runs `commands.e2eTask` (new,
+  `null` by default, with `{base}` and `{files}`), recorded as an `e2e-task` run that never counts as a full `e2e`;
+  with `null` it runs nothing. The `DONE` evidence says `e2eRules: 2` and `e2e.scope` (`task` or `milestone`); older
+  evidence keeps its rules. `close-milestone` runs the full `e2e` on the exact code of the close, or reuses a green
+  clean one already recorded on that code. `run.mjs e2e-task` runs the per-task command on the merge at HEAD.
 - **The installer** (`install.mjs`, run by `init`) never overwrites a guard edited by hand, records a hash per file in
   `.coordinacion/cuadrilla-lock.json` (with the files it touched outside `.coordinacion/` as `managed`, which do not
   count as code after a close), adds only missing keys to `cuadrilla.json`, adds the machine-state files to
@@ -42,5 +47,5 @@ is described in [`docs/migration-0.6-to-1.0.md`](docs/migration-0.6-to-1.0.md).
 - **`opencode` is experimental.** No adapter or permission list until 1.0b: `executors.mjs pick` skips it unless
   `executors.allowed` names it.
 - **New `cuadrilla.json` keys**, all optional with defaults: `language`, `limits`, `executors`,
-  `commands.quietCheck`, `commands.cleanCheck`, `closing.quietPatterns`.
+  `commands.quietCheck`, `commands.cleanCheck`, `commands.e2eTask`, `closing.quietPatterns`.
 - **License: MIT.**

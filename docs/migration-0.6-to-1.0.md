@@ -79,6 +79,12 @@ go-ahead and run `doctor` again. Sessions cannot push (the denied list): the own
 - Delete the project's own `scripts/merge-check-guard.mjs`, `scripts/merge-lock-guard.mjs`,
   `scripts/pendientes-check.mjs`, `scripts/quiet-check.mjs` and `scripts/task-close.sh`, with their tests and
   Makefile targets.
+- Decide `commands.e2eTask` (new, `null` by default): the e2e of what a task touched, e.g.
+  `npx playwright test --only-changed={base}` (`{base}` is the first parent of the merge, `{files}` the changed paths
+  in single quotes). From 1.0 a merge that touches `e2eTriggers` runs that command and no longer the full `e2e`; with
+  `null` it runs nothing. The full `e2e` runs once per milestone, at the close, which reuses a green clean run on
+  the exact code of the close (for example one made on an integration branch). `DONE` lines written before keep
+  their rules.
 - Point `commands.check`, `commands.e2e` and `repeat.playwright` (today `node scripts/run-with-deadline.mjs …`) and the
   Makefile to `node .coordinacion/scripts/run-with-deadline.mjs`, all in one commit, and drop
   `scripts/run-with-deadline.mjs`.
