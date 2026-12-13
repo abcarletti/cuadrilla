@@ -114,10 +114,11 @@ export function addMissingKeys(config, version) {
   return { config: out, added, changed: added.length > 0 || versionChanged }
 }
 
-// Appends the entries of GITIGNORE_ENTRIES that the text does not already list.
-export function addGitignoreEntries(text) {
-  const present = new Set(text.split('\n').map(l => l.trim()))
-  const added = GITIGNORE_ENTRIES.filter(e => !present.has(e))
+// Appends the entries of GITIGNORE_ENTRIES that the text does not already list (`/x` and `x` count as the same) and
+// that `isIgnored(probe)` does not already cover; a folder entry is probed with a path inside it.
+export function addGitignoreEntries(text, { isIgnored = () => false } = {}) {
+  const present = new Set(text.split('\n').map(l => l.trim().replace(/^\//, '')))
+  const added = GITIGNORE_ENTRIES.filter(e => !present.has(e) && !isIgnored(e.endsWith('/') ? `${e}probe` : e))
   if (added.length === 0) return { text, added }
   const head = text === '' || text.endsWith('\n') ? text : `${text}\n`
   return { text: `${head}${added.join('\n')}\n`, added }

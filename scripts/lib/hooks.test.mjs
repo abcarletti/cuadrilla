@@ -86,10 +86,10 @@ test('ensureHookLine puts the line first in a hook without a shebang', t => {
   assert.equal(fs.readFileSync(file, 'utf8'), `${HOOK_LINE('pre-merge-commit')}\necho mine\n`)
 })
 
-test('ensureHookLine creates a missing hook from the template, executable', t => {
+test('ensureHookLine creates a missing hook as a shebang and the guarded line, executable', t => {
   const file = path.join(tmp(t), 'hooks', 'pre-commit')
   assert.equal(ensureHookLine(file, 'pre-commit'), 'created')
-  assert.equal(fs.readFileSync(file, 'utf8'), fs.readFileSync(path.join(templates, 'pre-commit'), 'utf8'))
+  assert.equal(fs.readFileSync(file, 'utf8'), `#!/bin/sh\n${HOOK_LINE('pre-commit')}\nexit 0\n`)
   assert.equal(fs.statSync(file).mode & 0o777, 0o755)
   assert.equal(ensureHookLine(file, 'pre-commit'), 'present')
 })

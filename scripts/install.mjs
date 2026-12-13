@@ -23,9 +23,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DENY, SETTINGS_FILE, addDenyRules, readSettings } from './lib/claude-code.mjs'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
-import { ESTADO, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
-import { HOOK_MARKER, HOOK_NAMES, ensureHookLine, shebangShell } from './lib/hooks.mjs'
+import { ESTADO, isCodePath, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
+import { HOOK_MARKER, HOOK_NAMES, ensureHookLine, shebangShell, unusedHookFolders } from './lib/hooks.mjs'
+import { GUARDED_PATHS } from './merge-check-guard.mjs'
 import {
+  HASHES_0_6_0,
   HOOKS_DIR,
   LOCK_FILE,
   SCRIPTS_DIR,
@@ -125,6 +127,9 @@ function gates(opts, version) {
     base = config.baseBranch
     const current = git(main, 'symbolic-ref', '--short', '-q', 'HEAD')
     if (current !== base) throw new Refusal(`the main tree ${main} is on ${current ?? 'a detached HEAD'}, not on the base branch ${base}`, `git -C ${main} switch ${base}, then rerun`)
+    if (spawnSync('git', ['merge-base', '--is-ancestor', `refs/heads/${base}`, 'HEAD'], { cwd: top }).status !== 0) {
+      throw new Refusal(`${top} does not contain the tip of the base branch ${base}`, `create the update worktree from ${base} (git worktree add -b chore/cuadrilla-update <path> ${base}), then rerun there`)
+    }
   } else {
     if (hasConfig) throw new Refusal(`${CONFIG_FILE} already exists in ${top}`, 'rerun with --update')
     base = defaultBranch(main)
@@ -164,6 +169,9 @@ function hookPlan(top, skipHooks) {
     const file = path.join(dir, name)
     const text = readText(file)
     if (text === null) return { name, file, action: 'create' }
+    if ((fs.statSync(file).mode & 0o111) === 0) {
+      throw new Refusal(`${file} exists but is not executable, so git skips it (disabled on purpose?); cuadrilla does not enable it`, `make it executable yourself (chmod +x ${file}) and rerun, or rerun with --skip-hooks and run hook.mjs ${name} another way`)
+    }
     if (text.includes(HOOK_MARKER) || text.includes('.coordinacion/scripts/hook.mjs')) return { name, file, action: 'present', ownGuards: false }
     if (shebangShell(text) === false) {
       throw new Refusal(`${file} is not a shell script (${text.split('\n')[0]}); cuadrilla only edits sh, bash, zsh and dash hooks`, `add "node .coordinacion/scripts/hook.mjs ${name}" to it by hand, then rerun with --skip-hooks`)
@@ -180,7 +188,7 @@ function planCopy(top, rel, content, touched) {
   if (!fs.existsSync(dest)) return { kind: 'add', path: rel, hash, content }
   const current = sha256(fs.readFileSync(dest))
   if (current === hash) return { kind: 'same', path: rel, hash }
-  if (touched(current)) return { kind: 'keep', path: rel, hash }
+  if (touched(current)) return { kind: 'keep', path: rel, hash, current }
   return { kind: 'replace', path: rel, hash, content }
 }
 
@@ -214,8 +222,13 @@ export function plan(opts) {
     const target = `${SCRIPTS_DIR}/${rel}`
     actions.push(planCopy(top, target, fs.readFileSync(path.join(SCRIPTS, rel)), hash => isTouched(rel, hash, lock)))
   }
-  for (const rel of removedSince(from)) {
-    if (fs.existsSync(path.join(top, SCRIPTS_DIR, rel))) actions.push({ kind: 'remove', path: `${SCRIPTS_DIR}/${rel}` })
+  // A script a later version stopped shipping goes only if it is exactly what a published version installed.
+  for (const rel of opts.update ? removedSince(from) : []) {
+    const target = `${SCRIPTS_DIR}/${rel}`
+    if (!fs.existsSync(path.join(top, target))) continue
+    const hash = sha256(fs.readFileSync(path.join(top, target)))
+    if (hash === HASHES_0_6_0[rel] || hash === lock?.files?.[target]) actions.push({ kind: 'remove', path: target })
+    else actions.push({ kind: 'keep', path: target, hash, reason: 'no longer shipped, and its content matches no published version' })
   }
   if (hooks.mode !== 'skip') {
     for (const name of HOOK_NAMES) {
@@ -232,7 +245,8 @@ export function plan(opts) {
     actions.push({ kind: opts.update ? 'update' : 'add', path: CONFIG_FILE, content: `${JSON.stringify(keys.config, null, 2)}\n`, detail: [keys.added.length ? `add ${keys.added.join(', ')}` : null, `cuadrillaVersion ${from ?? 'new'} -> ${version}`].filter(Boolean).join('; ') })
   }
 
-  const gitignore = addGitignoreEntries(readText(path.join(top, '.gitignore')) ?? '')
+  const isIgnored = probe => spawnSync('git', ['check-ignore', '-q', '--no-index', probe], { cwd: top }).status === 0
+  const gitignore = addGitignoreEntries(readText(path.join(top, '.gitignore')) ?? '', { isIgnored })
   if (gitignore.added.length) actions.push({ kind: 'update', path: '.gitignore', content: gitignore.text, detail: `add ${gitignore.added.join(', ')}` })
 
   let settings
@@ -243,30 +257,34 @@ export function plan(opts) {
   }
   if (settings.added.length) actions.push({ kind: fs.existsSync(path.join(top, SETTINGS_FILE)) ? 'update' : 'add', path: SETTINGS_FILE, content: `${JSON.stringify(settings.settings, null, 2)}\n`, detail: `deny ${settings.added.join(', ')}` })
 
-  // The lock: what this version installed; a kept file keeps its previous entry, so it stays reported.
+  // The lock: what this version installed, and under `kept` each file left as it was, with its hash and the reason.
   const files = {}
+  const kept = {}
   for (const a of actions) {
     if (!a.path.startsWith(`${SCRIPTS_DIR}/`) && !a.path.startsWith(`${HOOKS_DIR}/`)) continue
-    if (a.kind === 'keep') {
-      if (lock?.files?.[a.path]) files[a.path] = lock.files[a.path]
-    } else if (a.kind !== 'remove') files[a.path] = a.hash
+    if (a.kind === 'keep') kept[a.path] = { hash: a.current ?? a.hash, reason: a.reason ?? 'edited by hand: differs from what cuadrilla installed' }
+    else if (a.kind !== 'remove') files[a.path] = a.hash
   }
   for (const [p, h] of Object.entries(lock?.files ?? {})) {
     if (!(p in files) && opts.skipHooks && p.startsWith(`${HOOKS_DIR}/`)) files[p] = h
   }
   const sortedFiles = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)))
-  const lockContent = `${JSON.stringify({ version, files: sortedFiles }, null, 2)}\n`
+  const lockData = { version, files: sortedFiles, ...(Object.keys(kept).length ? { kept: Object.fromEntries(Object.entries(kept).sort(([a], [b]) => a.localeCompare(b))) } : {}) }
+  const lockContent = `${JSON.stringify(lockData, null, 2)}\n`
   if (lockContent !== lockText) actions.push({ kind: lockText === null ? 'add' : 'update', path: LOCK_FILE, content: lockContent, detail: `${Object.keys(sortedFiles).length} files` })
 
   // Hooks linking and git configuration (shared by every worktree of the repository).
   const gitConfig = []
   if (hooks.mode === 'own') {
     for (const h of hooks.files) {
-      if (h.action !== 'present') actions.push({ kind: 'hook', path: path.relative(top, h.file).startsWith('..') ? h.file : path.relative(top, h.file), name: h.name, file: h.file, detail: h.action === 'create' ? 'create from the template' : 'insert the cuadrilla line after the shebang' })
+      if (h.action !== 'present') actions.push({ kind: 'hook', path: path.relative(top, h.file).startsWith('..') ? h.file : path.relative(top, h.file), name: h.name, file: h.file, detail: h.action === 'create' ? 'create with the cuadrilla line' : 'insert the cuadrilla line after the shebang' })
       if (h.ownGuards) warnings.push(`${h.file} already calls its own merge-lock-guard or merge-check-guard: remove those calls and those scripts (docs/migration-0.6-to-1.0.md)`)
     }
   } else if (hooks.mode === 'path' && hooks.set) {
     gitConfig.push({ key: 'core.hooksPath', value: HOOKS_DIR })
+  }
+  for (const dir of unusedHookFolders(top, git(top, 'config', '--get', 'core.hooksPath') ?? '')) {
+    warnings.push(`${dir}/ holds git hooks but core.hooksPath does not point to it, so they do not run: point core.hooksPath to it before installing, or drop it`)
   }
   if (hooks.mode === 'skip') warnings.push('hooks skipped (--skip-hooks): make sure your hook manager runs node .coordinacion/scripts/hook.mjs pre-commit and pre-merge-commit')
   if (base) {
@@ -274,7 +292,13 @@ export function plan(opts) {
     if (!current.split(/\s+/).includes('--no-ff')) gitConfig.push({ key: `branch.${base}.mergeoptions`, value: `${current} --no-ff`.trim() })
     if (current.split(/\s+/).includes('--ff-only')) warnings.push(`branch.${base}.mergeoptions has --ff-only, which contradicts --no-ff`)
   } else warnings.push('no base branch found: set branch.<base>.mergeoptions to --no-ff by hand')
-  if (opts.update && config && config.commands.check) warnings.push(`this update changes .gitignore and .coordinacion/scripts/: run node .coordinacion/scripts/run.mjs check in ${top} before merging it`)
+  // The merge guard counts as code everything outside `.coordinacion/` and `docs/`, and needs a check also when a merge
+  // touches GUARDED_PATHS (then the base's green check is enough, the code hash being the same).
+  const changed = actions.filter(a => !['same', 'keep', 'hook'].includes(a.kind)).map(a => a.path)
+  const code = changed.filter(isCodePath)
+  const guarded = changed.filter(p => GUARDED_PATHS.some(g => p === g || p.startsWith(`${g}/`)))
+  if (code.length) warnings.push(`this changes code for the merge guard (${code.join(', ')}): run node .coordinacion/scripts/run.mjs check in ${top} before merging it`)
+  else if (guarded.length) warnings.push(`this changes the guards: the merge needs a green run.mjs check, and one on the base's code counts`)
 
   return { version, from, mode: opts.update ? 'update' : 'new', dryRun: opts.dryRun, project: top, mainTree: main, baseBranch: base ?? null, actions, gitConfig, warnings }
 }
@@ -297,7 +321,7 @@ function summary(p, kept) {
   const lines = [`install: ${p.mode === 'update' ? `update of ${p.project} from ${p.from} to ${p.version}` : `new setup of cuadrilla ${p.version} in ${p.project}`}${p.dryRun ? ' (dry run: nothing written)' : ''}`]
   const shown = p.actions.filter(a => a.kind !== 'same')
   const same = p.actions.length - shown.length
-  for (const a of shown) lines.push(`  ${a.kind.padEnd(8)}${a.path}${a.detail ? ` (${a.detail})` : ''}${a.kind === 'keep' ? ' (edited by hand: not overwritten)' : ''}`)
+  for (const a of shown) lines.push(`  ${a.kind.padEnd(8)}${a.path}${a.detail ? ` (${a.detail})` : ''}${a.kind === 'keep' ? ` (${a.reason ?? 'edited by hand'}: not overwritten)` : ''}`)
   if (same) lines.push(`  same    ${same} files already up to date`)
   for (const { key, value } of p.gitConfig) lines.push(`  git     config ${key} ${value}`)
   for (const w of p.warnings) lines.push(`  warning ${w}`)

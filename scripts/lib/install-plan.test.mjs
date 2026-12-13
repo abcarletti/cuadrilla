@@ -145,3 +145,17 @@ test('addGitignoreEntries appends each machine-state entry once', () => {
   assert.deepEqual(partial.added, ['.coordinacion/asignaciones.jsonl', '.coordinacion/encargos/'])
   assert.equal(addGitignoreEntries('').text, `${GITIGNORE_ENTRIES.join('\n')}\n`)
 })
+
+test('addGitignoreEntries treats /x and x alike and skips what isIgnored already covers', () => {
+  const slash = addGitignoreEntries('/.coordinacion/asignaciones.jsonl\n')
+  assert.deepEqual(slash.added, ['.coordinacion/ATENCION.md', '.coordinacion/encargos/'])
+  const probed = []
+  const covered = addGitignoreEntries('.coordinacion/*.md\n', {
+    isIgnored: probe => {
+      probed.push(probe)
+      return probe === '.coordinacion/ATENCION.md'
+    },
+  })
+  assert.deepEqual(covered.added, ['.coordinacion/asignaciones.jsonl', '.coordinacion/encargos/'])
+  assert.ok(probed.includes('.coordinacion/encargos/probe'), 'a folder entry is probed with a path inside it')
+})

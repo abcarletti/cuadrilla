@@ -180,3 +180,34 @@ test('usage errors exit 2 with a next: line', () => {
   assert.equal(r.status, 2)
   assert.match(r.stderr, /next: /)
 })
+
+test('a kept script recorded in the lock: warn naming it', t => {
+  const { env, dir } = installed(t)
+  const lockFile = path.join(dir, '.coordinacion/cuadrilla-lock.json')
+  const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'))
+  lock.kept = { '.coordinacion/scripts/repeat.mjs': { hash: 'a'.repeat(64), reason: 'edited by hand' } }
+  fs.writeFileSync(lockFile, JSON.stringify(lock))
+  const r = doctor(env, dir)
+  assert.equal(r.by('lock').status, 'warn')
+  assert.match(r.by('lock').message, /kept.*repeat\.mjs/)
+})
+
+test('an installed script that differs from the plugin: warn naming it', t => {
+  const { env, dir } = installed(t)
+  const file = path.join(dir, '.coordinacion/scripts/run.mjs')
+  fs.appendFileSync(file, '// mine\n')
+  const r = doctor(env, dir)
+  assert.equal(r.by('scripts').status, 'warn')
+  assert.match(r.by('scripts').message, /run\.mjs/)
+  fs.writeFileSync(file, fs.readFileSync(path.join(scriptsDir, 'run.mjs')))
+  assert.equal(doctor(env, dir).by('scripts').status, 'ok')
+})
+
+test('a versioned hooks folder that core.hooksPath does not use: warn', t => {
+  const { env, dir } = installed(t)
+  fs.mkdirSync(path.join(dir, '.githooks'))
+  fs.writeFileSync(path.join(dir, '.githooks/pre-commit'), '#!/bin/sh\n', { mode: 0o755 })
+  const r = doctor(env, dir)
+  assert.equal(r.by('hooksfolder').status, 'warn')
+  assert.match(r.by('hooksfolder').message, /\.githooks/)
+})

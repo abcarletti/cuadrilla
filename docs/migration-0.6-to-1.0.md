@@ -35,10 +35,14 @@ Run `/cuadrilla:init --update`. It runs `doctor`, reports a «Versions» section
   tells you the line to add, then you rerun with `--skip-hooks`;
 - adds the missing keys to `cuadrilla.json` without changing any value, and writes `cuadrilla-lock.json`;
 - adds `asignaciones.jsonl`, `ATENCION.md` and `encargos/` of `.coordinacion/` to `.gitignore`;
-- adds a deny list to `.claude/settings.json` and sets `branch.<base>.mergeoptions = --no-ff`.
+- adds a deny list to `.claude/settings.json` and sets `branch.<base>.mergeoptions = --no-ff`, so every merge into
+  the base passes through `pre-merge-commit`. From then on, update the base from a remote with `git pull --ff-only`
+  (or `--rebase`): a plain `git pull` that cannot fast-forward makes a merge commit the merge guard refuses.
 
-The update changes `.gitignore` and `.coordinacion/scripts/`, which the new merge guard counts, so `init` runs
-`run.mjs check` in the worktree before the merge.
+The merge guard treats as code everything outside `.coordinacion/` and `docs/`. The update changes `.gitignore` and
+`.claude/settings.json`, so its merge needs a green check on the merged code, and `init` runs `run.mjs check` in the
+worktree before it. (The new `.coordinacion/scripts/`, `.coordinacion/hooks/` and `cuadrilla.json` alone would only
+need a green check on the base's code.)
 
 ## By hand, in the same update branch
 

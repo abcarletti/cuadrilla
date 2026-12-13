@@ -38,7 +38,8 @@ the questions alone are not a go-ahead to set up.
 
 ## 3. Set up, after the go-ahead
 
-1. Base branch: `git symbolic-ref --short refs/remotes/origin/HEAD` without `origin/`, else the main tree's branch.
+1. Base branch: on an update, `baseBranch` of `cuadrilla.json` (the installer refuses a worktree that lacks its tip);
+   on a new setup, `git symbolic-ref --short refs/remotes/origin/HEAD` without `origin/`, else the main tree's branch.
    Worktree outside the main tree:
    `git worktree add ../<repo>-worktrees/chore-cuadrilla-init -b chore/cuadrilla-init <base>` (on an update,
    `chore-cuadrilla-update` and `chore/cuadrilla-update`). Everything below happens there; the main tree and open
@@ -62,8 +63,10 @@ the questions alone are not a go-ahead to set up.
    project has UI and lacks it, with the `impeccable` skill, never invented here.
 6. Check in the worktree: `node .coordinacion/scripts/evidence-check.mjs` green, `git status` only with what was
    planned, no `<<` left (`grep -rn '<<' .coordinacion AGENTS.md PRODUCT.md`).
-7. Run the check in the worktree before the merge: always on an update (it changes `.gitignore` and
-   `.coordinacion/scripts/`, which the merge guard counts), and on a new setup that changed code:
+7. Run the check in the worktree before the merge whenever the installer warns that it changed code for the merge
+   guard: everything outside `.coordinacion/` and `docs/`, such as `.gitignore` and `.claude/settings.json`, so
+   nearly every setup and update. (A merge that only changes `.coordinacion/scripts/`, `.coordinacion/hooks/` or
+   `cuadrilla.json` also needs a green check, but one on the base's code counts.)
    `node .coordinacion/scripts/run.mjs check`. If `commands.check` is null or not yet a real check that passes, say so
    to the owner and let him decide: without that green check the merge guard refuses the merge, and the check becomes
    the first task of H0.
@@ -73,8 +76,9 @@ the questions alone are not a go-ahead to set up.
 
 Summarise what was set up and where to see it (branch and worktree). Only with the owner's go-ahead, on the main tree,
 clean and on the base branch: `git merge --no-ff chore/cuadrilla-init` (`merge: set up cuadrilla`; on an update,
-`merge: update cuadrilla to <version>`), then remove the worktree and the branch. No push unless he asks. Then run
-`doctor` again: no `fail`. The next step is H0, if any, with `/cuadrilla:siguiente`.
+`merge: update cuadrilla to <version>`), then remove the worktree and the branch. No push unless he asks. Merges into
+the base are now `--no-ff` (`branch.<base>.mergeoptions`): bring remote changes in with `git pull --ff-only`. Then
+run `doctor` again: no `fail`. The next step is H0, if any, with `/cuadrilla:siguiente`.
 
 ## Common mistakes
 

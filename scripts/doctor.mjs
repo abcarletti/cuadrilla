@@ -14,8 +14,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTrusted } from './lib/claude-code.mjs'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
-import { HOOK_NAMES } from './lib/hooks.mjs'
-import { HOOKS_DIR, LOCK_FILE, compareVersions, sha256 } from './lib/install-plan.mjs'
+import { HOOK_NAMES, unusedHookFolders } from './lib/hooks.mjs'
+import { HOOKS_DIR, LOCK_FILE, SCRIPTS_DIR, compareVersions, installableScripts, sha256 } from './lib/install-plan.mjs'
 import { loadRegistry, registryPath } from './lib/registry.mjs'
 
 const PLUGIN = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
@@ -84,8 +84,21 @@ function lockCheck(top) {
     const target = path.join(top, rel)
     return !fs.existsSync(target) || sha256(fs.readFileSync(target)) !== hash
   }).map(([rel]) => rel)
-  if (touched.length) return check('lock', 'warn', `edited by hand or missing: ${touched.join(', ')}`, 'review those changes; init --update will not overwrite them')
+  const kept = Object.keys(lock.kept ?? {})
+  const problems = [touched.length ? `edited by hand or missing: ${touched.join(', ')}` : null, kept.length ? `kept by the last install (${kept.map(k => `${k}: ${lock.kept[k].reason}`).join('; ')})` : null].filter(Boolean)
+  if (problems.length) return check('lock', 'warn', problems.join('; '), 'review those files; init --update will not overwrite them')
   return check('lock', 'ok', `${Object.keys(lock.files ?? {}).length} installed files match ${LOCK_FILE}`)
+}
+
+// Installed guards whose content differs from this cuadrilla's (edited, or from another version).
+function scriptsCheck(top) {
+  const scripts = path.join(PLUGIN, 'scripts')
+  const differ = installableScripts(scripts).filter(rel => {
+    const target = path.join(top, SCRIPTS_DIR, rel)
+    return fs.existsSync(target) && sha256(fs.readFileSync(target)) !== sha256(fs.readFileSync(path.join(scripts, rel)))
+  })
+  if (differ.length) return check('scripts', 'warn', `differ from this cuadrilla's: ${differ.join(', ')}`, 'run init --update, or review the hand edits it reports')
+  return check('scripts', 'ok', `the installed guards match this cuadrilla's`)
 }
 
 function registryCheck() {
@@ -143,6 +156,9 @@ export function diagnose(project) {
     else if (compareVersions(installed, version) > 0) checks.push(check('version', 'warn', `installed ${installed} is newer than this cuadrilla ${version}`, 'update the cuadrilla plugin'))
     else checks.push(check('version', 'ok', `installed ${installed}`))
     checks.push(hooksCheck(top))
+    const unused = unusedHookFolders(top, git(top, 'config', '--get', 'core.hooksPath') ?? '')
+    if (unused.length) checks.push(check('hooksfolder', 'warn', `${unused.join(', ')} holds git hooks but core.hooksPath does not point to it, so they do not run`, `git config core.hooksPath ${unused[0]}, then init --update to link the guards there, or drop the folder`))
+    checks.push(scriptsCheck(top))
     checks.push(lockCheck(top))
     if (config) {
       const base = config.baseBranch
