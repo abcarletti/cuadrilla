@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { dueBranches, heartbeatMessage, listBranches, runLoop, staleBranches } from './heartbeat.mjs'
+import { classifyTerminal, dueBranches, heartbeatMessage, listBranches, runLoop, staleBranches } from './heartbeat.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const gitEnv = {
@@ -75,12 +75,13 @@ function repo(t, { extra = {}, branches = {}, fakeHc = 'exit 0', fakeHerdr = 'ex
     const script = typeof body === 'function' ? body(dir) : body
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> "${log}"\n${script}\n`, { mode: 0o755 })
   }
-  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [])
+  // Read-only terminal queries (`hc ls|get|read`) are not deliveries: they are left out of the list.
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(l => l && !/^hc (ls|get|read)\b/.test(l)) : [])
   const run = (...args) =>
     spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts/heartbeat.mjs'), ...args], {
       encoding: 'utf8',
       cwd: dir,
-      env: { ...gitEnv, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+      env: { ...gitEnv, PATH: `${bin}${path.delimiter}${process.env.PATH}`, CUADRILLA_HC: path.join(bin, 'hc'), CUADRILLA_NO_NOTIFY: '1' },
       timeout: 30_000,
     })
   return { dir, git: (...args) => git(gitEnv, ...args), calls, run }
@@ -156,7 +157,7 @@ test('does not repeat the same branch and commit before repeatMinutes', t => {
   assert.equal(calls().length, 1)
   const state = JSON.parse(fs.readFileSync(path.join(dir, '.git', 'cuadrilla', 'heartbeat.json'), 'utf8'))
   const sha = git('rev-parse', 'feat/x').trim()
-  assert.deepEqual(Object.keys(state), [`hc:coord:feat/x@${sha}`])
+  assert.deepEqual(Object.keys(state).filter(k => k !== 'terminals'), [`hc:coord:feat/x@${sha}`])
   // Pasado repeatMinutes (30) se vuelve a avisar: el aviso anterior se retrasa a hace 31 min.
   state[`hc:coord:feat/x@${sha}`] = Date.now() - 31 * MIN
   fs.writeFileSync(path.join(dir, '.git', 'cuadrilla', 'heartbeat.json'), JSON.stringify(state))
@@ -375,4 +376,110 @@ test('a pass drops the notices older than repeatMinutes from heartbeat.json', t 
   const keys = Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')))
   assert.ok(!keys.includes('hc:viejo:a@1'), keys.join())
   assert.ok(keys.includes('hc:reciente:b@2'), keys.join())
+})
+
+// ---- terminal states ----
+
+// Body of a fake `hc` for `terms`: address → { detail (hc get --json), screen (hc read) }.
+const fakeTerminals = terms => `case "$1" in
+  ls) cat <<'EOF_J'
+${JSON.stringify({ terminals: Object.entries(terms).map(([address, t]) => ({ address, state: t.detail.state, turn: t.detail.turn })) })}
+EOF_J
+  ;;
+${Object.entries(terms).map(([address, t]) => `  get) if [ "$2" = "${address}" ]; then cat <<'EOF_J'
+${JSON.stringify(t.detail)}
+EOF_J
+  fi ;;
+  read) if [ "$2" = "${address}" ]; then cat <<'EOF_S'
+${t.screen ?? ''}
+EOF_S
+  fi ;;`).join('\n')}
+esac`
+
+const term = (extra = {}, labels = {}) => ({
+  state: 'live',
+  status: { app: 'claude-code', state: 'done' },
+  turn: 5,
+  labels: { 'cuadrilla.task': 'T1', 'cuadrilla.branch': 'feat/x', ...labels },
+  ...extra,
+})
+
+const seedState = (dir, terminals) => {
+  const file = path.join(dir, '.git', 'cuadrilla', 'heartbeat.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ terminals }))
+}
+
+test('classifyTerminal: working, permission prompt, stalled, zombie and ok', () => {
+  const base = { screen: '', merged: false, lastChange: 100 * MIN, now: 105 * MIN, staleMs: 20 * MIN }
+  const live = status => ({ state: 'live', status: { state: status } })
+  assert.equal(classifyTerminal({ ...base, detail: live('working'), screen: 'Allow? [y/n]' }), 'working')
+  assert.equal(classifyTerminal({ ...base, detail: live('done'), screen: 'Allow this command? [y/n]' }), 'waiting-permission')
+  assert.equal(classifyTerminal({ ...base, detail: live('done'), lastChange: 80 * MIN }), 'stalled')
+  assert.equal(classifyTerminal({ ...base, detail: live('done') }), 'ok')
+  assert.equal(classifyTerminal({ ...base, detail: { state: 'finished' } }), 'zombie')
+  assert.equal(classifyTerminal({ ...base, detail: { state: 'finished' }, merged: true }), 'ok')
+})
+
+test('a working terminal does not warn', t => {
+  const terms = { t1: { detail: term({ status: { state: 'working' } }) } }
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 5 } }, fakeHc: fakeTerminals(terms) })
+  const result = run('--hc', 'coord', '--once')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(calls(), [])
+})
+
+test('a permission prompt on screen is escalated on the first pass', t => {
+  const terms = { t1: { detail: term(), screen: 'Do you want to run this?\nAllow this command? [y/n]' } }
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 5 } }, fakeHc: fakeTerminals(terms) })
+  const result = run('--hc', 'coord', '--once')
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(calls(), ['hc send coord LATIDO: T1 (t1, rama feat/x) waiting-permission -> escalate'])
+})
+
+test('an exited terminal with an unmerged branch is a zombie; with the branch merged it is quiet', t => {
+  const terms = { t1: { detail: term({ state: 'finished' }) } }
+  const open = repo(t, { branches: { 'feat/x': { minutes: 5 } }, fakeHc: fakeTerminals(terms) })
+  open.run('--hc', 'coord', '--once')
+  assert.deepEqual(open.calls(), ['hc send coord LATIDO: T1 (t1, rama feat/x) zombie -> escalate'])
+  const merged = repo(t, { branches: { 'feat/x': { minutes: 5, merged: true } }, fakeHc: fakeTerminals(terms) })
+  merged.run('--hc', 'coord', '--once')
+  assert.deepEqual(merged.calls(), [])
+})
+
+test('a terminal with no commits and no turn change for staleMinutes is stalled (nudge)', t => {
+  const terms = { t1: { detail: term({ turn: 5 }) } }
+  const { run, calls, dir } = repo(t, { branches: { 'feat/x': { minutes: 30 } }, fakeHc: fakeTerminals(terms) })
+  seedState(dir, { t1: { task: 'T1', branch: 'feat/x', state: 'ok', since: Date.now() - 30 * MIN, turn: 5, turnAt: Date.now() - 30 * MIN } })
+  run('--hc', 'coord', '--once')
+  // The branch itself is also stale (30 min), so its own notice comes first.
+  assert.deepEqual(calls(), ['hc send coord LATIDO: feat/x sin actividad desde hace 30 min (sin merge)', 'hc send coord LATIDO: T1 (t1, rama feat/x) stalled -> nudge'])
+})
+
+test('a turn change resets the stall clock', t => {
+  const terms = { t1: { detail: term({ turn: 6 }) } }
+  const { run, calls, dir } = repo(t, { branches: { 'feat/x': { minutes: 30 } }, fakeHc: fakeTerminals(terms) })
+  seedState(dir, { t1: { task: 'T1', branch: 'feat/x', state: 'ok', since: Date.now() - 30 * MIN, turn: 5, turnAt: Date.now() - 30 * MIN } })
+  run('--hc', 'coord', '--once')
+  assert.deepEqual(calls(), ['hc send coord LATIDO: feat/x sin actividad desde hace 30 min (sin merge)'])
+})
+
+test('an escalate still unchanged after repeatMinutes writes ATENCION.md once', t => {
+  const terms = { t1: { detail: term(), screen: 'Allow? [y/n]' } }
+  const { run, dir } = repo(t, { branches: { 'feat/x': { minutes: 5 } }, fakeHc: fakeTerminals(terms) })
+  seedState(dir, { t1: { task: 'T1', branch: 'feat/x', state: 'waiting-permission', since: Date.now() - 40 * MIN, turn: 5, turnAt: Date.now() } })
+  run('--hc', 'coord', '--once')
+  const file = path.join(dir, '.coordinacion', 'ATENCION.md')
+  const entries = () => fs.readFileSync(file, 'utf8').split('\n').filter(l => l.startsWith('- '))
+  assert.equal(entries().length, 1)
+  assert.match(entries()[0], /blocked from heartbeat:T1: waiting-permission on t1/)
+  run('--hc', 'coord', '--once')
+  assert.equal(entries().length, 1)
+})
+
+test('a terminal without cuadrilla labels is ignored', t => {
+  const terms = { t1: { detail: { state: 'finished', turn: 1, labels: {} } } }
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 5 } }, fakeHc: fakeTerminals(terms) })
+  run('--hc', 'coord', '--once')
+  assert.deepEqual(calls(), [])
 })
