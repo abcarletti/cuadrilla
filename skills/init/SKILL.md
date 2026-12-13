@@ -1,129 +1,88 @@
 ---
 name: init
-description: Monta o actualiza la cuadrilla en el proyecto actual. Se invoca solo con /cuadrilla:init.
+description: Sets cuadrilla up in the current project, or updates it with --update. Runs only when invoked as /cuadrilla:init.
 disable-model-invocation: true
 argument-hint: "[--update]"
 ---
 
-# /cuadrilla:init — diagnosticar y montar la cuadrilla en un proyecto
+# /cuadrilla:init — set cuadrilla up or update it
 
-Revisas el proyecto como si empezaras desde cero, le enseñas al propietario lo que hay, lo que se contradice, lo que
-falta y lo que sobra, con una propuesta fichero a fichero, y **solo con su visto bueno** lo montas en una rama propia.
-Actúas como jefe de la cuadrilla: lo técnico lo decides tú y lo apuntas; al propietario solo le preguntas producto o
-datos. Argumentos: `$ARGUMENTS`.
+You act as the lead of the crew. This file is the Claude Code wrapper: the order of the steps and the commands. What
+to read, what to look for, the report and what goes into `cuadrilla.json` are in
+`${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/method/setup.md`: read it whole before step 2. Arguments: `$ARGUMENTS`.
 
-**Antes de seguir, lee entero `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/method/setup.md`.** Contiene qué
-leer, cómo deducir stack y comandos, la checklist de faltas, cómo buscar incongruencias, cómo decidir áreas, el
-formato del informe, qué se fija en `cuadrilla.json`, el plan del H0 y el modo actualización. Este fichero dice el
-orden; aquel, el detalle.
+Technical choices are yours and go to `decisiones.md`; the owner only answers product or data questions, and gives
+two separate go-aheads: one to set up, one to merge.
 
-## Pasos
+## 1. Doctor
 
 ```
-1 puertas ─ 2 modo ─ 3 diagnóstico (sin tocar nada) ─ 4 informe + preguntas ─ PARAR
-                                                                               │ visto bueno del propietario
-                                                     5 montaje en chore/cuadrilla-init ─ 6 merge solo con su OK
+node ${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs --project .
 ```
 
-### 1. Puertas de impeccable y superpowers
+Read every `warn` and `fail`; they go into the report. Without `hc`, say in one line that you work as a single
+executor and delegate with your own tool.
 
-`preflight.mjs` ya no existe: ocupa su lugar `doctor.mjs` (tarea 10 del plan 1.0a), que reescribe esta skill.
+## 2. Diagnose and report, without changing anything
 
-### 2. Modo
+Follow `setup.md` §1 and §2. Which case it is:
+- `.coordinacion/cuadrilla.json` exists, or the argument is `--update`: an update (`setup.md`, «Updating»). From 0.6,
+  also follow `${CLAUDE_PLUGIN_ROOT}/docs/migration-0.6-to-1.0.md`. A milestone open in the project stops here: the
+  installer refuses until it is closed.
+- `.coordinacion/` exists without `cuadrilla.json`: adoption (`setup.md`, «Adopting»): integrate, never overwrite.
+- neither: a new setup.
 
-Di en una línea el `mode` y qué significa: `hc`, sesiones en paneles de la app de escritorio de Herdr; `herdr`,
-sesiones en el multiplexor de terminal Herdr; `subagents`, agentes lanzados con la herramienta Agent dentro de esta
-sesión. Carga su fichero de `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/references/` (`hc` → `modo-hc.md`, `herdr` → `modo-herdr.md`,
-`subagents` → `modo-subagentes.md`).
-Si es `subagents` y `installed` trae binarios de Herdr, avisa de que el propietario suele trabajar en Herdr y
-pregunta si sigue así (esa pregunta va junto a las del paso 4, no aparte).
+During the diagnosis nothing is written: no edits, no branches, no installs, no services. Send the one report of
+`setup.md` §2 (with a «Versions» section on an update) and stop until the owner gives an explicit go-ahead. Answers to
+the questions alone are not a go-ahead to set up.
 
-### 3. Diagnóstico, sin tocar nada
+## 3. Set up, after the go-ahead
 
-Tres casos, según lo que haya en la raíz:
-- `.coordinacion/cuadrilla.json` existe, o el argumento es `--update` → **modo actualización** (`diagnostico.md` §10).
-- `.coordinacion/` existe sin `cuadrilla.json` → **adopción** (`diagnostico.md` §10 bis): se integra con lo que hay,
-  nunca se pisa.
-- Ninguno → montaje nuevo.
+1. Base branch: `git symbolic-ref --short refs/remotes/origin/HEAD` without `origin/`, else the main tree's branch.
+   Worktree outside the main tree:
+   `git worktree add ../<repo>-worktrees/chore-cuadrilla-init -b chore/cuadrilla-init <base>` (on an update,
+   `chore-cuadrilla-update` and `chore/cuadrilla-update`). Everything below happens there; the main tree and open
+   branches are not touched.
+2. Rehearse, then install:
+   ```
+   node ${CLAUDE_PLUGIN_ROOT}/scripts/install.mjs --project <worktree> [--update] --dry-run
+   node ${CLAUDE_PLUGIN_ROOT}/scripts/install.mjs --project <worktree> [--update]
+   ```
+   Exit 2 is a refusal with a `next:` line: do what it says (with `.husky/` or lefthook, add the line it names to the
+   hook manager in the worktree, then rerun with `--skip-hooks`). Exit 1 means some guards were edited by hand and
+   kept: report them to the owner as a finding, never overwrite them yourself. It writes `.claude/settings.json` with
+   the deny list for unattended sessions, keeping whatever the project already had there.
+3. Fill the `<<…>>` gaps and `cuadrilla.json` as `setup.md` §3 says (new setup or adoption). On an update, values
+   already in `cuadrilla.json` stay as they are.
+4. If `doctor` said there is no executor registry: `node .coordinacion/scripts/executors.mjs detect`, and show the
+   owner the proposal the first time.
+5. Instruction files: `AGENTS.md` is the single source, from `${CLAUDE_PLUGIN_ROOT}/templates/AGENTS.md` if missing.
+   Whatever is specific to the project in `CLAUDE.md` moves into `AGENTS.md` first; then `CLAUDE.md` is one line,
+   `@AGENTS.md`. `PRODUCT.md` from `${CLAUDE_PLUGIN_ROOT}/templates/PRODUCT.md` only if missing. `DESIGN.md`, if the
+   project has UI and lacks it, with the `impeccable` skill, never invented here.
+6. Check in the worktree: `node .coordinacion/scripts/evidence-check.mjs` green, `git status` only with what was
+   planned, no `<<` left (`grep -rn '<<' .coordinacion AGENTS.md PRODUCT.md`).
+7. Run the check in the worktree before the merge: always on an update (it changes `.gitignore` and
+   `.coordinacion/scripts/`, which the merge guard counts), and on a new setup that changed code:
+   `node .coordinacion/scripts/run.mjs check`. If `commands.check` is null or not yet a real check that passes, say so
+   to the owner and let him decide: without that green check the merge guard refuses the merge, and the check becomes
+   the first task of H0.
+8. Commit `chore: set up cuadrilla <version>` (or `chore: update cuadrilla to <version>`), with no AI attribution.
 
-Sigue `diagnostico.md` §1-§6: lee docs de agentes **enteros** (`CLAUDE.md` y `AGENTS.md` comparados entre sí),
-producto, manifiestos, comandos, CI, `git log`, ramas y worktrees; deduce stack real, comandos, tipo de UI, skills de
-stack y áreas. Solo lectura: ni `Edit`, ni `Write`, ni órdenes que escriban, instalen o arranquen servicios.
+## 4. Merge, with a second go-ahead
 
-### 4. Informe y preguntas
+Summarise what was set up and where to see it (branch and worktree). Only with the owner's go-ahead, on the main tree,
+clean and on the base branch: `git merge --no-ff chore/cuadrilla-init` (`merge: set up cuadrilla`; on an update,
+`merge: update cuadrilla to <version>`), then remove the worktree and the branch. No push unless he asks. Then run
+`doctor` again: no `fail`. The next step is H0, if any, with `/cuadrilla:siguiente`.
 
-Un solo mensaje con el formato de `diagnostico.md` §7: lo que hay, **incongruencias** (cada una con las dos fuentes
-citadas), **faltas** (checklist §3, cada pieza con «montaje» o «H0»), **sobras**, **propuesta fichero a fichero**,
-decisiones técnicas tomadas y **preguntas al propietario**: todas juntas, solo producto o datos que no se deduzcan
-del repo (si falta `PRODUCT.md`, las de su plantilla que el repo no responda), con opciones y recomendación.
+## Common mistakes
 
-Después, **para**. No empieces el montaje, ni crees la rama, ni escribas un fichero, hasta que el propietario dé el
-visto bueno de forma explícita. «Parece bien» a medias o una respuesta solo a las preguntas no es visto bueno al
-montaje: pregunta.
-
-### 5. Montaje (tras el visto bueno)
-
-1. Rama por defecto: `git symbolic-ref --short refs/remotes/origin/HEAD` sin el `origin/`; si falla, la del árbol
-   principal (`git -C <árbol principal> branch --show-current`).
-   Worktree desde ella: `git worktree add ../<repo>-worktrees/chore-cuadrilla-init -b chore/cuadrilla-init <rama>`, o el
-   comando de worktrees del modo (fichero de modo del paso 2). Todo el montaje ocurre ahí; el árbol principal y las
-   ramas abiertas no se tocan.
-2. **Guardas**: copia a `.coordinacion/scripts/` todos los `.mjs` de `${CLAUDE_PLUGIN_ROOT}/scripts/` salvo
-   `preflight.mjs` y los `*.test.mjs`, y `lib/` sin tests (hoy `task-merge`, `task-done`, `close-milestone`, `evidence-check`,
-   `clean-check`, `run`, `runs`, `repeat`, `open-milestone`, `reopen-milestone`, `skip-check` y `heartbeat`). Nada más.
-   Si el proyecto usa knip u otro detector de exports sin uso, añade su excepción (párrafo «Detector de exports o
-   ficheros sin uso» de `diagnostico.md` §8; ojo: un `entry` propio de knip sustituye a sus entradas por defecto).
-3. **`.coordinacion/`** desde `${CLAUDE_PLUGIN_ROOT}/templates/coordinacion/`, sin dejar ningún `<<…>>`. Un fichero que
-   ya exista (adopción) se completa con las secciones de la plantilla que le falten, sin reescribir lo que dice
-   (`diagnostico.md` §10 bis); uno que no exista se crea: `README.md`,
-   `estado.md` (hora de `date`, H0 y siguiente hito, **ramas y worktrees abiertos apuntados como trabajo en curso**,
-   «Por dónde continuar» apuntando al H0), `decisiones.md` (las decisiones ya visibles en código, docs y ADR, más las
-   técnicas del informe), `arquitectura.md`, `negocio.md`, `pendientes.md` (lo que el diagnóstico aplaza),
-   `flujo-agentes.md` (áreas y su alcance) y `briefs/LEEME.md` más los añadidos propios del proyecto, si los hay.
-4. **`cuadrilla.json`** según `diagnostico.md` §8: `cuadrillaVersion` = `version` de
-   `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`; `baseBranch` = la rama por defecto del paso 1;
-   `keepBranches` = las ramas abiertas apuntadas en `estado.md` como trabajo en curso; comandos que no existan aún,
-   `null`; y las claves `closing`, `repeat`, `tests` y `heartbeat` con lo que fija §8.
-5. **`AGENTS.md`** como fuente única. Si no existe, desde la plantilla; si existe, se completa con las secciones de
-   la plantilla que le falten, sin pisar lo que dice. Lo propio del proyecto que hoy esté en `CLAUDE.md` (u otros
-   ficheros de agentes) se mueve a `AGENTS.md` antes; nada se pierde. Después `CLAUDE.md` queda en una sola línea:
-   `@AGENTS.md`. Sección «Stack de cuadrilla» con las skills de stack deducidas. Sin UI, se quitan la sección de
-   diseño de interfaz y las menciones a `DESIGN.md`. Con UI móvil, la sección de diseño se adapta: la comprobación
-   en navegador a 360 px y escritorio pasa a ser simulador iOS y emulador Android, en claro y oscuro, con capturas
-   (la de `cuadrilla:stack-expo-rn` en Expo o React Native, declarada en «Stack de cuadrilla»), y
-   `web-design-guidelines` y `npx impeccable detect` se quitan si no hay también UI web. Con web y móvil quedan las
-   dos comprobaciones, cada una con sus directorios.
-6. **`PRODUCT.md`**: solo si falta, desde la plantilla con las respuestas del propietario y lo deducido; lo que no
-   sepa, «pendiente». Si existe, se completa con los apartados de la plantilla que le falten, sin pisarlo.
-7. **`DESIGN.md`**: si falta y el proyecto tiene UI, se produce con la skill `impeccable` (su flujo de documentar o
-   enseñar el sistema de diseño a partir de lo que ya hay), nunca inventado aquí. Sin UI, no se crea.
-8. **Plan del H0** con `superpowers:writing-plans` (`diagnostico.md` §9) si falta alguna pieza marcada «H0».
-9. Las sobras aprobadas: mover o borrar lo que diga la propuesta.
-10. Comprueba: `commands.check` ejecutado (`diagnostico.md` §8), `node .coordinacion/scripts/evidence-check.mjs`
-    en verde, `git status` solo con lo previsto, ningún `<<` en los ficheros montados
-    (`grep -rn '<<' .coordinacion AGENTS.md PRODUCT.md`).
-11. Commit en inglés, Conventional Commits (`chore: set up cuadrilla`), **sin ninguna línea de atribución a IA**.
-
-### 6. Merge
-
-En modo actualización, el paso 5 es «Aplicar» de `diagnostico.md` §10 (rama `chore/cuadrilla-update`), con el
-mismo merge. Resume al propietario qué se ha montado y cómo verlo (rama y worktree). **Solo con su visto bueno**:
-merge `--no-ff` a la rama por defecto (`merge: set up cuadrilla`; en actualización,
-`merge: update cuadrilla to <versión>`), borrar worktree y rama. Sin push salvo que lo pida. El siguiente paso es el
-H0 con `/cuadrilla:siguiente`.
-
-## Errores típicos
-
-| Tentación | Lo correcto |
+| Temptation | Right move |
 |---|---|
-| «Leo las primeras líneas de `CLAUDE.md` y `AGENTS.md`; dicen lo mismo» | Se leen enteros y se comparan: las diferencias suelen estar al final. |
-| «El doc dice el stack» | El stack lo dicen los manifiestos; lo que el doc diga distinto es una incongruencia. |
-| «Ya que estoy, creo `.coordinacion/` mientras diagnostico» | Nada se escribe antes del visto bueno. |
-| «Le pregunto cuántos coordinadores quiere» | Técnico: lo decides tú (§6 de `diagnostico.md`) y lo apuntas. |
-| «¿Archivo estos handoffs?», «¿creo el área WEB?», «¿Maestro o Detox?» | Técnico: lo decides tú, va en la propuesta y lo cubre el visto bueno. |
-| «Los dos docs dicen lo mismo de ese framework: está bien» | Se contrasta con el manifiesto; si ambos fallan, es incongruencia. |
-| «No hay e2e: pongo `npm run e2e` y ya lo harán» | `null` y tarea del H0; nunca un comando que no existe. |
-| «`DESIGN.md` lo escribo yo, es rápido» | Con la skill `impeccable`, en el montaje. |
-| «Ya hay un `.coordinacion/` propio: lo sustituyo por las plantillas» | Adopción: se completa sin pisar (`diagnostico.md` §10 bis). |
-| «Recojo esa rama a medias en el montaje» | Ramas y worktrees abiertos se apuntan en `estado.md` y en `keepBranches`, y no se tocan. |
-| «Ha contestado las preguntas: monto y mergeo» | Montar y mergear piden visto bueno explícito, cada uno el suyo. |
+| «I'll create `.coordinacion/` while I diagnose» | Nothing is written before the go-ahead. |
+| «The docs say the stack» | The manifests say it; a doc that disagrees is an inconsistency. |
+| «No e2e: I'll put `npm run e2e`» | `null` and an H0 task; never a command that does not exist. |
+| «A guard was edited: I'll overwrite it» | `install.mjs` keeps it on purpose; report it. |
+| «A milestone is open, I'll update anyway» | The installer refuses; close the milestone first. |
+| «He answered the questions: I'll set up and merge» | Setting up and merging each need their own explicit go-ahead. |

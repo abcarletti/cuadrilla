@@ -1,0 +1,40 @@
+# Changelog
+
+## 1.0.0-alpha.1
+
+The first part of 1.0: the method in English and independent of any tool, the executor registry, the guards that
+each project used to write for itself, and the Claude Code adapter with `init --update` from 0.6. Upgrading from 0.6
+is described in [`docs/migration-0.6-to-1.0.md`](docs/migration-0.6-to-1.0.md).
+
+### What changes for you
+
+- **The nine agents are gone.** `jefe`, `planificador`, `coordinador`, `implementador`, the reviewers and the auditor
+  are now roles of one method (`skills/cuadrilla/`) with a brief per role (`skills/cuadrilla/briefs/`). Plans give
+  each task a level (`light`, `medium`, `strong`, `max`) and a type instead of a model.
+- **No superpowers or impeccable gate.** The method carries what it needs; `preflight.mjs` is replaced by
+  `doctor.mjs`, which checks the machine and the project and never blocks.
+- **Executor registry.** `~/.config/cuadrilla/executors.json` lists the tools and models of the machine;
+  `executors.mjs pick` chooses who does each task and review, and `record` keeps the history in
+  `.coordinacion/asignaciones.jsonl` (not versioned).
+- **`task-close` replaces `task-merge`.** It takes the `merge` lock, requires a green check on the code the merge
+  leaves, merges and runs `task-done`, retrying while the lock is busy. The old `task-merge.mjs` is a deprecated
+  wrapper that calls `task-close.mjs`; it goes away in a later version.
+- **New guards**, copied to `.coordinacion/scripts/`: `run-with-deadline` (deadlines and per-repository locks),
+  `merge-check-guard`, `merge-lock-guard` and the `pre-commit` and `pre-merge-commit` hooks (`hook.mjs`), which also
+  refuse a code commit on the base branch with no milestone open; `task-verify`; `repeat` with a stress seed;
+  `skip-check`; `heartbeat` with session states; `attention` (`ATENCION.md`); `pendientes-check` and `quiet-check`.
+  `run.mjs` tells environment faults apart (exit 3) and marks suspiciously slow runs.
+- **Stricter red rules.** A red run with identified tests on a dirty tree now counts, and a stress red is settled only
+  by a repetition with its own seed. They apply to closes written under 1.0 (`redRules: 2` in the evidence); closes
+  written under 0.6 keep their rules. A milestone that is open when the 1.0 guards reach the project would close
+  under the new rules, which is why `init --update` refuses with a milestone open: close it with the 0.6 scripts
+  first.
+- **`task-done` settles past merges**: `--sha <merge>` for a merge without its `DONE`, and `--covered-by <task>` for a
+  task whose red e2e another task fixed.
+- **The installer** (`install.mjs`, run by `init`) never overwrites a guard edited by hand, records a hash per file in
+  `.coordinacion/cuadrilla-lock.json`, adds only missing keys to `cuadrilla.json`, writes a deny list to
+  `.claude/settings.json`, adds the machine-state files to `.gitignore` and sets
+  `branch.<base>.mergeoptions = --no-ff`, so every merge into the base branch passes through `pre-merge-commit`.
+- **New `cuadrilla.json` keys**, all optional with defaults: `language`, `limits`, `executors`,
+  `commands.quietCheck`, `commands.cleanCheck`, `closing.quietPatterns`.
+- **License: MIT.**
