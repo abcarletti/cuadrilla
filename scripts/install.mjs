@@ -10,7 +10,8 @@
 //   3. adds the machine-state files to `.gitignore`;
 //   4. adds only the missing keys to `cuadrilla.json` and sets `cuadrillaVersion` (a new setup copies
 //      `templates/coordinacion/` without filling its gaps);
-//   5. writes `.coordinacion/cuadrilla-lock.json` with a sha256 per installed file;
+//   5. writes `.coordinacion/cuadrilla-lock.json` with a sha256 per installed file and, under `managed`, the versioned
+//      paths outside `.coordinacion/` it has touched (`.gitignore`, own hooks: D11);
 //   6. sets `branch.<base>.mergeoptions` to `--no-ff`.
 // It writes no tool settings: what an executor may not do goes in its own command (D10, `executors-known.mjs`).
 // A file edited by hand (its hash differs from the previous lock, or from HASHES_0_6_0 without a lock) is kept and
@@ -249,6 +250,18 @@ export function plan(opts) {
   const gitignore = addGitignoreEntries(readText(path.join(top, '.gitignore')) ?? '', { isIgnored })
   if (gitignore.added.length) actions.push({ kind: 'update', path: '.gitignore', content: gitignore.text, detail: `add ${gitignore.added.join(', ')}` })
 
+  // The project's own hooks get the cuadrilla line.
+  if (hooks.mode === 'own') {
+    for (const h of hooks.files) {
+      if (h.action !== 'present') actions.push({ kind: 'hook', path: path.relative(top, h.file).startsWith('..') ? h.file : path.relative(top, h.file), name: h.name, file: h.file, detail: h.action === 'create' ? 'create with the cuadrilla line' : 'insert the cuadrilla line after the shebang' })
+      if (h.ownGuards) warnings.push(`${h.file} already calls its own merge-lock-guard or merge-check-guard: remove those calls and those scripts (docs/migration-0.6-to-1.0.md)`)
+    }
+  }
+  // What this install changes, and among it the versioned paths outside `.coordinacion/` (D11: `managed`, kept across
+  // updates, so that the commit of an update does not count as code after a close).
+  const changed = actions.filter(a => !['same', 'keep'].includes(a.kind) && !path.isAbsolute(a.path) && !a.path.startsWith('.git/')).map(a => a.path)
+  const managed = [...new Set([...(Array.isArray(lock?.managed) ? lock.managed : []), ...changed.filter(p => !p.startsWith('.coordinacion/'))])].sort()
+
   // The lock: what this version installed, and under `kept` each file left as it was, with its hash and the reason.
   const files = {}
   const kept = {}
@@ -261,18 +274,13 @@ export function plan(opts) {
     if (!(p in files) && opts.skipHooks && p.startsWith(`${HOOKS_DIR}/`)) files[p] = h
   }
   const sortedFiles = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)))
-  const lockData = { version, files: sortedFiles, ...(Object.keys(kept).length ? { kept: Object.fromEntries(Object.entries(kept).sort(([a], [b]) => a.localeCompare(b))) } : {}) }
+  const lockData = { version, files: sortedFiles, ...(Object.keys(kept).length ? { kept: Object.fromEntries(Object.entries(kept).sort(([a], [b]) => a.localeCompare(b))) } : {}), ...(managed.length ? { managed } : {}) }
   const lockContent = `${JSON.stringify(lockData, null, 2)}\n`
   if (lockContent !== lockText) actions.push({ kind: lockText === null ? 'add' : 'update', path: LOCK_FILE, content: lockContent, detail: `${Object.keys(sortedFiles).length} files` })
 
-  // Hooks linking and git configuration (shared by every worktree of the repository).
+  // Git configuration (shared by every worktree of the repository).
   const gitConfig = []
-  if (hooks.mode === 'own') {
-    for (const h of hooks.files) {
-      if (h.action !== 'present') actions.push({ kind: 'hook', path: path.relative(top, h.file).startsWith('..') ? h.file : path.relative(top, h.file), name: h.name, file: h.file, detail: h.action === 'create' ? 'create with the cuadrilla line' : 'insert the cuadrilla line after the shebang' })
-      if (h.ownGuards) warnings.push(`${h.file} already calls its own merge-lock-guard or merge-check-guard: remove those calls and those scripts (docs/migration-0.6-to-1.0.md)`)
-    }
-  } else if (hooks.mode === 'path' && hooks.set) {
+  if (hooks.mode === 'path' && hooks.set) {
     gitConfig.push({ key: 'core.hooksPath', value: HOOKS_DIR })
   }
   for (const dir of unusedHookFolders(top, git(top, 'config', '--get', 'core.hooksPath') ?? '')) {
@@ -286,7 +294,6 @@ export function plan(opts) {
   } else warnings.push('no base branch found: set branch.<base>.mergeoptions to --no-ff by hand')
   // The merge guard counts as code everything outside `.coordinacion/` and `docs/`, and needs a check also when a merge
   // touches GUARDED_PATHS (then the base's green check is enough, the code hash being the same).
-  const changed = actions.filter(a => !['same', 'keep', 'hook'].includes(a.kind)).map(a => a.path)
   const code = changed.filter(isCodePath)
   const guarded = changed.filter(p => GUARDED_PATHS.some(g => p === g || p.startsWith(`${g}/`)))
   if (code.length) warnings.push(`this changes code for the merge guard (${code.join(', ')}): run node .coordinacion/scripts/run.mjs check in ${top} before merging it`)

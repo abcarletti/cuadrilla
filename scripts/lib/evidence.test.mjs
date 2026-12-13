@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, mergeNamesTask, parseE2E, parsePorcelain, pendingKeys, porcelainPaths, statusEntries, statusLineRegex, stamp, tasksWithoutDone } from './evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, LOCK_FILE, MARKER, installerOnly, lockManaged, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, mergeNamesTask, parseE2E, parsePorcelain, pendingKeys, porcelainPaths, statusEntries, statusLineRegex, stamp, tasksWithoutDone } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -444,4 +444,14 @@ test('tasksWithoutDone lists the merges of the log whose task has no valid DONE 
   // Prose, malformed lines and lines above the marker do not count as DONE.
   const loose = ['APP TASK B2 DONE 2026-11-11 12:00 aaaaaaa', MARKER, '* APP TASK B2 DONE (falta)', 'APP TASK B2 DONE sin hora', 'APP TASK B2 DONE 2026-11-11 12:00 xyz'].join('\n')
   assert.deepEqual(tasksWithoutDone(loose, ['merge: h1 app task b2 x'], areas), ['merge: h1 app task b2'])
+})
+
+test('lockManaged reads the managed list of a lock and installerOnly tells the installer commit apart (D11)', () => {
+  assert.deepEqual(lockManaged(JSON.stringify({ managed: ['.gitignore', 3] })), ['.gitignore'])
+  for (const text of [null, '', '{ nope', '{}', '{"managed":"x"}']) assert.deepEqual(lockManaged(text), [], String(text))
+  const managed = ['.gitignore', '.githooks/pre-commit']
+  assert.ok(installerOnly([LOCK_FILE, '.gitignore', '.coordinacion/scripts/run.mjs', 'docs/a.md'], managed))
+  assert.ok(!installerOnly(['.gitignore'], managed), 'without the lock it is code')
+  assert.ok(!installerOnly([LOCK_FILE, '.gitignore', 'src/a.js'], managed))
+  assert.ok(installerOnly([LOCK_FILE, 'README.md'], [], p => isCodePath(p) && p !== 'README.md'))
 })

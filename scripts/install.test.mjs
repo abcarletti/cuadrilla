@@ -468,3 +468,60 @@ test('usage errors exit 2 with a next: line', t => {
     assert.match(r.err, /next: /)
   }
 })
+
+// A project whose own hooks live in `.githooks/` (core.hooksPath), set up with --skip-hooks and with a valid status.
+function ownHooksProject(t, env) {
+  const dir = repo(t, env)
+  for (const name of ['pre-commit', 'pre-merge-commit']) {
+    write(dir, `.githooks/${name}`, '#!/bin/sh\nexit 0\n')
+    fs.chmodSync(path.join(dir, `.githooks/${name}`), 0o755)
+  }
+  git(env, dir, 'config', 'core.hooksPath', '.githooks')
+  commitAll(env, dir, 'own hooks')
+  assert.equal(install(env, '--project', dir, '--skip-hooks').code, 0)
+  const config = JSON.parse(read(dir, '.coordinacion/cuadrilla.json'))
+  config.commands = { ...config.commands, check: 'true', quietCheck: 'true' }
+  write(dir, '.coordinacion/cuadrilla.json', `${JSON.stringify(config, null, 2)}\n`)
+  write(dir, '.coordinacion/estado.md', '# Estado\n| H1 | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+  write(dir, '.coordinacion/pendientes.md', '# Pendientes\n')
+  commitAll(env, dir, 'chore: set up cuadrilla')
+  return dir
+}
+
+const runScript = (env, dir, name, ...args) => spawnSync(process.execPath, [path.join(dir, `.coordinacion/scripts/${name}.mjs`), ...args], { cwd: dir, env, encoding: 'utf8' })
+
+test('the lock lists under managed what the install touched outside .coordinacion, and the warning names the own hooks', t => {
+  const env = isolatedEnv(t)
+  const dir = ownHooksProject(t, env)
+  const lock = JSON.parse(read(dir, '.coordinacion/cuadrilla-lock.json'))
+  assert.deepEqual(lock.managed, ['.gitignore'])
+  const r = install(env, '--project', dir, '--update')
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(JSON.parse(read(dir, '.coordinacion/cuadrilla-lock.json')).managed, ['.githooks/pre-commit', '.githooks/pre-merge-commit', '.gitignore'])
+  assert.match(r.out, /warning this changes code for the merge guard \([^)]*\.githooks\/pre-commit, \.githooks\/pre-merge-commit/)
+  commitAll(env, dir, 'chore: link the hooks')
+  const again = install(env, '--project', dir, '--update')
+  assert.equal(again.code, 0, again.err)
+  assert.equal(status(env, dir), '', 'the second pass changes nothing, managed included')
+})
+
+test('an update over a project whose last milestone is a strict close keeps evidence-check and open-milestone at 0 (D11)', t => {
+  const env = isolatedEnv(t)
+  const dir = ownHooksProject(t, env)
+  for (const [name, ...args] of [['open-milestone', '--milestone', 'H1'], ['close-milestone', '--milestone', 'H1']]) {
+    const r = runScript(env, dir, name, ...args)
+    assert.equal(r.status, 0, `${name}: ${r.stdout}${r.stderr}`)
+  }
+  assert.match(read(dir, '.coordinacion/estado.md'), /^H1 CERRADO /m)
+  const wt = path.join(tmp(t, 'cuadrilla-wt-'), 'chore')
+  git(env, dir, 'worktree', 'add', '-q', '-b', 'chore/cuadrilla-update', wt, 'main')
+  const r = install(env, '--project', wt, '--update')
+  assert.equal(r.code, 0, r.err)
+  assert.notEqual(status(env, wt), '', 'the update changes the own hooks and the lock')
+  commitAll(env, wt, 'chore: update cuadrilla')
+  git(env, dir, 'merge', '-q', '--no-ff', '--no-verify', '-m', 'merge: chore/cuadrilla-update', 'chore/cuadrilla-update')
+  const check = runScript(env, dir, 'evidence-check')
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+  const opened = runScript(env, dir, 'open-milestone', '--milestone', 'H2')
+  assert.equal(opened.status, 0, opened.stdout + opened.stderr)
+})

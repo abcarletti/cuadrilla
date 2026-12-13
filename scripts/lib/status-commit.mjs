@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadConfig } from './config.mjs'
 import { milestoneOrderProblems } from './closes.mjs'
-import { ESTADO, checkEvidence, evidencePath, insertStatusLine, isCodePath, linesAfterMarker, openMilestones, stamp, statusEntries } from './evidence.mjs'
+import { ESTADO, LOCK_FILE, checkEvidence, evidencePath, insertStatusLine, installerOnly, isCodePath, linesAfterMarker, lockManaged, openMilestones, stamp, statusEntries } from './evidence.mjs'
 import { isAncestor } from './runs.mjs'
 
 export function git(...args) {
@@ -23,9 +23,30 @@ export function changedPaths(from, to) {
   return git('diff', '--name-only', '-z', '--no-renames', from, to).split('\0').filter(Boolean)
 }
 
-// Las rutas de código que cambian entre dos commits (todo lo que no cuelga de `.coordinacion/` ni `docs/`).
+// The code paths (everything outside `.coordinacion/` and `docs/`) that change between two commits, leaving out those
+// that only the installer's commits change (D11): a commit, merges included (against their first parent), that
+// changes the lock and no code path other than the `managed` of the lock it commits.
 export function codePathsBetween(from, to) {
-  return changedPaths(from, to).filter(isCodePath)
+  const paths = changedPaths(from, to).filter(isCodePath)
+  if (paths.length === 0) return paths
+  const touched = new Set()
+  for (const commit of git('rev-list', `${from}..${to}`).split('\n').filter(Boolean)) {
+    const [, parent] = git('rev-list', '--parents', '-n', '1', commit).split(' ')
+    const changed = parent ? changedPaths(parent, commit) : git('ls-tree', '-r', '-z', '--name-only', commit).split('\0').filter(Boolean)
+    const code = changed.filter(isCodePath)
+    if (code.length === 0) continue
+    if (changed.includes(LOCK_FILE) && installerOnly(changed, lockManaged(gitOrNull('show', `${commit}:${LOCK_FILE}`)))) continue
+    for (const p of code) touched.add(p)
+  }
+  return paths.filter(p => touched.has(p))
+}
+
+function gitOrNull(...args) {
+  try {
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  } catch {
+    return null
+  }
 }
 
 // Raíz del árbol de trabajo actual; sale con 2 si no es el árbol principal.

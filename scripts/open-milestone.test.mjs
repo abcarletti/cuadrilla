@@ -350,3 +350,45 @@ test('a project in English reads the English markers when opening (focus 5)', t 
   commitFile(dir, git, '.coordinacion/pendientes.md', '- [APP, H1; disparador: la apertura de H1] x\n', 'docs: pending')
   assert.equal(openIn(dir, '--milestone', 'H1').status, 0)
 })
+
+test('after a strict close, a commit of the lock with only its managed paths is not code, any other one is (D11)', t => {
+  const lock = managed => `${JSON.stringify({ version: '1.0.0', files: {}, managed })}\n`
+  const closedRepo = () => {
+    const r = repo(t)
+    assert.equal(openIn(r.dir, '--milestone', 'H1').status, 0)
+    const closed = run(r.dir, 'close-milestone', '--milestone', 'H1')
+    assert.equal(closed.status, 0, closed.stdout + closed.stderr)
+    return r
+  }
+  const installer = (dir, git, managed, files) => {
+    for (const [file, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+      fs.writeFileSync(path.join(dir, file), text)
+    }
+    commitFile(dir, git, '.coordinacion/cuadrilla-lock.json', lock(managed), 'chore: update cuadrilla')
+  }
+
+  // The installer's commit on a branch, merged with --no-ff: neither the commit nor the merge is code.
+  const ok = closedRepo()
+  ok.git('switch', '-q', '-c', 'chore/cuadrilla-update')
+  installer(ok.dir, ok.git, ['.githooks/pre-commit', '.gitignore'], { '.githooks/pre-commit': '#!/bin/sh\n', '.gitignore': 'x\n' })
+  ok.git('switch', '-q', 'main')
+  ok.git('merge', '-q', '--no-ff', '-m', 'merge: chore/cuadrilla-update', 'chore/cuadrilla-update')
+  assert.equal(evidenceCheck(ok.dir).status, 0, evidenceCheck(ok.dir).stderr)
+  const opened = openIn(ok.dir, '--milestone', 'H2')
+  assert.equal(opened.status, 0, opened.stdout + opened.stderr)
+
+  // The same commit with a path the lock does not manage counts, and so does a later edit of a managed path alone.
+  const mixed = closedRepo()
+  installer(mixed.dir, mixed.git, ['.gitignore'], { '.gitignore': 'x\n', 'src/a.js': 'x\n' })
+  const refused = openIn(mixed.dir, '--milestone', 'H2')
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr)
+  assert.match(refused.stderr, /src\/a\.js/)
+  assert.notEqual(evidenceCheck(mixed.dir).status, 0)
+  const later = closedRepo()
+  installer(later.dir, later.git, ['.gitignore'], { '.gitignore': 'x\n' })
+  commitFile(later.dir, later.git, '.gitignore', 'y\n', 'chore: ignore more')
+  const again = openIn(later.dir, '--milestone', 'H2')
+  assert.equal(again.status, 1, again.stdout + again.stderr)
+  assert.match(again.stderr, /\.gitignore/)
+})

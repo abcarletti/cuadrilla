@@ -15,7 +15,7 @@ export const REMOVED_SINCE = { '1.0.0': ['preflight.mjs'] }
 // Machine state that is never versioned (D4).
 export const GITIGNORE_ENTRIES = ['.coordinacion/asignaciones.jsonl', '.coordinacion/ATENCION.md', '.coordinacion/encargos/']
 
-export const LOCK_FILE = '.coordinacion/cuadrilla-lock.json'
+export { LOCK_FILE } from './evidence.mjs'
 export const SCRIPTS_DIR = '.coordinacion/scripts'
 export const HOOKS_DIR = '.coordinacion/hooks'
 

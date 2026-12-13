@@ -263,3 +263,26 @@ test('pre-commit does not count markdown at the repository root as code, but doe
   assert.equal(r.status, 1)
   assert.match(r.stderr, /no milestone is open/)
 })
+
+test('pre-commit lets an installer commit through with no milestone open: the lock and only its managed paths (D11)', t => {
+  const s = sandbox(t)
+  const lock = managed => `${JSON.stringify({ version: '1.0.0', files: {}, managed })}\n`
+  // The lock with .gitignore and an own hook it manages, staged with them.
+  s.write('.githooks/pre-commit', '#!/bin/sh\nexit 0\n')
+  s.write('.gitignore', 'x\n')
+  s.write('.coordinacion/cuadrilla-lock.json', lock(['.githooks/pre-commit', '.gitignore']))
+  s.ok('add', '-A')
+  const installer = s.git('commit', '-q', '-m', 'chore: update cuadrilla')
+  assert.equal(installer.status, 0, installer.stderr)
+  // A managed path without a change of the lock is code again.
+  const alone = s.commit('.gitignore', 'y\n', 'chore: ignore')
+  assert.equal(alone.status, 1, alone.stderr)
+  assert.match(alone.stderr, /no milestone is open/)
+  // The lock with a path it does not manage is code too.
+  s.write('src/x.js', 'x\n')
+  s.write('.coordinacion/cuadrilla-lock.json', lock(['.githooks/pre-commit', '.gitignore', '.githooks/pre-merge-commit']))
+  s.ok('add', '-A')
+  const mixed = s.git('commit', '-q', '-m', 'chore: update cuadrilla and code')
+  assert.equal(mixed.status, 1, mixed.stderr)
+  assert.match(mixed.stderr, /src\/x\.js/)
+})
