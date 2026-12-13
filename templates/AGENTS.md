@@ -1,10 +1,12 @@
 # AGENTS.md — reglas para cualquier agente que trabaje en <<nombre del proyecto>>
 
-Léelo entero antes de tocar nada. Se aplica a todo agente que trabaje aquí, con la herramienta que sea y en cualquier sesión.
+Léelo entero antes de tocar nada. Se aplica a todo agente que trabaje aquí, con la herramienta que sea y en cualquier
+sesión.
 
 ## Qué es <<nombre del proyecto>>
 <<Una o dos frases: qué es y para quién.>> Diseño aprobado en <<ruta de la spec>>. Los planes del hito en curso están
-en <<carpeta de planes, p. ej. `docs/planes/`>>. Las decisiones de arquitectura, en <<`docs/adr/`>>. El contexto de producto para
+en <<carpeta de planes, p. ej. `docs/planes/`>>. Las decisiones de arquitectura, en <<`docs/adr/`>>. El contexto de
+producto para
 diseño está en `PRODUCT.md` y el mundo visual en `DESIGN.md`. Si algo de este fichero contradice la spec, manda la spec.
 
 ## El cerebro compartido: `.coordinacion/`
@@ -55,18 +57,20 @@ Salen de `.coordinacion/cuadrilla.json`; si cambian allí, se cambian aquí en e
 - Dependencias: nada que no se use, nada de desarrollo en producción; cada dependencia nueva se justifica en la revisión.
 
 ## Diseño de interfaz (obligatorio en cualquier tarea que toque UI)
-Si el proyecto no tiene UI, borrar esta sección. Si la UI es móvil, `/cuadrilla:init` la adapta (simulador en lugar de
-navegador; ver la skill `stack-expo-rn`).
+Si el proyecto no tiene UI, borrar esta sección. Si la UI es móvil, se aplica la skill `stack-expo-rn` (simulador en
+lugar de navegador).
 - Lee `PRODUCT.md` (qué es el producto y para quién) y `DESIGN.md` (el mundo visual decidido) antes de escribir un
   componente. Si tu tarea necesita algo que `DESIGN.md` no cubre, se amplía `DESIGN.md` primero, nunca se improvisa un
   estilo en el componente.
 - Antes de dar la tarea por hecha: revisa los ficheros tocados contra `DESIGN.md`, corrige, y comprueba en navegador
-  real a 360 px de ancho y en escritorio. Para componentes, el sistema de componentes del proyecto (<<p. ej. `shadcn`>>).
+  real a 360 px de ancho y en escritorio. Para componentes, el sistema de componentes del proyecto (<<p. ej.
+  `shadcn`>>).
 - El check incluye `npx impeccable detect` sobre <<directorios de UI>>. Un hallazgo se corrige; solo se ignora con
   `impeccable ignores` y motivo, y se dice en la revisión.
 - **Revisor estricto de diseño**: toda tarea que cree o rehaga una pantalla la revisa, además del revisor de código, una
   sesión independiente de diseño antes de mergear (en tareas de UI pequeñas, un solo revisor independiente hace código y
-  diseño a la vez). Trabaja sobre la app real a 360 px y en escritorio, en claro y oscuro, y juzga si la pantalla está bien diseñada de verdad (jerarquía, densidad, ritmo, tipografía,
+  diseño a la vez). Trabaja sobre la app real a 360 px y en escritorio, en claro y oscuro, y juzga si la pantalla está
+  bien diseñada de verdad (jerarquía, densidad, ritmo, tipografía,
   estados vacío, de carga y de error, tacto en móvil, coherencia entre pantallas), no solo si cumple los tokens. Nada se
   mergea con hallazgos de diseño altos o medios abiertos. Si `DESIGN.md` se queda corto o dice algo mejorable, se
   corrige `DESIGN.md` primero.
@@ -88,7 +92,8 @@ o datos por usuario, comprobación con dos cuentas. <<Añadidos propios del proy
 El revisor devuelve los hallazgos ordenados por gravedad. Nada se mergea con hallazgos de gravedad alta o media abiertos.
 
 ## Git
-- Commits en inglés, Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`, y `merge:` para los merges `--no-ff` de `task-close`,
+- Commits en inglés, Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`, y `merge:` para los
+  merges `--no-ff` de `task-close`,
   con el asunto `merge: <hito> <área> task <id> <título>` en minúsculas salvo el título, que `task-done` comprueba).
 - NUNCA añadir al modelo de IA como coautor ni ninguna línea de atribución («Co-Authored-By: Claude», «Generated with ...»). Regla del propietario, sin excepciones.
 - No hacer push ni crear PRs salvo orden expresa del propietario. El merge a la rama base (`baseBranch` de

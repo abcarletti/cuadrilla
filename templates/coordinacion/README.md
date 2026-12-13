@@ -72,7 +72,8 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
   entonces) y `/cuadrilla:init` la compara para proponer actualizaciones.
 - `language`: idioma de los marcadores de `estado.md` (`es` o `en`). `limits`: `reviewRounds` y `attempts` de cada
   tarea. `executors`: `allowed` (`null` = todos los conocidos salvo los experimentales, como `opencode`) y `prefer`.
-- `commands.quietCheck` y `commands.cleanCheck`: comprobaciones propias de silencio y de limpieza; `closing.quietPatterns`:
+- `commands.quietCheck` y `commands.cleanCheck`: comprobaciones propias de silencio y de limpieza;
+  `closing.quietPatterns`:
   procesos ajenos que `quiet-check` debe mirar en toda la máquina.
 
 ## Guardas (desde la raíz del árbol principal)
@@ -98,7 +99,8 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 | `node .coordinacion/scripts/doctor.mjs` · `executors.mjs` · `attention.mjs` | Diagnóstico de la máquina y del proyecto · registro de ejecutores (`detect`, `pick`, `record`) · avisos para el propietario (`add`, `list`, `clear`) |
 | `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agente> \| --exit-on-stale --as <nombre>)... [--branch <rama>]... [--once]` | Latido sin sesión de modelo: avisa de las ramas de tarea sin actividad desde hace `heartbeat.staleMinutes`; solo escribe su estado en `<git common dir>/cuadrilla/`. Es un proceso de larga duración: sin `--once` hace una pasada cada `heartbeat.everyMinutes` y no termina |
 
-Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto; 3 fallo del entorno, 75 cerrojo ocupado y 124 plazo vencido.
+Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto; 3 fallo del entorno, 75 cerrojo ocupado y
+124 plazo vencido.
 
 La memoria de ejecuciones (`runs.jsonl`, los logs de cada rojo y el estado del latido) vive en
 `<git common dir>/cuadrilla/`: fuera del árbol, compartida por todos los worktrees y **no versionada**. Un hito que se

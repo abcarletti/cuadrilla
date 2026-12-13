@@ -67,8 +67,10 @@ the questions alone are not a go-ahead to set up.
 8. Run the check in the worktree, on the committed code, whenever the installer warns that it changed code for the
    merge guard: everything outside `.coordinacion/` and `docs/`, such as `.gitignore`, so nearly every setup and
    update. (A merge that only changes `.coordinacion/scripts/`, `.coordinacion/hooks/` or `cuadrilla.json` also
-   needs a green check, but one on the base's code counts.) `node .coordinacion/scripts/run.mjs check`. If `commands.check` is null or not yet a real check that passes,
-   say so to the owner and let him decide: without that green check the merge guard refuses the merge, and the check becomes
+   needs a green check, but one on the base's code counts.) `node .coordinacion/scripts/run.mjs check`. If
+   `commands.check` is null or not yet a real check that passes,
+   say so to the owner and let him decide: without that green check the merge guard refuses the merge, and the check
+   becomes
    the first task of H0.
 
 ## 4. Merge, with a second go-ahead

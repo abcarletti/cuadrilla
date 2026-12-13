@@ -38,7 +38,8 @@ implementation per milestone; history (an executor with repeated high or medium 
 `maxParallel`; cost (free, then subscription, then metered).
 
 Follow its answer. Deviate only with `--override "<reason>"`, which stays on record. What the owner says rules, by
-message or in `cuadrilla.json`. With no candidate it exits 1 with a `next:` line. To fill the command of an executor chosen
+message or in `cuadrilla.json`. With no candidate it exits 1 with a `next:` line. To fill the command of an executor
+chosen
 otherwise: `executors.mjs command --executor <id> --level <level> --brief <absolute path>`.
 
 ## Recording
@@ -68,7 +69,8 @@ also get `--outlive-parent`, so they survive if the lead's session ends; workers
 ## Hearing back
 
 - Sessions report with `hc send <parent> '<line>'` (`SKILL.md`, Messages). The parent writes its own id, already
-  expanded, into the brief as `{{parent}}`; the absolute path of the `cuadrilla` skill folder (with `method/` and `briefs/`), as `{{cuadrilla}}`.
+  expanded, into the brief as `{{parent}}`; the absolute path of the `cuadrilla` skill folder (with `method/` and
+  `briefs/`), as `{{cuadrilla}}`.
 - Every wait has a deadline: `hc wait --children any --timeout <heartbeat.staleMinutes × 60>`. One wait for all
   children, never one per session, never `sleep` in a loop. A timeout is the moment to look: `hc ls`, the last commit
   of each branch, `hc read --lines <n> <t>` of whoever is not moving. Then nudge, interrupt or escalate.
@@ -84,7 +86,8 @@ hc run --bg --no-notify --outlive-parent --name <milestone>-heartbeat --cwd <mai
   -- node .coordinacion/scripts/heartbeat.mjs --hc "$HC_TERMINAL_ID" [--hc <coordinator terminal>]...
 ```
 
-Add one `--hc` per live coordinator; relaunch it when a coordinator is added or handed over. It costs no tokens. For every session labelled `cuadrilla.task` it names a state: `working`; `waiting-permission`
+Add one `--hc` per live coordinator; relaunch it when a coordinator is added or handed over. It costs no tokens. For
+every session labelled `cuadrilla.task` it names a state: `working`; `waiting-permission`
 (escalate); `stalled`, with no commits and no turn change for `staleMinutes` (nudge); `zombie`, gone with its branch
 unmerged (escalate). A `LATIDO:` message is handled like an expired deadline. An escalation left unattended for
 `repeatMinutes` goes to `ATENCION.md` through `attention.mjs add --kind blocked`, which also notifies the owner's

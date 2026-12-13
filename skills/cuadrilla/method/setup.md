@@ -86,5 +86,6 @@ without evidence stay above the marker `<!-- evidencia obligatoria desde aquí -
 `init --update` repeats the diagnosis on what is there now, adds a «Versions» section to the report (cuadrilla,
 project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. From 0.6 to 1.0, follow
 `docs/migration-0.6-to-1.0.md` of the cuadrilla repository: back up `.coordinacion/`, translate the plans' models to
-levels, point every own `run-with-deadline` to the new one at once, and remove own guards the new ones replace. Refresh `tests.expectedSkips` from `skip-check.mjs --print`; the first merge after migrating needs a fresh
+levels, point every own `run-with-deadline` to the new one at once, and remove own guards the new ones replace. Refresh
+`tests.expectedSkips` from `skip-check.mjs --print`; the first merge after migrating needs a fresh
 `run.mjs check`.

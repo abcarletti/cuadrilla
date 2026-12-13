@@ -91,7 +91,7 @@ its branches, or into this one reopened.
 ## 4. Handover
 
 Any session can be replaced at any moment: what matters is in git and `.coordinacion/`. The lead clears its context
-after opening and after closing a milestone (`dispatch.md`, «Context costs»).
+after opening a milestone (plans committed) and after closing one (`estado.md` and `decisiones.md` up to date).
 - A coordinator hands over every 3 merged tasks, or earlier if the lead asks: it finishes what is in review, writes a
   «Coordinator handover» section in its plan (done, pending, rules learned, agreements with other areas), runs
   `clean-check.mjs --allow <each live worktree>`, pastes the output, commits, and sends `JEFE: RELEVO LISTO`. The lead

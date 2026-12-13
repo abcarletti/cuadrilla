@@ -84,7 +84,7 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock busy, 124 dea
 | `open-milestone.mjs` · `close-milestone.mjs` · `reopen-milestone.mjs --milestone <H>` | `ABIERTO` · `CERRADO` · `REABIERTO` |
 | `pendientes-check.mjs [--opening <H>] [--closing <H>] [--touching <base>...<b>]` | Pending entries that this step triggers |
 | `quiet-check.mjs` | No foreign test or build process on the whole machine (`closing.quietPatterns`, `commands.quietCheck`) |
-| `evidence-check.mjs` · `skip-check.mjs [--print]` · `clean-check.mjs [--allow <wt>]` | Part of the check (evidence, no code after a close) · skips, `.only`, retries · leftover worktrees |
+| `evidence-check.mjs` · `skip-check.mjs [--print]` · `clean-check.mjs [--allow <wt>]` | Part of the check (evidence, no code after a close, merges with `DONE`) · skips, `.only`, retries · leftover worktrees and branches |
 | `merge-check-guard.mjs` · `merge-lock-guard.mjs` · `hook.mjs` | Called by the hooks; pre-commit also refuses base-branch code with no open milestone |
 | `heartbeat.mjs` · `attention.mjs` · `executors.mjs` | See `method/dispatch.md` |
 
