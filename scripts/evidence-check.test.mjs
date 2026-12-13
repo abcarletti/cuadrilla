@@ -572,6 +572,19 @@ test('the run of a DONE e2e (e2e.runId) in the memory must be on the merge code 
   assert.deepEqual(run({ evidence: evidence(ok), records: [] }), [])
   assert.match(run({ evidence: evidence(ok), records: [rec({ code: 'other' })] }).join('\n'), /run1.*other code/)
   assert.match(run({ evidence: evidence(ok), records: [rec({ ok: false })] }).join('\n'), /run1.*red/)
+  // A dirty or suspect run cannot back a stored result.
+  assert.match(run({ evidence: evidence(ok), records: [rec({ dirty: true })] }).join('\n'), /run1.*dirty/)
+  assert.match(run({ evidence: evidence(ok), records: [rec({ suspect: true })] }).join('\n'), /run1.*suspect/)
+})
+
+test('the red of a covered-by DONE is judged against the commit time of the covering DONE, not its minute', () => {
+  // The covering commit is at 12:30:00+01:00 = 11:30:00Z; its line says 12:00 (+0100 offset of the test evidence).
+  const red = at => ({ v: 1, id: 'red1', at, kind: 'e2e', sha: 'd'.repeat(40), code: `code-of-${'d'.repeat(40)}`, command: 'e', ok: false, dirty: false, failures: [], unidentified: [] })
+  const infoOf = time => sha => ({ time, ...coveredInfos[sha] })
+  const go = (at, time) => runCovered({ records: [red(at)], infoOf: infoOf(time) })
+  assert.deepEqual(go('2026-11-11T10:59:30.000Z', '2026-11-11T11:00:20.000Z'), [])
+  // Same minute as the covering line but after the covering commit: not before it.
+  assert.match(go('2026-11-11T11:00:40.000Z', '2026-11-11T11:00:20.000Z').join('\n'), /redRun red1/)
 })
 
 test('the red e2e of a covered task does not count as an unexplained red of a strict close', () => {

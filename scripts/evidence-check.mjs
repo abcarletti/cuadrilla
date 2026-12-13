@@ -166,7 +166,7 @@ export function validateWithNotes({
       continue
     }
     const commit = lineCommit(line)
-    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, isAncestor, readEvidence, records, codeOf, e2eCommand: (commit === null ? null : configAt(commit))?.commands.e2e ?? config.commands.e2e }) : []
+    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, e2eCommand: (commit === null ? null : configAt(commit))?.commands.e2e ?? config.commands.e2e }) : []
     if (kind === 'DONE') coveredProblems.push(...e2eRunProblems({ evidence, records, codeOf }))
     // Un pendiente de H0 se valida con el cuadrilla.json del commit que escribió la línea y su evidencia (null si no lo
     // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
@@ -216,7 +216,11 @@ export function validateWithNotes({
   const codePathsBetween = (a, b) => changedPaths(a, b).filter(isCodePath)
   errors.push(...codeAfterCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, codePathsBetween }))
   // A red e2e of a task registered covered-by another one is explained once the covering DONE follows it.
-  records = withCoveredNotes({ entries, readEvidence: readEvidenceOf, records })
+  const commitTime = entry => {
+    const commit = lineCommit(entry.line)
+    return commit === null ? null : Date.parse(commitInfo(commit).time)
+  }
+  records = withCoveredNotes({ entries, readEvidence: readEvidenceOf, records, commitTime })
   errors.push(...redRunProblems({ entries, readEvidence: readEvidenceOf, codeOf, records }))
   const strict = strictCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists })
   errors.push(...strict.problems)
@@ -226,7 +230,7 @@ export function validateWithNotes({
 // Problems of a `covered-by` line: the covering task needs a DONE line whose commit comes after the merge of this task and
 // a real green e2e in its evidence (no pending, no chain of covered-by); and the red run named by `e2e.redRun`, if the
 // runs memory holds it, is a clean red e2e of the configured command on the code of this merge, before the covering DONE.
-function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCommit, isAncestor, readEvidence, records, codeOf, e2eCommand }) {
+function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, e2eCommand }) {
   const covering = entries.findLast(e => e.kind === 'DONE' && e.label === coveredBy)
   if (!covering) return [`${label} is covered-by ${coveredBy}, which has no DONE line`]
   const problems = []
@@ -250,8 +254,9 @@ function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCo
     try {
       code = codeOf(evidence.sha)
     } catch {}
-    const coveringAt = coveringEvidence ? instant(coveringEvidence.recordedAt, coveringEvidence.offset).getTime() : Number.NaN
-    const before = Number.isNaN(coveringAt) || Date.parse(red.at) < coveringAt + 60_000
+    // The one time reference, as in task-done: the commit time of the covering DONE (unknown while it is uncommitted).
+    const coveringAt = coveringCommit === null ? Number.NaN : Date.parse(commitInfo(coveringCommit).time)
+    const before = Number.isNaN(coveringAt) || Date.parse(red.at) < coveringAt
     if (red.kind !== 'e2e' || red.ok !== false || red.dirty !== false || red.command !== e2eCommand || (code !== null && red.code !== code) || !before) {
       problems.push(`${label}: redRun ${redRun} in the runs memory is not a clean red e2e of ${e2eCommand} on the code of its merge before the DONE of ${coveredBy}`)
     }
@@ -270,6 +275,8 @@ function e2eRunProblems({ evidence, records, codeOf }) {
   try {
     code = codeOf(evidence.sha)
   } catch {}
+  if (run.dirty === true) problems.push(`the e2e run ${id} in the runs memory ran on a dirty tree, so it proves nothing about the merge`)
+  if (run.suspect === true) problems.push(`the e2e run ${id} in the runs memory is marked suspect, so it cannot back the stored result`)
   if (code !== null && run.code !== code) problems.push(`the e2e run ${id} in the runs memory ran on other code than the merge ${evidence.sha.slice(0, 7)}`)
   if (run.ok !== (evidence.e2e.exitCode === 0)) problems.push(`the e2e run ${id} in the runs memory was ${run.ok ? 'green' : 'red'}, but the evidence says exitCode ${evidence.e2e.exitCode}`)
   return problems

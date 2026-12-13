@@ -234,7 +234,10 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
 // `unexplainedReds` and `unresolvedReds` treat it like a run explained by hand. The red run is the one recorded on the
 // merge of the covered task (`evidence.sha`).
 //   readEvidence(entry)   evidence of a status line, or null.
-export function withCoveredNotes({ entries, readEvidence, records }) {
+//   commitTime(entry)     commit time (ms) of the commit that wrote the line, or null if it is not committed yet: the one
+//                         reference for «red earlier than the covering DONE», as in task-done. Without it (or when null)
+//                         the minute of the line is used.
+export function withCoveredNotes({ entries, readEvidence, records, commitTime = () => null }) {
   const notes = []
   for (const entry of entries) {
     if (entry.kind !== 'DONE' || entry.coveredBy === undefined) continue
@@ -242,11 +245,12 @@ export function withCoveredNotes({ entries, readEvidence, records }) {
     const evidence = readEvidence(entry)
     const coveringEvidence = covering ? readEvidence(covering) : null
     if (!evidence || !coveringEvidence || typeof evidence.sha !== 'string') continue
-    const coveredAt = instant(coveringEvidence.recordedAt, coveringEvidence.offset).getTime()
-    if (Number.isNaN(coveredAt)) continue
-    // `recordedAt` is truncated to the minute: a red written in the same minute as the covering DONE still precedes it.
+    const committed = commitTime(covering)
+    // Uncommitted covering line: `recordedAt` is truncated to the minute, so a red of that minute still precedes it.
+    const limit = committed === null || committed === undefined ? instant(coveringEvidence.recordedAt, coveringEvidence.offset).getTime() + 60_000 : committed
+    if (Number.isNaN(limit)) continue
     for (const run of records) {
-      if (run.kind === 'e2e' && run.ok === false && run.sha === evidence.sha && Date.parse(run.at) < coveredAt + 60_000) {
+      if (run.kind === 'e2e' && run.ok === false && run.sha === evidence.sha && Date.parse(run.at) < limit) {
         notes.push({ v: 1, id: `covered-${run.id}`, at: run.at, kind: 'note', run: run.id, reason: `covered by ${entry.coveredBy}` })
       }
     }

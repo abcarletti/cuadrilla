@@ -619,6 +619,7 @@ test('--covered-by refuses without a clean red e2e of the configured command on 
     ['another command', { command: 'other' }],
     ['another code', { code: 'other-code' }],
     ['a red kind check', { kind: 'check' }],
+    ['a flaky red', { flaky: true }],
     ['a red after the covering DONE', { at: new Date(Date.now() + 3_600_000).toISOString() }],
   ]) {
     const { dir, git, covered, covering } = coveredSetup(t)
