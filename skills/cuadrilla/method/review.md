@@ -41,8 +41,9 @@ never fixed by running it again (`method/cycle.md` §6).
 
 - Findings go back to the worker; the worker fixes them and reports again.
 - The same reviewer confirms, if its session is still alive: it already holds the context. Otherwise a new session of
-  level `light` confirms, unless a finding was `high` or the review was of design or of type `seguridad`; then the
-  confirmation keeps the original level.
+  level `light` confirms only if every finding was mechanical (wording, an import, a name, formatting, a comment) and
+  none was `high`. In any other case, and always after a `high` finding or a design or `seguridad` review, a reviewer
+  of the original level confirms.
 - Confirmation looks only at what changed and whether it closes each finding. If the diff touches more than the
   findings, the confirmer does not approve and says so.
 - At most `limits.reviewRounds` rounds. When they run out, the task is deferred (`method/cycle.md` §2).

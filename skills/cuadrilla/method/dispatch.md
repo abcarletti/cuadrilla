@@ -38,7 +38,8 @@ implementation per milestone; history (an executor with repeated high or medium 
 `maxParallel`; cost (free, then subscription, then metered).
 
 Follow its answer. Deviate only with `--override "<reason>"`, which stays on record. What the owner says rules, by
-message or in `cuadrilla.json`. With no candidate it exits 1 with a `next:` line.
+message or in `cuadrilla.json`. With no candidate it exits 1 with a `next:` line. To fill the command of an executor
+chosen otherwise (the owner's choice, for instance): `executors.mjs command --executor <id> --level <level> --brief <absolute path>`.
 
 ## Recording
 
@@ -61,7 +62,8 @@ hc run --bg --name <milestone>-<role>-<id> --cwd <worktree> --label herdr.space=
 ```
 
 Read your own `herdr.space` and `herdr.tab` once with `hc get --json "$HC_TERMINAL_ID"`; without them nobody sees the
-session. If the first message was not sent, read the screen (`hc read`) before sending anything again.
+session. If the first message was not sent, read the screen (`hc read`) before sending anything again. Coordinators
+also get `--outlive-parent`, so they survive if the lead's session ends; workers and reviewers die with their parent.
 
 ## Hearing back
 
@@ -79,8 +81,10 @@ The lead launches one heartbeat when the milestone opens and stops it at the clo
 
 ```
 hc run --bg --no-notify --outlive-parent --name <milestone>-heartbeat --cwd <main worktree> \
-  -- node .coordinacion/scripts/heartbeat.mjs --hc "$HC_TERMINAL_ID"
+  -- node .coordinacion/scripts/heartbeat.mjs --hc "$HC_TERMINAL_ID" [--hc <coordinator terminal>]...
 ```
+
+Add one `--hc` per live coordinator; relaunch the heartbeat when a coordinator is added or handed over.
 
 It costs no tokens. For every session labelled `cuadrilla.task` it names a state: `working`; `waiting-permission`
 (escalate); `stalled`, with no commits and no turn change for `staleMinutes` (nudge); `zombie`, gone with its branch
@@ -95,11 +99,8 @@ Sessions run unattended with a permission list per project, written by `init` fo
 - denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`, anything outside the worktree;
 - anything else: ask, and the heartbeat reports the session as `waiting-permission`.
 Permission checks are never switched off. Folder trust for the project and its worktrees folder is settled before
-launching; `doctor.mjs` reports it.
-
-## Without Herdr
-
-Without `hc` there is a single executor: the lead's own tool, delegating its own way if it can. Say so at the start.
+launching; `doctor.mjs` reports it. Without `hc` there is a single executor: the lead's own tool, delegating its own
+way if it can; say so at the start.
 
 ## Context costs
 

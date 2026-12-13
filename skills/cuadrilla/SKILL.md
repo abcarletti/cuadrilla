@@ -80,8 +80,7 @@ A session ends its turn with exactly one line sent to its parent with `hc send <
 | `JEFE: RELEVO LISTO` | a coordinator wrote its handover (`method/cycle.md`) |
 | `<MILESTONE>-<AREA> DONE` + ten lines | a coordinator merged every task of its area |
 
-Long text goes to a file and the line carries its path. Git and `.coordinacion/` are the truth, not messages: a
-session that lost a message recovers by reading them.
+Long text goes to a file named in the line. Git and `.coordinacion/` are the truth, not messages.
 
 ## Owner rules
 
