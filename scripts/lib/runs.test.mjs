@@ -17,6 +17,7 @@ import {
   isAncestor,
   newRunId,
   parseFailures,
+  pendingEntries,
   pendingIds,
   playwrightRetried,
   readRuns,
@@ -401,9 +402,44 @@ test('codeHash ignores every entry of CODE_EXEMPT, whatever the list holds', t =
   }
 })
 
-test('unresolvedReds ignores a red run on a dirty tree', () => {
-  const red = rec({ id: 'R', ok: false, code: 'X', at: T1, failures: ['a'], dirty: true })
-  assert.deepEqual(unresolvedReds([red], opts), [])
+const rules2 = { ...opts, rules: 2 }
+
+test('unresolvedReds keeps a dirty red that identifies a test (rules 2) and ignores it by default (rules 1)', () => {
+  const dirty = rec({ id: 'R', ok: false, code: 'X', at: T1, failures: ['a'], dirty: true })
+  assert.deepEqual(unresolvedReds([dirty], opts), [])
+  assert.deepEqual(unresolvedReds([dirty], rules2).map(r => r.missing), [['a']])
+  assert.deepEqual(unresolvedReds([dirty, repeat({ target: 'a', at: T2 })], rules2).map(r => r.missing), [])
+  assert.deepEqual(unresolvedReds([rec({ id: 'N', ok: false, code: 'X', at: T1, failures: [], dirty: true })], rules2), [])
+  // a dirty red on the closing code is still debt: it was never a verdict on committed code
+  assert.equal(unresolvedReds([{ ...dirty, code: 'C' }], rules2).length, 1)
+})
+
+test('unresolvedReds asks a stress red for a repeat with its seed (rules 2) and not by default (rules 1)', () => {
+  const red = rec({ id: 'S', kind: 'stress', ok: false, code: 'X', at: T1, failures: ['a'], seed: '42' })
+  assert.deepEqual(unresolvedReds([red], rules2)[0].seeds, { a: ['42'] })
+  const missing = (records, o = rules2) => unresolvedReds(records, o).map(r => r.missing)
+  assert.deepEqual(missing([red, repeat({ target: 'a', at: T2 })]), [['a']])
+  assert.deepEqual(missing([red, repeat({ target: 'a', at: T2, seed: '7' })]), [['a']])
+  assert.deepEqual(missing([red, repeat({ target: 'a', at: T2, seed: '42' })]), [])
+  assert.deepEqual(missing([red, repeat({ target: 'a', at: T2 })], opts), [])
+  assert.deepEqual(missing([{ ...red, seed: undefined }, repeat({ target: 'a', at: T2 })]), [])
+  assert.deepEqual(missing([{ ...red, kind: 'check' }, repeat({ target: 'a', at: T2 })]), [])
+})
+
+test('pendingEntries lists each test with each stored seed', () => {
+  const r1 = rec({ id: 'R1', kind: 'stress', ok: false, code: 'X', at: T1, failures: ['b', 'a'], seed: '42' })
+  const r2 = rec({ id: 'R2', ok: false, code: 'X', at: T2, failures: ['a'] })
+  assert.deepEqual(pendingEntries([r1, r2], rules2), [{ id: 'a', seed: null }, { id: 'a', seed: '42' }, { id: 'b', seed: '42' }])
+})
+
+test('unresolvedReds settles a dirty block failure with any later clean green check on a descendant commit', () => {
+  const many = Array.from({ length: 11 }, (_, i) => `t${i}`)
+  const red = rec({ id: 'R', ok: false, code: 'X', sha: 'S1', at: T1, failures: many, dirty: true })
+  const same = rec({ kind: 'check', command: 'c', sha: 'S2', code: 'X', at: T2 })
+  const o = { ...rules2, isAncestor: () => true }
+  assert.equal(unresolvedReds([red], o).length, 1)
+  assert.equal(unresolvedReds([red, same], o).length, 0)
+  assert.equal(unresolvedReds([red, { ...same, dirty: true }], o).length, 1)
 })
 
 test('unresolvedReds does not settle a block failure with a green check on the same code', () => {

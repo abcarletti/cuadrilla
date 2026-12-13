@@ -428,24 +428,33 @@ export function unexplainedReds(records, code) {
 //     descendiente y con otro `code`: un verde sobre el mismo código demuestra que no era determinista, y eso hay
 //     que explicarlo;
 //   - el resto: cada prueba necesita una repetición en verde de `repeatTimes` veces sobre `code`, posterior al rojo.
-export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor }) {
+// `rules` is the version of the rules a close was written under (it is stored as `redRules` in the evidence):
+//   1 (default): the 0.6 rules. Dirty reds are ignored and a seed is not required.
+//   2: a red on a dirty tree that identifies tests is debt too (it was never a verdict on committed code), even on the
+//      closing code, and a dirty block failure settles with any later clean green `check` on a descendant commit;
+//      a stress red with a stored seed is settled only by a repeat with that same seed (`seeds`: id -> seeds).
+export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor, rules = 1 }) {
   const result = []
   for (const run of records) {
-    if (!isRun(run) || run.ok !== false || run.dirty || run.code === code) continue
+    if (!isRun(run) || run.ok !== false) continue
+    const dirtyDebt = rules >= 2 && run.dirty === true
+    if (run.dirty && !dirtyDebt) continue
+    if (!dirtyDebt && run.code === code) continue
     if (new Date(run.at) < since || explanationOf(records, run.id) !== null) continue
     const failures = run.failures ?? []
     if (failures.length === 0) {
-      if (run.flaky) result.push({ run, missing: [], block: false, flaky: true })
+      if (run.flaky && !run.dirty) result.push({ run, missing: [], block: false, flaky: true })
       continue
     }
     const later = r => r.ok === true && !r.dirty && new Date(r.at) > new Date(run.at)
     if (failures.length > maxRepeatIds) {
-      const settled = records.some(r => r.kind === 'check' && later(r) && r.command === commands.check && r.code !== run.code && isAncestor(run.sha, r.sha))
+      const settled = records.some(r => r.kind === 'check' && later(r) && r.command === commands.check && (dirtyDebt || r.code !== run.code) && isAncestor(run.sha, r.sha))
       if (!settled) result.push({ run, missing: [], block: true, flaky: false })
       continue
     }
-    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes))
-    if (missing.length > 0) result.push({ run, missing, block: false, flaky: false })
+    const seed = rules >= 2 && run.kind === 'stress' && run.seed !== undefined ? String(run.seed) : null
+    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes && (seed === null || String(r.seed) === seed)))
+    if (missing.length > 0) result.push({ run, missing, block: false, flaky: false, seeds: Object.fromEntries(missing.map(id => [id, seed === null ? [] : [seed]])) })
   }
   return result
 }
@@ -453,6 +462,18 @@ export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds
 // Pruebas que aún necesitan su repetición: únicas y ordenadas.
 export function pendingIds(records, opts) {
   return [...new Set(unresolvedReds(records, opts).flatMap(r => r.missing))].sort()
+}
+
+// One entry per test and stored seed that still needs a repeat: `{ id, seed }` (seed null when the red has none),
+// sorted. Shared by `repeat --pending` and `close-milestone`.
+export function pendingEntries(records, opts) {
+  const entries = new Map()
+  for (const r of unresolvedReds(records, opts)) {
+    for (const id of r.missing) {
+      for (const seed of r.seeds?.[id]?.length ? r.seeds[id] : [null]) entries.set(`${id}\0${seed ?? ''}`, { id, seed })
+    }
+  }
+  return [...entries.values()].sort((a, b) => (a.id + '\0' + (a.seed ?? '')).localeCompare(b.id + '\0' + (b.seed ?? '')))
 }
 
 // ¿`a` es ancestro de `b`? Un sha que ya no existe cuenta como que no.

@@ -2,7 +2,7 @@
 // (`<git common dir>/cuadrilla/runs.jsonl`) como una repetición. Una prueba que falló en un rojo de código anterior
 // solo se salda con una repetición en verde sobre el código del cierre (decisión 5).
 //
-// Uso: node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>] [--command "<orden>"]
+// Uso: node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>] [--seed <n>] [--command "<orden>"]
 //      node .coordinacion/scripts/repeat.mjs --pending --milestone <H#> [--list]
 //
 // `--id` es un identificador de prueba (`go:<paquete>:<Test>`, `js:<paquete>:<fichero>`, `node:<fichero>`,
@@ -10,6 +10,8 @@
 // `{times}` la orden se lanza una vez (el runner repite) y sin él, N veces, parando en el primer fallo. `--command`
 // solo se acepta si el runner no tiene plantilla o la plantilla no puede construir la orden de ese id.
 // `--pending` repite las pruebas de los rojos sin saldar desde la apertura del hito; con `--list` solo las lista.
+// `--seed <n>` rellena `{seed}` en la plantilla (o en `--command`) y se guarda en el registro. Un rojo de stress con
+// semilla (`closing.seedPattern`) solo se salda con una repetición con esa semilla: `--pending` la reutiliza.
 //
 // Una vuelta falla si el comando sale con otro código que 0, si no ejecutó ninguna prueba, si todas se saltaron o si
 // Playwright cuenta una prueba intermitente (`N flaky`: falló y pasó al reintentar).
@@ -24,13 +26,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { instant, openingEntry, parseE2E } from './lib/evidence.mjs'
-import { ENV_FAULT_CODES, appendRun, cleanEnv, exitOnEnvFault, forbiddenEnvProblems, isAncestor, newRunId, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState, writeRunLog } from './lib/runs.mjs'
+import { ENV_FAULT_CODES, appendRun, cleanEnv, exitOnEnvFault, forbiddenEnvProblems, isAncestor, newRunId, pendingEntries, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState, writeRunLog } from './lib/runs.mjs'
 import { readEntries, readEvidenceOf } from './lib/status-commit.mjs'
 
 // Sin `-` al principio: un valor así llegaría al runner como una opción.
 export const SAFE_VALUE = /^(?!-)[A-Za-z0-9@._\/-]+$/
 const ID_PATTERN = /^[A-Za-z0-9@._/:-]+$/
-const USAGE = 'uso: repeat.mjs --id <id> [--times <n>] [--command "<orden>"] | repeat.mjs --pending --milestone <H#> [--list]'
+const USAGE = 'uso: repeat.mjs --id <id> [--times <n>] [--seed <n>] [--command "<orden>"] | repeat.mjs --pending --milestone <H#> [--list]'
 
 // Campos de cada runner, en el orden en que aparecen en el identificador.
 const FIELDS = {
@@ -54,15 +56,26 @@ export function parseId(id) {
   return { runner, fields: Object.fromEntries(names.map((name, i) => [name, parts[i]])) }
 }
 
-// Sustituye los marcadores de `template` (`{pkg}`, `{test}`, `{file}`, `{project}`, `{times}`). Los valores usados
-// deben ser seguros y no estar vacíos. Con `{times}` el runner repite (una vuelta); sin él, el script (`times` vueltas).
-export function repeatCommand(id, template, times) {
+// Fills the placeholders of `template` (`{pkg}`, `{test}`, `{file}`, `{project}`, `{times}`, `{seed}`). Used values
+// must be safe and non-empty. With `{times}` the runner repeats (one lap); without it, the script loops `times` times.
+// Text between `[[` and `]]` is kept (without the brackets) when there is a seed and dropped when there is none, so one
+// template serves seeded and unseeded reds. `{seed}` outside `[[…]]` needs a seed, and a seed needs a `{seed}`.
+// Errors that the caller maps to a `next:` line carry a `code`.
+const coded = (code, message) => Object.assign(new Error(message), { code })
+export function repeatCommand(id, template, times, seed = null) {
   const { runner, fields } = parseId(id)
   let loops = times
+  if (seed !== null && !SAFE_VALUE.test(seed)) throw new Error(`unsafe seed «${seed}»: only A-Z, a-z, 0-9, @ . _ / - (no leading -)`)
+  template = template.replace(/\[\[(.*?)\]\]/gs, (_, inner) => (seed === null ? '' : inner))
+  if (seed !== null && !template.includes('{seed}')) throw coded('NO_SEED_MARKER', `this runner template has no {seed}; add [[…{seed}…]] to repeat.${runner}`)
   const command = template.replace(/\{([a-z]+)\}/g, (marker, name) => {
     if (name === 'times') {
       loops = 1
       return String(times)
+    }
+    if (name === 'seed') {
+      if (seed === null) throw coded('SEED_REQUIRED', `the template uses {seed} outside [[…]] but there is no seed for ${id}`)
+      return seed
     }
     if (!Object.hasOwn(fields, name)) throw new Error(`el marcador ${marker} no existe para el runner ${runner} (usa ${Object.keys(fields).map(n => `{${n}}`).join(', ')} y {times})`)
     const value = fields[name]
@@ -76,7 +89,7 @@ export function repeatCommand(id, template, times) {
 // Ejecuta `command` `loops` veces y lo registra como una repetición. Una vuelta falla si el comando no sale con 0, si no
 // ejecutó ninguna prueba, si todas se saltaron (`skip` o `fixme`) o si trae un recuento `N flaky`; se para en la primera que falla. Si una vuelta se
 // interrumpe o sale con un código de `closing.notRunExitCodes`, no se registra nada y `record` es null.
-export async function repeatOnce({ id, command, loops, times, cwd, closing }) {
+export async function repeatOnce({ id, command, loops, times, cwd, closing, seed = null }) {
   const before = workingState(cwd)
   let laps = 0
   let seconds = 0
@@ -115,6 +128,7 @@ export async function repeatOnce({ id, command, loops, times, cwd, closing }) {
     branch: before.branch,
     dirty: before.dirty || after.dirty || after.code !== before.code,
   }
+  if (seed !== null) record.seed = seed
   if (!ok) writeRunLog(cwd, record.id, failedOutput)
   return { exitCode, record: appendRun(runsFile(cwd), record) }
 }
@@ -136,12 +150,12 @@ function fail(code, message) {
 }
 
 function parseArgs(argv) {
-  const args = { id: null, times: null, command: null, pending: false, milestone: null, list: false }
+  const args = { id: null, times: null, command: null, pending: false, milestone: null, list: false, seed: null }
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i]
     if (flag === '--pending' || flag === '--list') {
       args[flag.slice(2)] = true
-    } else if (['--id', '--times', '--command', '--milestone'].includes(flag)) {
+    } else if (['--id', '--times', '--command', '--milestone', '--seed'].includes(flag)) {
       const value = argv[++i]
       if (value === undefined || value === '' || args[flag.slice(2)] !== null) fail(2, USAGE)
       args[flag.slice(2)] = value
@@ -149,9 +163,10 @@ function parseArgs(argv) {
       fail(2, USAGE)
     }
   }
+  if (args.seed !== null && !SAFE_VALUE.test(args.seed)) fail(2, 'repeat: --seed has unsafe characters (only A-Z, a-z, 0-9, @ . _ / -)\nnext: pass a plain seed such as --seed 42')
   if (args.times !== null && !/^[1-9]\d*$/.test(args.times)) fail(2, 'repeat: --times debe ser un entero mayor o igual que 1')
   if (args.pending) {
-    if (args.milestone === null || args.id !== null || args.command !== null || args.times !== null) fail(2, USAGE)
+    if (args.milestone === null || args.id !== null || args.command !== null || args.times !== null || args.seed !== null) fail(2, USAGE)
     if (!/^H\d+[A-Z]?$/.test(args.milestone)) fail(2, `repeat: «${args.milestone}» no es un hito válido (H2C, H3…)`)
   } else if (args.id === null || args.milestone !== null || args.list) {
     fail(2, USAGE)
@@ -166,7 +181,7 @@ export function manualRepeatHint(id) {
 
 // La orden de repetición que sale de la plantilla de cuadrilla.json para `id`, o el motivo por el que no puede
 // construirse (sin sugerir `--command`: eso lo añade quien lo cuenta): `{ built }` o `{ error }`.
-export function fromTemplate(id, config, top, times) {
+export function fromTemplate(id, config, top, times, seed = null) {
   let parsed
   try {
     parsed = parseId(id)
@@ -179,9 +194,9 @@ export function fromTemplate(id, config, top, times) {
     return { error: `${parsed.fields.file} no existe desde la raíz (si la prueba se borró, explica el rojo con runs.mjs explain; si se lanza desde otro directorio, la orden es otra)` }
   }
   try {
-    return { built: repeatCommand(id, template, times) }
+    return { built: repeatCommand(id, template, times, seed) }
   } catch (error) {
-    return { error: error.message }
+    return { error: error.message, code: error.code }
   }
 }
 
@@ -194,9 +209,9 @@ function requireRunnable(top, config) {
 
 // Ejecuta la repetición e informa; si se interrumpe sale con el código de la señal. `counted` es que sirve para saldar
 // algo: en verde y sin cambios de código mientras corría (un verde `dirty` no salda nada).
-async function repeatAndReport({ id, command, loops, times, top, config }) {
+async function repeatAndReport({ id, command, loops, times, top, config, seed = null }) {
   console.log(`\n== repeat: ${id}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
-  const result = await repeatOnce({ id, command, loops, times, cwd: top, closing: config.closing })
+  const result = await repeatOnce({ id, command, loops, times, cwd: top, closing: config.closing, seed })
   exitOnEnvFault(result)
   const { exitCode, record } = result
   if (record === null) {
@@ -214,17 +229,21 @@ async function repeatId(args, top, config) {
   const id = args.id
   let plan
   if (args.command === null) {
-    const result = fromTemplate(id, config, top, times)
+    const result = fromTemplate(id, config, top, times, args.seed)
+    if (result.code === 'NO_SEED_MARKER') fail(2, `repeat: ${result.error}\nnext: ${result.error}`)
+    if (result.code === 'SEED_REQUIRED') fail(2, `repeat: ${result.error}\nnext: pass --seed <n>`)
     if (result.error) fail(2, `repeat: ${result.error}: usa --command`)
     plan = result.built
   } else {
     if (!ID_PATTERN.test(id)) fail(2, `repeat: el identificador «${id}» solo puede llevar A-Z, a-z, 0-9, @ . _ / : -`)
-    if (fromTemplate(id, config, top, times).built) fail(2, `repeat: hay plantilla repeat.${id.split(':')[0]}: no se acepta --command`)
-    const command = args.command.replaceAll('{times}', String(times))
-    plan = { command, loops: command === args.command ? times : 1 }
+    if (fromTemplate(id, config, top, times, args.seed).built) fail(2, `repeat: hay plantilla repeat.${id.split(':')[0]}: no se acepta --command`)
+    if (args.seed === null && args.command.includes('{seed}')) fail(2, 'repeat: --command uses {seed} but there is no --seed\nnext: pass --seed <n>, or drop {seed} from --command')
+    if (args.seed !== null && !args.command.includes('{seed}')) fail(2, 'repeat: this command has no {seed}\nnext: add {seed} to --command, or drop --seed')
+    const command = args.command.replaceAll('{times}', String(times)).replaceAll('{seed}', args.seed ?? '{seed}')
+    plan = { command, loops: command === args.command.replaceAll('{seed}', args.seed ?? '{seed}') ? times : 1 }
   }
   requireRunnable(top, config)
-  const { counted } = await repeatAndReport({ id, ...plan, times, top, config })
+  const { counted } = await repeatAndReport({ id, ...plan, times, top, config, seed: args.seed })
   process.exit(counted ? 0 : 1)
 }
 
@@ -239,12 +258,13 @@ async function repeatPending(args, top, config) {
   const { repeatTimes, maxRepeatIds } = config.closing
   const { records } = readRuns(runsFile(top))
   const state = workingState(top)
-  const reds = unresolvedReds(records, { code: state.code, since, repeatTimes, maxRepeatIds, commands: config.commands, isAncestor: (a, b) => isAncestor(a, b, top) })
-  const ids = [...new Set(reds.flatMap(r => r.missing))].sort()
+  const ropts = { code: state.code, since, repeatTimes, maxRepeatIds, commands: config.commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 2 }
+  const reds = unresolvedReds(records, ropts)
+  const ids = pendingEntries(records, ropts)
   const others = reds.filter(r => r.block || r.flaky)
   console.log(`repeat: desde la apertura de ${args.milestone} (${since.toISOString()}), código ${state.sha.slice(0, 7)}:`)
   if (ids.length === 0 && others.length === 0) console.log('  no queda nada pendiente')
-  for (const id of ids) console.log(`  ${id}`)
+  for (const { id, seed } of ids) console.log(`  ${id}${seed === null ? '' : ` (seed ${seed})`}`)
   for (const { run, block } of others) {
     const what = block
       ? 'rotura en bloque; se salda con un check en verde posterior (run.mjs check)'
@@ -255,14 +275,14 @@ async function repeatPending(args, top, config) {
 
   let pending = others.length
   if (ids.length > 0) requireRunnable(top, config)
-  for (const id of ids) {
-    const result = fromTemplate(id, config, top, repeatTimes)
+  for (const { id, seed } of ids) {
+    const result = fromTemplate(id, config, top, repeatTimes, seed)
     if (result.error) {
-      console.log(`repeat: ${id}: ${result.error}\n  ${manualRepeatHint(id)}`)
+      console.log(`repeat: ${id}: ${result.error}\n  ${manualRepeatHint(id)}${seed === null ? '' : ` --seed ${seed}`}`)
       pending++
       continue
     }
-    const { counted } = await repeatAndReport({ id, ...result.built, times: repeatTimes, top, config })
+    const { counted } = await repeatAndReport({ id, ...result.built, times: repeatTimes, top, config, seed })
     if (!counted) pending++
   }
   process.exit(pending === 0 ? 0 : 1)

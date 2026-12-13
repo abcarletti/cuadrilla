@@ -69,6 +69,16 @@ test('scanText counts every JS skip form and every only form', () => {
   assert.deepEqual(scanText(text, 'js'), { skips: 4, only: 3 })
 })
 
+test('scanText counts it.failing and test.failing as skips and test.fail.only as an only', () => {
+  assert.deepEqual(scanText("it.failing('a', f)\ntest.failing('b', f)", 'js'), { skips: 2, only: 0 })
+  assert.equal(scanText("test.fail.only('a', f)", 'js').only, 1)
+})
+
+test('scanText counts it.fails, test.fails and test.fail() as skips, but not assert.fail()', () => {
+  assert.deepEqual(scanText("it.fails('a', f)\ntest.fails('b', f)\ntest.fail()\ntest.fail(true, 'why')", 'js'), { skips: 4, only: 0 })
+  assert.deepEqual(scanText("assert.fail('x')\nt.fail()\nmyTest.fail()", 'js'), { skips: 0, only: 0 })
+})
+
 test('scanText counts the .each forms of only and skip', () => {
   assert.deepEqual(scanText("it.only.each([1])('a', f)\ndescribe.only.each`x`('a', f)\ntest.only.each([1])('a', f)", 'js'), { skips: 0, only: 3 })
   assert.deepEqual(scanText("it.skip.each([1])('a', f)\ndescribe.skip.each`x`('a', f)", 'js'), { skips: 2, only: 0 })
@@ -270,4 +280,11 @@ test('a clean runner config and a test file without skips pass', t => {
   const r = runIn(dir)
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.match(r.stdout, /saltos: 0 en 0 fichero/)
+})
+
+test('skip-check fails on an unlisted it.fails', t => {
+  const { dir } = repo(t, { 'src/a.test.ts': "it.fails('known bug', () => {})\n" })
+  const result = runIn(dir)
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stdout + result.stderr, /src\/a\.test\.ts/)
 })

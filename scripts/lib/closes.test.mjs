@@ -444,6 +444,18 @@ test('the runs a close cites must be clean, with the configured command, and the
   }
 })
 
+test('rules of a close: without redRules a dirty red and a seed-less settle of a seeded stress red stay green', () => {
+  const dirty = run('dr', { ok: false, dirty: true, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: ['node:b.test.mjs'] })
+  const stress = run('sr', { kind: 'stress', command: 's', ok: false, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: ['node:a.test.mjs'], seed: '42' })
+  const settle = run('rp', { kind: 'repeat', target: 'node:a.test.mjs', times: 3, passes: 3, at: '2026-11-17T10:08:00.000Z' })
+  const records = [dirty, stress, settle, ...goodRecords()]
+  assert.deepEqual(strict({ records }).problems, [])
+  assert.deepEqual(strict({ records, evidence: { redRules: 1 } }).problems, [])
+  const rules2 = strict({ records, evidence: { redRules: 2 } }).problems.join('\n')
+  assert.match(rules2, /dr/)
+  assert.match(rules2, /sr/)
+})
+
 test('a block failure whose commit no longer exists leaves a note instead of a problem', () => {
   const lines = [`H1 ABIERTO ${T0} 1111111`, `H1 CERRADO ${CLOSE} 2222222`]
   const block = run('blk', { ok: false, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: Array.from({ length: 11 }, (_, i) => `node:f${i}.test.mjs`) })
