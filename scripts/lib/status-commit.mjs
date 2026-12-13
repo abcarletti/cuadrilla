@@ -64,6 +64,12 @@ export function lineCommit(line) {
   return hashes.length === 0 ? null : hashes[hashes.length - 1]
 }
 
+// Commit time (ms) of the commit that introduced the status line of `entry`, or null if it is not committed yet.
+export function lineCommitTime(entry) {
+  const commit = lineCommit(entry.line)
+  return commit === null ? null : Date.parse(git('show', '-s', '--format=%cI', commit))
+}
+
 // La evidencia de una línea de estado, o null si falta o no es JSON.
 export function readEvidenceOf(top, entry) {
   try {

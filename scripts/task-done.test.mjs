@@ -363,6 +363,7 @@ for (const [name, setup, change] of [
     const { dir, git } = repo(t)
     git('config', 'core.quotePath', 'true')
     withMarker(dir)
+    fs.writeFileSync(path.join(dir, '.coordinacion/pendientes.md'), '# Pendientes\n')
     setup(dir)
     git('add', '-A')
     git(...c, 'commit', '-q', '-m', 'chore: setup')

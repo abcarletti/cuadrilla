@@ -31,7 +31,7 @@ const config = {
   version: 1,
   cuadrillaVersion: '0.1.0',
   areas: ['APP'],
-  commands: { check: 'true', e2e: null, stress: null },
+  commands: { check: 'true', e2e: null, stress: null, quietCheck: 'true' },
   e2eTriggers: [],
 }
 
@@ -53,6 +53,7 @@ function repo(t, extra = {}, branch = 'main') {
   const coord = path.join(dir, '.coordinacion')
   copyScripts(coord)
   fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra }))
+  fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
   fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
@@ -324,4 +325,28 @@ test('prints the other milestones that are still open', t => {
   const third = openIn(dir, '--milestone', 'H3')
   assert.match(third.stdout, /otros hitos abiertos: H2\n/)
   assert.doesNotMatch(third.stdout, /otros hitos abiertos: .*H1/)
+})
+
+test('refuses with 1, writing nothing, when pendientes-check --opening finds an entry that waits for this opening', t => {
+  const { dir, git } = repo(t)
+  commitFile(dir, git, '.coordinacion/pendientes.md', '- [APP, H1; disparador: la apertura de H1] x\n', 'docs: pending')
+  const head = git('rev-parse', 'HEAD')
+  const result = openIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /pendientes\.md:1: H1 open:/)
+  assert.match(result.stderr, /\nnext: /)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  commitFile(dir, git, '.coordinacion/pendientes.md', '- [APP, H2; disparador: la apertura de H2] x\n', 'docs: pending')
+  assert.equal(openIn(dir, '--milestone', 'H1').status, 0)
+})
+
+test('a project in English reads the English markers when opening (focus 5)', t => {
+  const { dir, git } = repo(t, { language: 'en' })
+  commitFile(dir, git, '.coordinacion/pendientes.md', '- [APP, H1; trigger: the opening of H1] x\n', 'docs: pending')
+  const result = openIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /pendientes\.md:1: H1 open:/)
+  // Spanish wording does not trigger it in an English project.
+  commitFile(dir, git, '.coordinacion/pendientes.md', '- [APP, H1; disparador: la apertura de H1] x\n', 'docs: pending')
+  assert.equal(openIn(dir, '--milestone', 'H1').status, 0)
 })

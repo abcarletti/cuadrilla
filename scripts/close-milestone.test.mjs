@@ -32,7 +32,7 @@ const config = {
   version: 1,
   cuadrillaVersion: '0.1.0',
   areas: ['APP'],
-  commands: { check: 'echo checked', e2e: null, stress: null },
+  commands: { check: 'echo checked', e2e: null, stress: null, quietCheck: 'true' },
   e2eTriggers: [],
 }
 
@@ -50,6 +50,7 @@ function repo(t, commands = {}, extra = {}, branch = 'main') {
     }
   }
   fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra, commands: { ...config.commands, ...commands } }))
+  fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
   fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
@@ -650,4 +651,138 @@ test('an environment fault (exit 127) in any command exits 3 with the next: line
     assert.equal(hasCloseEvidence(dir), false)
     assert.equal(records(dir).filter(r => r.exitCode === 127).length, 0)
   }
+})
+
+// ---- opening and closing gates (task 5) ----
+const mergeSide = (dir, git, branch, file, subject) => {
+  git('switch', '-q', '-c', branch)
+  commitFile(dir, git, file, branch, `feat: ${branch}`)
+  git('switch', '-q', 'main')
+  git('merge', '--no-ff', '-q', '-m', subject, branch)
+  git('branch', '-q', '-D', branch)
+  return git('rev-parse', 'HEAD').trim()
+}
+const refused = (t, dir, git, args, pattern) => {
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, ...args)
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, pattern)
+  assert.match(result.stderr, /\nnext: /)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+}
+const withEstado = (dir, git, transform) => commitFile(dir, git, '.coordinacion/estado.md', transform(estado(dir)), 'docs: edit the status')
+
+test('refuses with 1 when the row of the milestone is not marked Hecho or says «en cierre»', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  withEstado(dir, git, text => `| H1 | x | En curso | — |\n${text}`)
+  refused(t, dir, git, ['--milestone', 'H1'], /the row does not start with \*\*Hecho\*\*/)
+  withEstado(dir, git, text => text.replace('En curso', '**Hecho**') + '\n14. **H1 en cierre** (hoy)\n')
+  refused(t, dir, git, ['--milestone', 'H1'], /says "\*\*H1 en cierre\*\*"/)
+  withEstado(dir, git, text => text.replace('\n14. **H1 en cierre** (hoy)\n', '\n'))
+  const ok = runIn(dir, '--milestone', 'H1')
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+})
+
+test('a project in English closes with **Done** and refuses **Hecho** (focus 5)', t => {
+  const { dir, git } = repo(t, {}, { language: 'en' })
+  open(dir)
+  withEstado(dir, git, text => `| H1 | x | **Hecho** | — |\n${text}`)
+  refused(t, dir, git, ['--milestone', 'H1'], /the row does not start with \*\*Done\*\*/)
+  withEstado(dir, git, text => text.replace('**Hecho**', '**Done**'))
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+})
+
+test('refuses a merge without DONE unless decisiones.md carries its exact subject', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  const subject = 'merge: h1 app task b9 add the side'
+  mergeSide(dir, git, 'side-b9', 'src/b9.js', subject)
+  mergeSide(dir, git, 'side-old', 'src/old.js', 'merge: h0 app task b1 of another milestone')
+  refused(t, dir, git, ['--milestone', 'H1'], /merge: h1 app task b9/)
+  commitFile(dir, git, '.coordinacion/decisiones.md', '- accepted without DONE: merge: h1 app task b9 other title\n', 'docs: decision')
+  refused(t, dir, git, ['--milestone', 'H1'], /decisiones\.md/)
+  commitFile(dir, git, '.coordinacion/decisiones.md', `- accepted without DONE: ${subject} (reason)\n`, 'docs: decision')
+  const ok = runIn(dir, '--milestone', 'H1')
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+})
+
+test('refuses while a plan of the milestone stays under docs, and h1 does not match h11', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  commitFile(dir, git, 'docs/planes/h11-other.md', 'x', 'docs: other plan')
+  commitFile(dir, git, 'docs/plans/2026-12-13-h1x.md', 'x', 'docs: other plan 2')
+  commitFile(dir, git, 'docs/superpowers/plans/H1-plan.md', 'x', 'docs: plan')
+  refused(t, dir, git, ['--milestone', 'H1'], /docs\/superpowers\/plans\/H1-plan\.md/)
+  git('rm', '-q', 'docs/superpowers/plans/H1-plan.md')
+  git('commit', '-q', '-m', 'docs: remove the plan')
+  commitFile(dir, git, 'docs/planes/h1-x.md', 'x', 'docs: plan')
+  refused(t, dir, git, ['--milestone', 'H1'], /docs\/planes\/h1-x\.md/)
+  git('rm', '-q', 'docs/planes/h1-x.md')
+  git('commit', '-q', '-m', 'docs: remove the plan')
+  const ok = runIn(dir, '--milestone', 'H1')
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+})
+
+test('refuses with 1 when pendientes-check --closing finds an expired entry', t => {
+  const { dir, git } = repo(t)
+  open(dir)
+  commitFile(dir, git, '.coordinacion/pendientes.md', '- [APP, H1; disparador: la primera tarea] x\n', 'docs: pending')
+  refused(t, dir, git, ['--milestone', 'H1'], /pendientes-check/)
+})
+
+test('runs commands.cleanCheck next to the clean-check of cuadrilla', t => {
+  const failing = repo(t, { cleanCheck: 'exit 1' })
+  open(failing.dir)
+  refused(t, failing.dir, failing.git, ['--milestone', 'H1'], /cleanCheck/)
+  const passing = repo(t, { cleanCheck: 'true' })
+  open(passing.dir)
+  const ok = runIn(passing.dir, '--milestone', 'H1')
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+})
+
+test('quiet-check runs before the executions and after them, with a foreign test runner alive it exits 1', t => {
+  const { dir, git } = repo(t, { quietCheck: null })
+  open(dir)
+  const psDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-ps-'))
+  t.after(() => fs.rmSync(psDir, { recursive: true, force: true }))
+  const psFile = path.join(psDir, 'ps.txt')
+  fs.writeFileSync(psFile, '  777 1 node /x/vitest/vitest.mjs run\n')
+  const before = runWith(dir, { QUIET_CHECK_PS_FILE: psFile }, '--milestone', 'H1')
+  assert.equal(before.status, 1, before.stdout + before.stderr)
+  assert.match(before.stderr, /777 node/)
+  assert.match(before.stderr, /\nnext: /)
+  assert.equal(records(dir).length, 0, 'nothing ran')
+  // Quiet at the start, a runner appears while the check runs: the second quiet-check catches it.
+  fs.writeFileSync(psFile, '')
+  git('commit', '--allow-empty', '-q', '-m', 'chore: keep going')
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, commands: { ...config.commands, quietCheck: null, check: `echo '  778 1 node /x/vitest/vitest.mjs run' > '${psFile}'` } }))
+  git('add', '-A')
+  git('commit', '-q', '-m', 'chore: config')
+  const after = runWith(dir, { QUIET_CHECK_PS_FILE: psFile }, '--milestone', 'H1')
+  assert.equal(after.status, 1, after.stdout + after.stderr)
+  assert.match(after.stderr, /778 node/)
+  assert.doesNotMatch(estado(dir), /^H1 CERRADO/m)
+})
+
+test('commands.quietCheck replaces the script: a failing one stops the close', t => {
+  const { dir, git } = repo(t, { quietCheck: 'echo busy; exit 1' })
+  open(dir)
+  refused(t, dir, git, ['--milestone', 'H1'], /quietCheck/)
+})
+
+test('the red e2e of a task covered-by another one does not block the close', t => {
+  const { dir, git } = repo(t, { e2e: 'echo ok' }, { areas: ['APP', 'MOBILE'], e2eTriggers: ['apps/web/'] })
+  open(dir)
+  const covered = mergeSide(dir, git, 'covered-side', 'apps/web/a.tsx', 'merge: h1 app task b9 the red one')
+  mergeSide(dir, git, 'covering-side', 'apps/web/b.tsx', 'merge: h1 mobile task m1 the fix')
+  // The red e2e of the covered merge is recorded now, after the opening; the covering DONE is committed two minutes later.
+  appendRun(runsFile(dir), { kind: 'e2e', command: 'echo ok', sha: covered, code: codeHash(covered, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 3, failures: ['e2e/a.spec.ts'], unidentified: [], at: new Date().toISOString() })
+  const later = new Date(Date.now() + 120_000).toISOString()
+  assert.equal(script(dir, 'task-done', { GIT_COMMITTER_DATE: later }, '--task', 'MOBILE TASK M1').status, 0)
+  const done = script(dir, 'task-done', {}, '--task', 'APP TASK B9', '--sha', covered, '--covered-by', 'MOBILE TASK M1')
+  assert.equal(done.status, 0, done.stdout + done.stderr)
+  const closed = runIn(dir, '--milestone', 'H1')
+  assert.equal(closed.status, 0, closed.stdout + closed.stderr)
+  assert.equal(evidenceCheck(dir).status, 0)
 })

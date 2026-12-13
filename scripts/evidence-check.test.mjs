@@ -662,7 +662,8 @@ function repo(t) {
   git('init', '-q', '-b', 'main')
   const coord = path.join(dir, '.coordinacion')
   copyScripts(coord)
-  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null }, e2eTriggers: [] }))
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null, quietCheck: 'true' }, e2eTriggers: [] }))
+  fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
   fs.writeFileSync(path.join(coord, 'estado.md'), `## H1\nprevio\n${MARKER}\n\n## Por dónde continuar\n1. x\n`)
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
@@ -770,7 +771,7 @@ test('end to end: a green check prints nothing to stderr, and invalid memory lin
 test('end to end: moving a forged DONE above the first opening does not skip the screens recomputation', t => {
   const { dir, git } = repo(t)
   const coord = path.join(dir, '.coordinacion')
-  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null }, e2eTriggers: ['apps/web/'] }))
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null, quietCheck: 'true' }, e2eTriggers: ['apps/web/'] }))
   git('commit', '-q', '-am', 'chore: triggers')
   assert.equal(script(dir, 'open-milestone', '--milestone', 'H1').status, 0)
   git('checkout', '-q', '-b', 'task')
@@ -928,7 +929,7 @@ function writeDone(dir, git, { task, screens, e2e = null, at = rows => rows.find
 }
 
 function writeConfig(dir, git, { e2e = null, e2eTriggers = ['apps/web/'] } = {}) {
-  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e, stress: null }, e2eTriggers }))
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '0.1.0', areas: ['APP'], commands: { check: 'true', e2e, stress: null, quietCheck: 'true' }, e2eTriggers }))
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: config')
 }

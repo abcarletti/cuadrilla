@@ -33,7 +33,7 @@ const config = {
   version: 1,
   cuadrillaVersion: '0.1.0',
   areas: ['APP'],
-  commands: { check: 'true', e2e: null, stress: null },
+  commands: { check: 'true', e2e: null, stress: null, quietCheck: 'true' },
   e2eTriggers: [],
   repeat: { node: 'true {file}' },
   closing: { repeatTimes: 3 },
@@ -58,6 +58,7 @@ function repo(t, extra = {}) {
   const coord = path.join(dir, '.coordinacion')
   fs.mkdirSync(coord)
   fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra }))
+  fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
   fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
   fs.writeFileSync(path.join(dir, 't.test.mjs'), '// una prueba\n')
   copyScripts(dir)
