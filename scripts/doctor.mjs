@@ -103,6 +103,47 @@ function scriptsCheck(top) {
   return check('scripts', 'ok', `the installed guards match this cuadrilla's`)
 }
 
+// The words of a command line, with '…' and "…" quoting (enough for the registry's templates).
+export function commandTokens(command) {
+  const out = []
+  let current = null
+  let quote = null
+  for (const ch of String(command ?? '')) {
+    if (quote) {
+      if (ch === quote) quote = null
+      else current += ch
+    } else if (ch === "'" || ch === '"') {
+      quote = ch
+      current ??= ''
+    } else if (/\s/.test(ch)) {
+      if (current !== null) out.push(current)
+      current = null
+    } else current = (current ?? '') + ch
+  }
+  if (current !== null) out.push(current)
+  return out
+}
+
+// The program a command runs: the basename of its first word that is neither `env`, an option of it nor a variable
+// assignment.
+export function binaryOf(tokens) {
+  const word = tokens.find(w => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) && w !== 'env' && !w.startsWith('-'))
+  return word ? path.basename(word) : null
+}
+
+// The values given to `--disallowedTools` (or `--disallowed-tools`): the words after it up to the next option.
+export function disallowedArgs(tokens) {
+  const values = []
+  for (let i = 0; i < tokens.length; i++) {
+    const flag = tokens[i].match(/^--disallowed(?:Tools|-tools)(?:=(.*))?$/)
+    if (!flag) continue
+    if (flag[1] !== undefined) values.push(flag[1])
+    for (i++; i < tokens.length && !tokens[i].startsWith('-'); i++) values.push(tokens[i])
+    i--
+  }
+  return values
+}
+
 function registryCheck() {
   const file = registryPath()
   if (!fs.existsSync(file)) return check('registry', 'warn', `no executor registry at ${file}`, 'run node .coordinacion/scripts/executors.mjs detect and show the owner the proposal')
@@ -110,9 +151,13 @@ function registryCheck() {
     const executors = Object.entries(loadRegistry(file).executors)
     const missing = executors.filter(([, e]) => e.missing === true).map(([id]) => id)
     if (missing.length) return check('registry', 'warn', `executors whose binary is gone: ${missing.join(', ')}`, 'reinstall them or remove them from the registry')
-    // D10: a Claude Code executor gets its denials in its own command, never through the project's settings.
-    const undenied = executors.filter(([, e]) => /^claude(\s|$)/.test(String(e.command ?? '').trim()))
-      .map(([id, e]) => [id, CLAUDE_DISALLOWED.filter(rule => !e.command.includes(`"${rule}"`))])
+    // D12: opencode is experimental in 1.0a; a registry written before says otherwise.
+    const opencode = executors.filter(([id, e]) => (id.startsWith('opencode') || binaryOf(commandTokens(e.command)) === 'opencode') && e.status !== 'experimental').map(([id]) => id)
+    if (opencode.length) return check('registry', 'warn', `opencode executors not marked experimental: ${opencode.join(', ')}`, 'run node .coordinacion/scripts/executors.mjs detect (opencode is experimental in 1.0a)')
+    // D10: a Claude Code executor gets its denials in its own command, as arguments of --disallowedTools.
+    const undenied = executors.map(([id, e]) => [id, commandTokens(e.command)])
+      .filter(([, tokens]) => binaryOf(tokens) === 'claude')
+      .map(([id, tokens]) => [id, CLAUDE_DISALLOWED.filter(rule => !disallowedArgs(tokens).includes(rule))])
       .filter(([, lacking]) => lacking.length)
     if (undenied.length) {
       return check('registry', 'warn', `claude executors whose command lacks --disallowedTools rules: ${undenied.map(([id, lacking]) => `${id} (${lacking.join(' ')})`).join('; ')}`, `run node .coordinacion/scripts/executors.mjs detect, or add --disallowedTools ${CLAUDE_DISALLOWED.map(r => `"${r}"`).join(' ')} to their command in ${file}`)

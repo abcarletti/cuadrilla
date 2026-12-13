@@ -111,6 +111,36 @@ test('a claude executor whose command lacks the denials: warn naming it (D10)', 
   assert.equal(doctor(env, dir).by('registry').status, 'ok')
 })
 
+test('the claude denials must be arguments of --disallowedTools, through env or a path and in either quotes (D10)', t => {
+  const { env, dir } = installed(t)
+  const file = path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json')
+  const rules = ['Bash(git push:*)', 'Bash(rm -rf:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)']
+  const status = command => {
+    fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { mine: { command, levels: { medium: 'sonnet' } } } }))
+    return doctor(env, dir).by('registry')
+  }
+  const single = rules.map(r => `'${r}'`).join(' ')
+  assert.equal(status(`env FOO=1 /usr/local/bin/claude --disallowedTools ${single} --model {model} "Read and carry out {brief}"`).status, 'ok')
+  const inPrompt = status(`env FOO=1 /usr/local/bin/claude --model {model} "Read and carry out {brief}; never ${rules.map(r => `"${r}"`).join(' ')}"`)
+  assert.equal(inPrompt.status, 'warn', 'rules outside --disallowedTools do not count')
+  assert.match(inPrompt.message, /mine/)
+  const afterFlag = status(`claude --disallowedTools "${rules[0]}" --model {model} ${rules.slice(1).map(r => `"${r}"`).join(' ')} "Read and carry out {brief}"`)
+  assert.equal(afterFlag.status, 'warn', 'the list ends at the next flag')
+  assert.equal(status('/opt/bin/claude-wrapper --model {model}').status, 'ok', 'another binary is not judged')
+})
+
+test('an opencode executor not marked experimental in an old registry: warn (D12)', t => {
+  const { env, dir } = installed(t)
+  const file = path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json')
+  const entry = status => ({ command: 'opencode --model x/{model} --prompt "Read and carry out {brief}"', levels: { light: 'm' }, status })
+  fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { 'opencode-x': entry('verified'), 'opencode-y': entry('experimental') } }))
+  const r = doctor(env, dir).by('registry')
+  assert.equal(r.status, 'warn')
+  assert.match(r.message, /opencode-x/)
+  assert.doesNotMatch(r.message, /opencode-y/)
+  assert.match(r.next, /executors\.mjs detect/)
+})
+
 test('an invalid cuadrilla.json: fail and exit 1', t => {
   const { env, dir } = installed(t)
   fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ version: 1, areas: [] }))

@@ -268,6 +268,13 @@ function commandCommand(args) {
   if (!level) throw usage(`--level must be light|medium|strong|max (or ligero|medio|fuerte|maximo): ${values.level}`)
   const executor = registry().executors[values.executor]
   if (!executor) throw usage(`unknown executor ${values.executor}; run executors.mjs list`)
+  // D12: an experimental executor only runs when the project names it, as in `pick`.
+  if (executor.status === 'experimental') {
+    const allowed = projectSettings(mainTree()).executors?.allowed
+    if (!Array.isArray(allowed) || !allowed.includes(values.executor)) {
+      throw usage(`executors.mjs: ${values.executor} is experimental and executors.allowed of the project does not name it\nnext: add "${values.executor}" to executors.allowed in .coordinacion/cuadrilla.json, or pick another executor with executors.mjs pick`)
+    }
+  }
   const model = executor.levels?.[level]
   if (!model) {
     process.stderr.write(`next: ${values.executor} has no level ${level}; pick another level or executor\n`)
