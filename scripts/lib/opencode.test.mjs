@@ -28,7 +28,7 @@ function homeWithSkills(t) {
 test('constants of the worker file', () => {
   assert.equal(WORKER_CONFIG_FILE, '.coordinacion/encargos/opencode-worker.json')
   assert.deepEqual(PLAYWRIGHT_MCP, { type: 'local', command: ['npx', '-y', '@playwright/mcp'], enabled: true })
-  assert.deepEqual(OPENCODE_DENIED_BASH, ['git push', 'git push *', 'git * push*', 'rm -rf *', 'rm -fr *', 'sudo *', 'docker system prune*', 'docker volume prune*'])
+  assert.deepEqual(OPENCODE_DENIED_BASH, ['git push', 'git push *', 'git -* push*', 'rm -rf *', 'rm -fr *', 'sudo *', 'docker system prune*', 'docker volume prune*'])
   assert.deepEqual(OPENCODE_ASK_BASH, ['rm -r*', 'rm -R*', 'rm --recursive*', 'rm -f*r*', 'sh -c*', 'bash -c*', 'env *'])
 })
 
@@ -50,7 +50,7 @@ test('workerConfig is exactly the D17 file, key by key and in order, with mcp on
       // Asks before denials: the last matching rule wins, so a denial is never undone by a wider ask.
       bash: {
         '*': 'allow', 'rm -r*': 'ask', 'rm -R*': 'ask', 'rm --recursive*': 'ask', 'rm -f*r*': 'ask', 'sh -c*': 'ask',
-        'bash -c*': 'ask', 'env *': 'ask', 'git push': 'deny', 'git push *': 'deny', 'git * push*': 'deny',
+        'bash -c*': 'ask', 'env *': 'ask', 'git push': 'deny', 'git push *': 'deny', 'git -* push*': 'deny',
         'rm -rf *': 'deny', 'rm -fr *': 'deny', 'sudo *': 'deny', 'docker system prune*': 'deny', 'docker volume prune*': 'deny',
       },
       external_directory: { '*': 'deny', [`${B}/*`]: 'allow', ...Object.fromEntries(S.map(s => [`${s}/*`, 'allow'])) },

@@ -8,8 +8,8 @@ export const WORKER_CONFIG_FILE = '.coordinacion/encargos/opencode-worker.json'
 
 export const PLAYWRIGHT_MCP = { type: 'local', command: ['npx', '-y', '@playwright/mcp'], enabled: true }
 
-// Bash commands denied to every worker; the lead or the owner runs them. `git * push*` catches options before `push`.
-export const OPENCODE_DENIED_BASH = ['git push', 'git push *', 'git * push*', 'rm -rf *', 'rm -fr *', 'sudo *', 'docker system prune*', 'docker volume prune*']
+// Bash commands denied to every worker; the lead or the owner runs them. `git -* push*` catches options before `push` without catching a commit message that says push.
+export const OPENCODE_DENIED_BASH = ['git push', 'git push *', 'git -* push*', 'rm -rf *', 'rm -fr *', 'sudo *', 'docker system prune*', 'docker volume prune*']
 
 // Commands that may hide a denied one (other spellings of `rm -rf`, a shell or `env` in front): they ask. The rules
 // match prefixes of the command text, so this is best effort, not a sandbox.

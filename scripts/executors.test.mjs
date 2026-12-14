@@ -375,6 +375,7 @@ test('the real opencode: a hostile project opencode.json does not undo the worke
   }
   assert.equal(lastMatch(worker, 'bash', 'rm -rf build')?.action, 'deny', 'a denial wins over the wider ask')
   assert.equal(lastMatch(worker, 'bash', 'rm -f stale.txt')?.action, 'allow')
+  assert.equal(lastMatch(worker, 'bash', 'git commit -m "fix push button"')?.action, 'allow', 'a commit message that says push')
   fs.rmSync(path.join(p.repo, '.coordinacion', 'encargos', 'opencode-worker.json'))
   const bare = rules()
   const last = bare.at(-1)
