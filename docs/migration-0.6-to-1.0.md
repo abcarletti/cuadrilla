@@ -147,6 +147,6 @@ outside them goes in the first task of the next milestone. What changes:
 - **A method block in `AGENTS.md`.** If the project has an `AGENTS.md`, the installer adds a block between two markers
   that points to the method, in the language of `cuadrilla.json`. Edit outside the markers only.
 - **`executors.mjs record --branch --worktree`.** Record the implementer's and reviewer's assignments with the task
-  branch and its worktree path, so `measure.mjs` can attribute their sessions. Briefs and `dispatch.md` ask for it.
+  branch and its worktree path, so `measure.mjs` can attribute their sessions. `dispatch.md` asks for it.
 - **New commands:** `executors.mjs probe`, `measure.mjs`, and `docs/reference/cli.md` lists every script. Projects set to
   `language: "en"` over the Spanish templates: see step 0 above.
