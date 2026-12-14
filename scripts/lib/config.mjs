@@ -214,9 +214,14 @@ export function validateConfig(config) {
   const commands = config.commands
   if (commands === null || typeof commands !== 'object' || Array.isArray(commands)) throw invalid('commands debe ser un objeto')
   if (!isCommand(commands.check)) throw invalid('commands.check debe ser una cadena no vacía')
+  // `false` says the project decided it does not apply (with its reason in decisiones.md); `null`, that H0 still has to
+  // set it up. Both run nothing: the config carries null and the list `commands.notApplicable`.
+  if (commands.notApplicable !== undefined) throw invalid('commands.notApplicable is not written by hand: set commands.e2e or commands.stress to false')
+  const notApplicable = ['e2e', 'stress'].filter(key => commands[key] === false)
   for (const key of ['e2e', 'stress']) {
-    if (commands[key] !== null && !isCommand(commands[key])) throw invalid(`commands.${key} debe ser una cadena no vacía o null`)
+    if (commands[key] !== null && commands[key] !== false && !isCommand(commands[key])) throw invalid(`commands.${key} debe ser una cadena no vacía, null (pendiente de H0) o false (no aplica)`)
   }
+  if (notApplicable.includes('e2e') && commands.e2eTask !== undefined && commands.e2eTask !== null) throw invalid('commands.e2eTask needs an e2e: commands.e2e cannot be false with it')
   if (!Array.isArray(config.e2eTriggers) || !config.e2eTriggers.every(p => typeof p === 'string')) throw invalid('e2eTriggers debe ser una lista de cadenas')
   if (config.baseBranch !== undefined && !isBranch(config.baseBranch)) throw invalid('baseBranch debe ser un nombre de rama sin espacios ni *')
   if (config.keepBranches !== undefined && (!Array.isArray(config.keepBranches) || !config.keepBranches.every(isKeptBranch))) {
@@ -232,7 +237,15 @@ export function validateConfig(config) {
   if (config.language !== undefined && !LANGUAGES.includes(config.language)) throw invalid(`language must be one of ${LANGUAGES.join(', ')}`)
   return {
     ...config,
-    commands: { ...commands, quietCheck: commands.quietCheck ?? null, cleanCheck: commands.cleanCheck ?? null, e2eTask: commands.e2eTask ?? null },
+    commands: {
+      ...commands,
+      e2e: commands.e2e === false ? null : commands.e2e,
+      stress: commands.stress === false ? null : commands.stress,
+      notApplicable,
+      quietCheck: commands.quietCheck ?? null,
+      cleanCheck: commands.cleanCheck ?? null,
+      e2eTask: commands.e2eTask ?? null,
+    },
     language: config.language ?? 'es',
     limits: validateLimits(config.limits),
     executors: validateExecutors(config.executors),

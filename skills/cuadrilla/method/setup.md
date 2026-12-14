@@ -70,7 +70,8 @@ recommendation, or «none». Then stop until he gives the go-ahead.
    `keepBranches` (the open branches found, by exact name), `language` (chosen at setup, `es` or `en`: it is the
    language of `.coordinacion/`, the installer's `--language`; an update never changes it), `commands.check` (the one check if it exists
    and passes today, run here before fixing it; otherwise the closest real command, and H0 turns it into the one
-   check; never an invented command), `e2e` and `stress` (real or `null`), `e2eTriggers`, `closing` (list every env
+   check; never an invented command), `e2e` and `stress` (real, `null` for H0, or `false` when the
+   owner decided the project does not have them), `e2eTriggers`, `closing` (list every env
    file the project uses in `envFiles`, the variables that trim tests in `forbiddenEnv`, the stress seed in
    `seedPattern`), `repeat`, `tests.expectedSkips` (from `skip-check.mjs --print`), and `tests.skipPatterns` when
    the tests are not JS/TS, Go or Rust (their files and their skip and only patterns: `skip-check` warns while it

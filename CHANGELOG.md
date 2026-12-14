@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0
+
+### What changes for you
+
+- **The minimum of greens holds without stress.** `close-milestone` used to ask for `closing.minGreenRuns` only when
+  `commands.stress` was set, so a project without stress closed with one or two greens. Now, without stress, it runs
+  the check again until the minimum (counting the greens already recorded on the code of the close). A close can take
+  longer: lower `closing.minGreenRuns` if 30 checks are too many for the project. Closes written before keep their
+  rules (`greenRules: 2` marks the new ones).
+- **`false` means «does not apply».** `commands.e2e` or `commands.stress` set to `false` (with the reason in
+  `decisiones.md`) runs nothing and is not noted as pending: the `CERRADO` line carries no «pendiente de H0» for it and
+  the evidence says `{ notApplicable: true }`. `null` still means pending of H0. `e2e: false` with an `e2eTask` is
+  refused.
+
 ## 1.2.0
 
 ### What changes for you

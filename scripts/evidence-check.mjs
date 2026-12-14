@@ -38,7 +38,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, validateConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
-import { ESTADO, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isMarkerLine, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
+import { ESTADO, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isMarkerLine, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, notApplicableKeys, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
 import { changedPaths, codePathsBetween, existingChangedPaths, lineCommit } from './lib/status-commit.mjs'
@@ -178,7 +178,7 @@ export function validateWithNotes({
     // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
     // Solo esa regla; el resto, con la configuración de hoy. Una línea sin commitear usa la de hoy, que es la que se
     // commiteará. Solo se lee si hay algún pendiente.
-    const pendingConfig = commit !== null && (pendingKeys(evidence).length > 0 || evidence.e2e?.scope === 'milestone') ? configAt(commit) : config
+    const pendingConfig = commit !== null && (pendingKeys(evidence).length > 0 || notApplicableKeys(evidence).length > 0 || evidence.e2e?.scope === 'milestone') ? configAt(commit) : config
     let problems = [...checkEvidence(line, evidence, config, { pendingConfig }), ...coveredProblems]
     if (kind === 'ABIERTO' || kind === 'REABIERTO') {
       // ABIERTO solo abre un hito sin líneas anteriores; REABIERTO solo reabre un CERRADO.

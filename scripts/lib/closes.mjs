@@ -164,8 +164,8 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     const cfg = (commit === null ? null : configAt(commit)) ?? config
     if (evidence.branch !== cfg.baseBranch) problem(`el cierre se hizo en la rama «${evidence.branch}», no en la rama base «${cfg.baseBranch}»`)
     const runs = evidence.runs ?? {}
-    const withStress = evidence.stress !== undefined && evidence.stress !== null && evidence.stress.pending === undefined
-    if (withStress && !(runs.minGreen >= cfg.closing.minGreenRuns)) {
+    const withStress = evidence.stress !== undefined && evidence.stress !== null && evidence.stress.pending === undefined && evidence.stress.notApplicable !== true
+    if ((withStress || evidence.greenRules === 2) && !(runs.minGreen >= cfg.closing.minGreenRuns)) {
       problem(`runs.minGreen (${runs.minGreen}) es menor que closing.minGreenRuns (${cfg.closing.minGreenRuns}) del cuadrilla.json del commit del cierre`)
     }
 
@@ -188,8 +188,9 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
       return
     }
     const cites = [{ kind: 'check', id: evidence.check?.runId }]
-    if (evidence.e2e && evidence.e2e.pending === undefined) cites.push({ kind: 'e2e', id: evidence.e2e.runId })
+    if (evidence.e2e && evidence.e2e.pending === undefined && evidence.e2e.notApplicable !== true) cites.push({ kind: 'e2e', id: evidence.e2e.runId })
     if (withStress) for (const id of Array.isArray(evidence.stress.runIds) ? evidence.stress.runIds : [undefined]) cites.push({ kind: 'stress', id })
+    if (evidence.checkRuns !== undefined) for (const id of Array.isArray(evidence.checkRuns) ? evidence.checkRuns : [undefined]) cites.push({ kind: 'check', id })
     for (const repeat of Array.isArray(runs.repeats) ? runs.repeats : []) cites.push({ kind: 'repeat', id: repeat?.runId, repeat })
     if (evidence.clocks !== undefined) for (const clock of Array.isArray(evidence.clocks) ? evidence.clocks : [undefined]) cites.push({ kind: 'clock', id: clock?.runId, clock })
     if (cfg.closing.adverseClock && evidence.clocks === undefined) problem('el cuadrilla.json del commit del cierre tiene closing.adverseClock y la evidencia no trae clocks')
@@ -209,7 +210,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     // Lo que el cierre afirmó, recalculado con esa memoria.
     const mismatches = []
     const greens = greenCount(before, { code: evidence.code, stressSuites: cfg.closing.stressSuites, commands: cfg.commands })
-    const claimed = Math.max(withStress && Number.isFinite(runs.minGreen) ? runs.minGreen : 0, Number.isFinite(runs.green) ? runs.green : 0)
+    const claimed = Math.max((withStress || evidence.greenRules === 2) && Number.isFinite(runs.minGreen) ? runs.minGreen : 0, Number.isFinite(runs.green) ? runs.green : 0)
     if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
     const unexplained = unexplainedReds(before, evidence.code)
     if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)

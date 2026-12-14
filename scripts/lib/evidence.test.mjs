@@ -151,6 +151,33 @@ test('pendingConfig decides the pending rule alone, and null accepts any pending
   assert.equal(checkEvidence(closeLine, close, config, { pendingConfig: { ...config, commands: { ...config.commands, stress: 's' } } }).length, 1)
 })
 
+test('a not applicable e2e or stress is valid only when the config of its commit declares it so, and has no note', () => {
+  const na = { ...config, commands: { ...config.commands, notApplicable: ['e2e', 'stress'] } }
+  const close = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', check: { exitCode: 0 }, e2e: { notApplicable: true }, stress: { notApplicable: true } }
+  const plain = 'H2C CERRADO 2026-11-11 12:00 aaaaaaa'
+  assert.deepEqual(checkEvidence(plain, close, na), [])
+  assert.deepEqual(checkEvidence(plain, close, configured, { pendingConfig: na }), [])
+  assert.deepEqual(checkEvidence(plain, close, configured, { pendingConfig: null }), [])
+  // Null in the config means pending of H0, not «does not apply»; a configured command had to run.
+  assert.equal(checkEvidence(plain, close, config).length, 2)
+  assert.equal(checkEvidence(plain, close, configured).length, 2)
+  // A not applicable result is not pending: the line carries no note for it.
+  assert.equal(checkEvidence('H2C CERRADO (pendiente de H0: e2e, stress) 2026-11-11 12:00 aaaaaaa', close, na).length, 1)
+  const task = { kind: 'task', task: 'APP TASK B9', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', screens: true, e2e: { notApplicable: true } }
+  assert.deepEqual(checkEvidence('APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa', task, na), [])
+  assert.equal(checkEvidence('APP TASK B9 DONE 2026-11-11 12:00 aaaaaaa', task, config).length, 1)
+})
+
+test('greenRules 2 asks for the minimum of greens even when stress is pending or does not apply', () => {
+  const line = 'H2C CERRADO (pendiente de H0: stress) 2026-11-11 12:00 aaaaaaa'
+  const v2 = { kind: 'milestone', milestone: 'H2C', sha: 'a'.repeat(40), recordedAt: '2026-11-11 12:00', offset: '+0100', v: 2, code: 'c', branch: 'main', check: { exitCode: 0 }, e2e: { exitCode: 0 }, stress: { pending: 'H0' }, runs: { green: 2, minGreen: 5, explained: [], repeats: [] } }
+  const cfg = { ...configured, commands: { ...configured.commands, stress: null }, baseBranch: 'main' }
+  // Before greenRules 2, a pending stress waived the minimum: old closes stay valid.
+  assert.deepEqual(checkEvidence(line, v2, cfg), [])
+  assert.match(checkEvidence(line, { ...v2, greenRules: 2 }, cfg)[0], /runs\.green \(2\).*runs\.minGreen \(5\)/)
+  assert.deepEqual(checkEvidence(line, { ...v2, greenRules: 2, runs: { ...v2.runs, green: 5 } }, cfg), [])
+})
+
 test('pendingKeys lists the pending results of an evidence in the order e2e, stress', () => {
   assert.deepEqual(pendingKeys({ e2e: { pending: 'H0' }, stress: { pending: 'H0' } }), ['e2e', 'stress'])
   assert.deepEqual(pendingKeys({ stress: { pending: 'H0' }, e2e: { exitCode: 0 } }), ['stress'])
