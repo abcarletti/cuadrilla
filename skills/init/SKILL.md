@@ -61,6 +61,8 @@ the questions alone are not a go-ahead to set up.
    Whatever is specific to the project in `CLAUDE.md` moves into `AGENTS.md` first; then `CLAUDE.md` is one line,
    `@AGENTS.md`. `PRODUCT.md` from `${CLAUDE_PLUGIN_ROOT}/templates/PRODUCT.md` only if missing. `DESIGN.md`, if the
    project has UI and lacks it, with the `impeccable` skill, never invented here.
+   On an update, after a close, these root files are code: moving `CLAUDE.md` into `AGENTS.md` goes in the first
+   task of the next milestone, not in the update branch.
 6. Check in the worktree: `node .coordinacion/scripts/evidence-check.mjs` green, `git status` only with what was
    planned, no `<<` left (`grep -rn '<<' .coordinacion AGENTS.md PRODUCT.md`).
 7. Commit `chore: set up cuadrilla <version>` (or `chore: update cuadrilla to <version>`), with no AI attribution.

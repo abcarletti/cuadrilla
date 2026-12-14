@@ -78,7 +78,7 @@ test('the manifests carry a single version', () => {
 // passed to a child_process call as an "unlisted binary" unless it knows it as a system one (it knows these; checked
 // with knip 6.51 on the installed set): any other command goes through a variable, so a project's check stays green
 // right after the install (reported on 1.0.0-alpha.2 with `notify-send` and `caffeinate`).
-const KNOWN_BINARIES = new Set(['git', 'date', 'sh', 'ps'])
+const KNOWN_BINARIES = new Set(['git', 'date', 'sh', 'ps', 'node'])
 const CHILD_CALL = /\b(?:execFileSync|execFile|execSync|exec|spawnSync|spawn|fork)\(\s*(['"`])([^'"`$]+)\1/g
 const literalBinaries = source => [...source.matchAll(CHILD_CALL)].map(m => m[2]).filter(name => !KNOWN_BINARIES.has(name))
 

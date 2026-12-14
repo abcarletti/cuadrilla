@@ -8,7 +8,7 @@
   `caffeinate` as literal commands, which knip reports as unlisted binaries once the guards are in
   `.coordinacion/scripts/`: the project's check went red right after the update. Both commands now come from a
   variable, with the same behaviour. A structure test keeps any installed script from passing a command other than
-  `git`, `date`, `sh` or `ps` as a literal to a `child_process` call.
+  `git`, `date`, `sh`, `ps` or `node` as a literal to a `child_process` call.
 - **The update branch holds no project code.** The migration guide, `setup.md` «Updating», the `init` skill and the
   installer's warning now say it plainly: anything that needs a code change outside `.coordinacion/` and `docs/` goes
   in the first task of the next milestone. The update branch holds the installer's output plus `.coordinacion/` and

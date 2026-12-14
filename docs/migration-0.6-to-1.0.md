@@ -60,6 +60,8 @@ not code), as long as that commit touches no other code path; one project file i
 2. **Refresh `tests.expectedSkips`.** Run `node .coordinacion/scripts/skip-check.mjs --print` and put its output in
    `tests.expectedSkips` of `cuadrilla.json`; the new skip check compares against it.
 3. **Decide `commands.e2eTask`** (new, `null` by default): the e2e of what a task touched (below, in the example).
+   Until the first task, run it through the same wrapper as `commands.e2e` (the old `run-with-deadline`, if the
+   project has one), so both lock against each other; the first task moves both together.
 4. **Leave `commands.*` and `repeat.*` as they were in 0.6** whenever the project's own code (tests, Makefile, CI,
    hooks) depends on them: a test that checks those commands, a Makefile target they call, a hook guard that wants a
    green with the old command. Changing them here would need that code to change too, and that code cannot go here.
@@ -70,6 +72,9 @@ not code), as long as that commit touches no other code path; one project file i
    If the project's check goes red because of the update itself and needs such a change, stop and report it: that is
    a bug of cuadrilla, not something to fix in the update branch (since 1.0.0-alpha.3 the installed guards pass no
    command that knip reports as an unlisted binary). Never bypass a hook with `--no-verify`.
+
+**A branch already committed under alpha.2** with project code in it: reset the update branch to the base and rerun
+`install.mjs --update` with 1.0.0-alpha.3, then redo only the edits above.
 
 Then commit the update branch, run `node .coordinacion/scripts/run.mjs check` in the worktree, merge with your
 go-ahead and run `doctor` again. Sessions cannot push (the denied list): the owner or the lead pushes by hand.
