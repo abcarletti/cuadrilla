@@ -813,6 +813,19 @@ const memRun = (id, over = {}) => ({ v: 1, id, at: '2026-11-11T11:00:00.000Z', k
 const goodMemory = () => [memRun('c1'), memRun('e1', { kind: 'e2e', command: 'e' }), memRun('s1', { kind: 'stress', command: 's' }), memRun('s2', { kind: 'stress', command: 's' })]
 const strictClose = (over = {}) => runClose([openLine, milestoneLine], { evidence: { [MILESTONE_JSON]: v2Close() }, records: goodMemory(), ...over })
 
+test('clocks of a close: each runId must be a green clean clock run of the same code', () => {
+  const clocks = [{ at: '2026-12-14T05:30:00+01:00', tz: 'Europe/Madrid', runId: 'k1' }]
+  const good = [...goodMemory(), memRun('k1', { kind: 'clock', command: 'c', clock: { at: clocks[0].at, tz: clocks[0].tz } })]
+  const ev = { evidence: { [MILESTONE_JSON]: v2Close({ clocks }) } }
+  assert.deepEqual(strictClose({ ...ev, records: good }), [])
+  assert.match(strictClose(ev)[0], /k1/)
+  const bad = over => strictClose({ ...ev, records: [...goodMemory(), memRun('k1', { kind: 'clock', command: 'c', ...over })] })
+  assert.match(bad({ ok: false })[0], /k1/)
+  assert.match(bad({ kind: 'check' })[0], /k1/)
+  assert.match(bad({ code: 'otro' })[0], /k1/)
+  assert.match(bad({ dirty: true })[0], /k1/)
+})
+
 test('rejects a hand-written close after the first opening', () => {
   const v1 = runClose([openLine, milestoneLine], { evidence: { [MILESTONE_JSON]: milestoneEvidence() } })
   assert.equal(v1.length, 1)

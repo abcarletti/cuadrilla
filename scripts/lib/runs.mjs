@@ -337,7 +337,7 @@ export function writeRunLog(cwd, id, output) {
 // ejecución queda como `dirty`: ya no se puede atribuir al `sha` y `code` de antes.
 // Un verde con un recuento `N flaky` de Playwright es un rojo `flaky`: sus `failures` son los ficheros que además
 // pasaron al reintentar. Un `✘` sin ese recuento (un `test.fail()`) no deja huella. `record` es null si no se registró.
-export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
+export async function runAndRecord({ kind, command, cwd, env, root, closing, extra = {} }) {
   const state = workingState(cwd)
   const result = await runShell(command, { cwd, env })
   const { exitCode, seconds, output, durationMs } = result
@@ -360,7 +360,7 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing }) {
   }
   const after = workingState(cwd)
   const dirty = state.dirty || after.dirty || after.code !== state.code
-  const record = { id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
+  const record = { ...extra, id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
   const ratio = ok ? suspectRatio(readRuns(runsFile(cwd)).records, { kind, command, durationMs }) : null
   if (ratio !== null) {
     record.suspect = true

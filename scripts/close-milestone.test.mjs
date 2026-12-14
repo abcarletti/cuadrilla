@@ -407,6 +407,57 @@ test('an owed js red is repeated under closing.repeatLoad and the evidence keeps
   assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
 })
 
+const clockCommand = `node -e "require('fs').appendFileSync('clocks.txt', process.env.CUADRILLA_CLOCK + ' ' + process.env.TZ + '\\n')"`
+const twoClocks = [{ at: '2026-12-14T05:30:00+01:00', tz: 'Europe/Madrid' }, { at: '2026-12-31T23:59:00Z', tz: 'UTC' }]
+
+test('runs the adverse clocks in order, records them as clock and cites them in the evidence', t => {
+  const { dir, git } = repo(t, { check: 'true' }, { closing: { adverseClock: { command: clockCommand, clocks: twoClocks } } })
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'clocks.txt\n')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'chore: ignore clocks')
+  open(dir)
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(fs.readFileSync(path.join(dir, 'clocks.txt'), 'utf8'), '2026-12-14T05:30:00+01:00 Europe/Madrid\n2026-12-31T23:59:00Z UTC\n')
+  const runs = records(dir).filter(r => r.kind === 'clock')
+  assert.deepEqual(runs.map(r => r.clock), twoClocks)
+  const evidence = closeEvidenceOf(dir, git)
+  assert.deepEqual(evidence.clocks, twoClocks.map((c, i) => ({ ...c, runId: runs[i].id })))
+  assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
+})
+
+test('a red adverse clock stops the close with a next line and writes nothing', t => {
+  const command = `node -e "process.exit(process.env.TZ === 'Pacific/Kiritimati' ? 1 : 0)"`
+  const clocks = [twoClocks[0], { at: '2026-12-14T05:30:00+14:00', tz: 'Pacific/Kiritimati' }]
+  const { dir, git } = repo(t, { check: 'true' }, { closing: { adverseClock: { command, clocks } } })
+  open(dir)
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /^next: a test depends on the clock \(2026-12-14T05:30:00\+14:00 Pacific\/Kiritimati\): make each test set its own clock, then close again$/m)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(hasCloseEvidence(dir), false)
+})
+
+test('a clock command that is not found exits 3 and writes nothing', t => {
+  const { dir, git } = repo(t, { check: 'true' }, { closing: { adverseClock: { command: 'cuadrilla-no-such-command-xyz', clocks: [twoClocks[0]] } } })
+  open(dir)
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 3, result.stdout + result.stderr)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(records(dir).some(r => r.kind === 'clock'), false)
+})
+
+test('with adverseClock null there is no clock record and no clocks in the evidence', t => {
+  const { dir, git } = repo(t, { check: 'true' })
+  open(dir)
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(records(dir).some(r => r.kind === 'clock'), false)
+  assert.equal('clocks' in closeEvidenceOf(dir, git), false)
+})
+
 test('ignores earlier reds without identified tests and settles block failures with its own check', t => {
   const { dir, git, older } = earlierRed(t, { repeat: { node: 'false' } }, [])
   const many = Array.from({ length: 11 }, (_, i) => `node:f${i}.test.mjs`)

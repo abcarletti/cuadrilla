@@ -24,7 +24,7 @@
 //   `commands.e2e` (o un e2e verde y limpio ya registrado sobre el código exacto del cierre; uno de `commands.e2eTask` no vale) y `commands.stress` (tantas veces como falten para `closing.minGreenRuns`), cada uno registrado.
 //   11. Rojos de código anterior desde la apertura: un intermitente sin pruebas o una rotura en bloque sin saldar para;
 //   cada prueba pendiente se repite con su plantilla `repeat.*`.   12. Relee la memoria: verdes, rojos sin explicar y sin
-//   saldar.   13. HEAD sin mover y árbol limpio.   14. Evidencia v2 y línea CERRADO en su commit.
+//   saldar.   (11b. Con `closing.adverseClock`, la orden corre una vez por reloj con CUADRILLA_CLOCK y TZ.)   13. HEAD sin mover y árbol limpio.   14. Evidencia v2 y línea CERRADO en su commit.
 // Cada comando se lanza con `sh -c`, hereda la salida y la copia a un búfer para analizarla.
 // Códigos de salida: 0 bien; 1 falló una comprobación o queda algo sin saldar; 2 uso, configuración, árbol o rama
 // equivocados, hito no abierto o ya cerrado, o variables prohibidas; el de la señal (129, 130, 143…) si una ejecución se
@@ -288,6 +288,18 @@ async function main() {
     if (!result.record.ok) fail(1, `${NAME}: la repetición de ${id} falló (id ${result.record.id}); no se escribe nada`)
   }
 
+  // The adverse clocks: the same command, once per clock, with CUADRILLA_CLOCK and TZ set. The project reads them in its
+  // test setup. They are recorded as `clock`, which is not a result kind: no greens and no debts.
+  const clockRuns = []
+  for (const clock of closing.adverseClock?.clocks ?? []) {
+    const label = `${clock.at} ${clock.tz}`
+    console.log(`\n== ${NAME}: adverse clock ${label}: ${closing.adverseClock.command}`)
+    const result = await runAndRecord({ kind: 'clock', command: closing.adverseClock.command, cwd: top, env: { ...env, CUADRILLA_CLOCK: clock.at, TZ: clock.tz }, root: top, closing, extra: { clock: { at: clock.at, tz: clock.tz } } })
+    stopIfNotRun(`adverse clock ${label}`, result)
+    if (!result.record.ok) fail(1, `${NAME}: the tests failed under the clock ${label} (id ${result.record.id}, log ${path.join(runsDir(top), 'logs', `${result.record.id}.log`)}); nothing is written\nnext: a test depends on the clock (${label}): make each test set its own clock, then close again`)
+    clockRuns.push({ at: clock.at, tz: clock.tz, runId: result.record.id })
+  }
+
   quiet('after the executions')
 
   // Releer la memoria: lo que el cierre va a afirmar tiene que cumplirse con lo que hay ahora. `closedAt` es hasta dónde
@@ -346,6 +358,7 @@ async function main() {
       check: { exitCode: check.exitCode, seconds: check.seconds, runId: check.record.id },
       e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, runId: e2e.record.id, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : { pending: 'H0' },
       stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: stress.runs } : { pending: 'H0' },
+      ...(closing.adverseClock === null ? {} : { clocks: clockRuns }),
       runs: { green: greens, minGreen: closing.minGreenRuns, explained, repeats },
       env: recorded,
       envFileKeys: files,

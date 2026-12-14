@@ -80,6 +80,10 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
   pruebas `js` y `playwright` corren bajo ella (repeat.mjs la lanza en su grupo de procesos y la mata al acabar), y un
   rojo de esas pruebas solo lo salda una repetición hecha con esa carga. Ejemplo:
   `"sh -c 'for i in 1 2 3 4; do (while :; do :; done) & done; wait'"`.
+- `closing.adverseClock`: `null` o `{ command, clocks: [{ at, tz }] }` (1 a 6 relojes; `at` con desfase, p. ej.
+  `2026-12-14T05:30:00+01:00`; `tz` una zona IANA o `UTC`). El cierre corre `command` una vez por reloj con
+  `CUADRILLA_CLOCK=<at>` y `TZ=<tz>`, y un rojo lo para. El proyecto los lee en su preparación de pruebas. Ejemplo
+  (Vitest, en `setupFiles`): `if (process.env.CUADRILLA_CLOCK) vi.useFakeTimers({ now: new Date(process.env.CUADRILLA_CLOCK), shouldAdvanceTime: true })`.
 
 ## Guardas (desde la raíz del árbol principal)
 

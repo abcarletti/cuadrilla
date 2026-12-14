@@ -19,7 +19,8 @@
     "envFiles": [".env"],
     "versions": { "node": "node --version", "git": "git --version" },
     "quietPatterns": [],
-    "repeatLoad": null
+    "repeatLoad": null,
+    "adverseClock": null
   },
   "repeat": { "go": null, "js": null, "node": null, "playwright": null },
   "tests": { "expectedSkips": {} },

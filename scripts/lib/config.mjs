@@ -35,6 +35,7 @@ export const CLOSING_DEFAULTS = {
   versions: { node: 'node --version', git: 'git --version' },
   quietPatterns: [],
   repeatLoad: null,
+  adverseClock: null,
 }
 export const HEARTBEAT_DEFAULTS = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
 export const LIMITS_DEFAULTS = { reviewRounds: 3, attempts: 2 }
@@ -42,6 +43,23 @@ export const LANGUAGES = ['es', 'en']
 export const EXECUTOR_TYPES = ['mecanica', 'patron', 'seguridad', 'diseno', 'docs', 'otro']
 export const EXECUTOR_ROLES = ['implementer', 'reviewer', 'planner', 'plan-reviewer', 'design-reviewer', 'auditor']
 export const REPEAT_KEYS = ['go', 'js', 'node', 'playwright']
+
+const CLOCK_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/
+const CLOCK_TZ = /^[A-Za-z]+(\/[A-Za-z0-9_+-]+)+$/
+
+// `closing.adverseClock`: null, or the command and 1 to 6 clocks (`at` with an offset, `tz` an IANA zone) it runs under.
+function validateAdverseClock(value) {
+  if (value === null) return
+  const where = 'closing.adverseClock'
+  if (!isPlainObject(value) || !Object.keys(value).every(k => k === 'command' || k === 'clocks')) throw invalid(`${where} must be null or { command, clocks } and nothing else`)
+  if (!isCommand(value.command)) throw invalid(`${where}.command must be a non-empty command`)
+  if (!Array.isArray(value.clocks) || value.clocks.length < 1 || value.clocks.length > 6) throw invalid(`${where}.clocks must be a list of 1 to 6 clocks`)
+  value.clocks.forEach((clock, i) => {
+    if (!isPlainObject(clock) || !Object.keys(clock).every(k => k === 'at' || k === 'tz')) throw invalid(`${where}.clocks[${i}] must be { at, tz } and nothing else`)
+    if (typeof clock.at !== 'string' || !CLOCK_AT.test(clock.at) || Number.isNaN(Date.parse(clock.at))) throw invalid(`${where}.clocks[${i}].at must be an ISO date with an offset`)
+    if (clock.tz !== 'UTC' && !(typeof clock.tz === 'string' && CLOCK_TZ.test(clock.tz))) throw invalid(`${where}.clocks[${i}].tz must be an IANA zone`)
+  })
+}
 
 // Completa y valida `closing`: un objeto parcial se rellena clave a clave.
 function validateClosing(closing) {
@@ -81,6 +99,7 @@ function validateClosing(closing) {
     throw invalid('closing.quietPatterns must be a list of strings')
   }
   if (merged.repeatLoad !== null && !isCommand(merged.repeatLoad)) throw invalid('closing.repeatLoad must be null or a non-empty command')
+  validateAdverseClock(merged.adverseClock)
   if (!isPlainObject(merged.versions) || !Object.entries(merged.versions).every(([k, v]) => /^[a-z0-9-]+$/.test(k) && isCommand(v))) {
     throw invalid('closing.versions debe ser un objeto de nombres (a-z, 0-9, -) a comandos no vacíos')
   }
