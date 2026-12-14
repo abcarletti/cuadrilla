@@ -367,6 +367,14 @@ test('the real opencode: a hostile project opencode.json does not undo the worke
   assert.equal(lastMatch(worker, 'bash', 'rm -rf build')?.action, 'deny')
   assert.equal(lastMatch(worker, 'external_directory', '/etc/passwd')?.action, 'deny')
   assert.equal(lastMatch(worker, 'bash', 'npm test')?.action, 'allow')
+  // Ways around the plain prefixes: denied when they still push, else asked (best effort, not a sandbox).
+  assert.equal(lastMatch(worker, 'bash', 'git -C . push origin x')?.action, 'deny')
+  assert.equal(lastMatch(worker, 'bash', 'git --no-pager push')?.action, 'deny')
+  for (const command of ['env git push', "sh -c 'git push'", 'bash -c "git push"', 'rm -r -f build', 'rm -Rf build', 'rm --recursive --force build', 'rm -f -r build']) {
+    assert.equal(lastMatch(worker, 'bash', command)?.action, 'ask', command)
+  }
+  assert.equal(lastMatch(worker, 'bash', 'rm -rf build')?.action, 'deny', 'a denial wins over the wider ask')
+  assert.equal(lastMatch(worker, 'bash', 'rm -f stale.txt')?.action, 'allow')
   fs.rmSync(path.join(p.repo, '.coordinacion', 'encargos', 'opencode-worker.json'))
   const bare = rules()
   const last = bare.at(-1)

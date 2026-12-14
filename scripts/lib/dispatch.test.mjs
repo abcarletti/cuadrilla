@@ -274,6 +274,9 @@ test('isOpencodeExecutor: by id or by an opencode word in the command', () => {
   assert.equal(isOpencodeExecutor('mine', { command: 'claude --model {model}' }), false)
   assert.equal(isOpencodeExecutor('mine', { command: 'my-opencode-wrapper --model {model}' }), false)
   assert.equal(isOpencodeExecutor('mine', {}), false)
+  // By the program it runs, also through an absolute path.
+  assert.equal(isOpencodeExecutor('mine', { command: '/opt/homebrew/bin/opencode --model a/{model}' }), true)
+  assert.equal(isOpencodeExecutor('mine', { command: 'env FOO=1 /usr/local/bin/opencode --model a/{model}' }), true)
 })
 
 test('pick leaves out an opencode executor whose command lacks the worker prefix, and passes main (D17)', () => {

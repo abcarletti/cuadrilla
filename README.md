@@ -47,6 +47,12 @@ The method lives in [`skills/cuadrilla/`](skills/cuadrilla/SKILL.md) as Agent Sk
 Sessions are launched and watched with Herdr (`hc`). Without it the lead works as a single
 executor and delegates with its own tool.
 
+**Known limit.** The commands denied to workers (`git push`, `rm -rf`, `sudo`, the Docker prunes) are lists of
+command prefixes in each tool's permissions (Claude Code's `--disallowedTools`, opencode's worker file, Codex's user
+rules), with asks for some ways around them. They are best effort, not a sandbox: a command wrapped in a script can get
+past them. The real backstop is that workers have no push credentials, branch protection on the remote, and
+cuadrilla's merge guards.
+
 ## Install
 
 Requires Node ≥ 22, git and access to the private repository (an SSH key, or `gh auth login` and

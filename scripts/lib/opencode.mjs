@@ -8,8 +8,12 @@ export const WORKER_CONFIG_FILE = '.coordinacion/encargos/opencode-worker.json'
 
 export const PLAYWRIGHT_MCP = { type: 'local', command: ['npx', '-y', '@playwright/mcp'], enabled: true }
 
-// Bash commands denied to every worker; the lead or the owner runs them.
-export const OPENCODE_DENIED_BASH = ['git push', 'git push *', 'rm -rf *', 'rm -fr *', 'sudo *', 'docker system prune*', 'docker volume prune*']
+// Bash commands denied to every worker; the lead or the owner runs them. `git * push*` catches options before `push`.
+export const OPENCODE_DENIED_BASH = ['git push', 'git push *', 'git * push*', 'rm -rf *', 'rm -fr *', 'sudo *', 'docker system prune*', 'docker volume prune*']
+
+// Commands that may hide a denied one (other spellings of `rm -rf`, a shell or `env` in front): they ask. The rules
+// match prefixes of the command text, so this is best effort, not a sandbox.
+export const OPENCODE_ASK_BASH = ['rm -r*', 'rm -R*', 'rm --recursive*', 'rm -f*r*', 'sh -c*', 'bash -c*', 'env *']
 
 // The Agent Skills folders of a home folder (`<home>/.agents/skills/<id>`) that exist, plus the real path of each one
 // that is a link (opencode matches either), without repeats and sorted.
@@ -36,7 +40,7 @@ export function skillDirs(home) {
 }
 
 // The worker's configuration: edits and commands inside the worktree are allowed; the denied commands, files outside
-// the worktree and editing the brief or the method are denied; reading the brief and the skills is allowed; the web
+// the worktree and editing the brief or the method are denied; commands that may hide a denied one ask; reading the brief and the skills is allowed; the web
 // asks. No `read` key, so opencode's own asks for `.env` files stay. `projectConfig` is the main tree's opencode.json
 // (or null): its Playwright MCP server is carried over, since the project's file does not load for the worker.
 export function workerConfig({ main, home, projectConfig }) {
@@ -46,7 +50,8 @@ export function workerConfig({ main, home, projectConfig }) {
     $schema: 'https://opencode.ai/config.json',
     permission: {
       edit: { '*': 'allow', ...Object.fromEntries(guarded.map(p => [p, 'deny'])) },
-      bash: { '*': 'allow', ...Object.fromEntries(OPENCODE_DENIED_BASH.map(p => [p, 'deny'])) },
+      // The last matching rule wins: the asks go before the denials, so no ask undoes a denial.
+      bash: { '*': 'allow', ...Object.fromEntries(OPENCODE_ASK_BASH.map(p => [p, 'ask'])), ...Object.fromEntries(OPENCODE_DENIED_BASH.map(p => [p, 'deny'])) },
       external_directory: { '*': 'deny', ...Object.fromEntries(guarded.map(p => [p, 'allow'])) },
       webfetch: 'ask',
       websearch: 'ask',

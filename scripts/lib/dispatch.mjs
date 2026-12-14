@@ -93,8 +93,11 @@ export function binaryOf(tokens) {
   return word ? path.basename(word) : null
 }
 
-// True for an opencode executor: its id starts with `opencode`, or its command runs an `opencode` word.
-export const isOpencodeExecutor = (id, executor) => String(id).startsWith('opencode') || /(^|[\s;&|])opencode\s/.test(executor?.command ?? '')
+// True for an opencode executor: its id starts with `opencode`, its command runs an `opencode` word, or the program of
+// its command is `opencode` (also through an absolute path).
+export const isOpencodeExecutor = (id, executor) => String(id).startsWith('opencode')
+  || /(^|[\s;&|])opencode\s/.test(executor?.command ?? '')
+  || binaryOf(commandTokens(executor?.command)) === 'opencode'
 
 // An opencode executor whose command does not start with the worker prefix would run with the project's permissions.
 const lacksWorkerPrefix = (id, executor) => isOpencodeExecutor(id, executor) && !(executor.command ?? '').startsWith(OPENCODE_WORKER_PREFIX)

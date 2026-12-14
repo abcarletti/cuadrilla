@@ -98,10 +98,13 @@ desktop. `attention.mjs list` and `clear --index <n>` manage it.
 ## Permissions without supervision
 
 Sessions run unattended, and the denied list travels in each executor's launch command (the template in
-`executors-known.mjs`), not in a project settings file: a project rule would also bind the lead and the owner.
+`executors-known.mjs`; for Codex, in its user rules), not in a project settings file: a project rule would also bind
+the lead and the owner.
 - allowed: editing and running commands inside the worktree;
 - denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`; the lead or the owner pushes;
 - anything else: ask, and the heartbeat reports the session as `waiting-permission`.
+The lists match command prefixes: best effort, not a sandbox (`env git push` or a shell script can get past them).
+The real backstop is that workers have no push credentials, branch protection on the remote, and the merge guards.
 Executors marked `experimental` (opencode and Codex for now) are not picked unless `executors.allowed` names them;
 `doctor.mjs` warns about a `claude` template that lacks the list and an opencode one without its worker prefix, which
 `pick` never chooses and `command` refuses.
