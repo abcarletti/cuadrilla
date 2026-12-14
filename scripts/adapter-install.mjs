@@ -45,7 +45,8 @@ function withMarker(text) {
 
 // What to put where: `{ kind: 'link', path, target }` or `{ kind: 'file', path, content }`, in the order of the header.
 export function plan(tool, { root = ROOT, home = os.homedir(), env = process.env } = {}) {
-  const staleSkill = name => current => !fs.existsSync(current) || (path.basename(current) === name && isCopySkill(current))
+  // `…/skills/<name>` that is a cuadrilla copy, or is gone (a moved clone); any other broken link is the owner's.
+  const staleSkill = name => current => path.basename(current) === name && path.basename(path.dirname(current)) === 'skills' && (!fs.existsSync(current) || isCopySkill(current))
   const where = adapterPaths(env, home)
   const items = []
   const stacks = fs.readdirSync(path.join(root, 'skills')).filter(name => name.startsWith('stack-')).sort()
@@ -55,7 +56,7 @@ export function plan(tool, { root = ROOT, home = os.homedir(), env = process.env
     items.push({ kind: 'file', path: path.join(where.skills, name, 'SKILL.md'), content: withMarker(source.replaceAll('{{cuadrilla}}', root)), folder: path.join(where.skills, name) })
   }
   const impeccable = impeccableSkillDir(home)
-  if (impeccable) items.push({ kind: 'link', path: path.join(where.skills, 'impeccable'), target: impeccable, stale: current => !fs.existsSync(current) || isImpeccableSkillPath(home, current) })
+  if (impeccable) items.push({ kind: 'link', path: path.join(where.skills, 'impeccable'), target: impeccable, stale: current => isImpeccableSkillPath(home, current) })
   if (tool === 'opencode') {
     for (const name of ADAPTER_SKILLS) {
       const source = fs.readFileSync(path.join(root, 'adapters', 'opencode', 'commands', `${name}.md`), 'utf8')
@@ -88,8 +89,8 @@ export function actionFor(item) {
   } catch {
     return '+'
   }
-  // A link is ours when it points to the target, or it is broken, or it points to what an older run linked (another
-  // cuadrilla copy, another impeccable version): that one is refreshed.
+  // A link is ours when it points to the target, or to what an older run linked (another cuadrilla copy, live or gone,
+  // or another impeccable version under the plugins folder): that one is refreshed. Any other link is kept.
   if (item.kind === 'link') {
     if (!stat.isSymbolicLink()) return '!'
     const current = path.resolve(path.dirname(item.path), fs.readlinkSync(item.path))

@@ -215,6 +215,23 @@ test('links to another cuadrilla copy, or broken ones, are refreshed with ~ when
   }
 })
 
+test('a broken link that never pointed at a cuadrilla or impeccable path is kept', t => {
+  const m = machine(t)
+  const plugin = path.join(m.home, '.claude', 'plugins', 'cache', 'impeccable', 'impeccable', '4.9.0')
+  fs.mkdirSync(path.join(plugin, 'skills', 'impeccable'), { recursive: true })
+  fs.writeFileSync(path.join(m.home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'impeccable@x': [{ scope: 'user', installPath: plugin }] } }))
+  fs.mkdirSync(m.skills, { recursive: true })
+  const drive = path.join(m.base, 'unmounted-drive')
+  const links = { 'stack-go': path.join(drive, 'my-stack'), cuadrilla: path.join(drive, 'notes', 'cuadrilla'), impeccable: path.join(drive, 'skills', 'impeccable') }
+  for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(m.skills, name))
+  const r = m.run('--tool', 'opencode')
+  assert.equal(r.status, 1, r.stdout)
+  for (const [name, target] of Object.entries(links)) {
+    assert.ok(r.stdout.includes(`! kept (not written by cuadrilla): ${path.join(m.skills, name)}\n`), name)
+    assert.equal(fs.readlinkSync(path.join(m.skills, name)), target)
+  }
+})
+
 test('adapterPaths ignores a CODEX_HOME or XDG_CONFIG_HOME that is not absolute', () => {
   const home = '/h'
   assert.deepEqual(adapterPaths({ CODEX_HOME: 'rel/codex', XDG_CONFIG_HOME: 'rel/config' }, home), {
