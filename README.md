@@ -31,7 +31,8 @@ flowchart LR
   evidence. A merge needs a green check on the exact code it leaves; a close needs many green runs on the same code.
 - **Executors are computed, not remembered**: each task has a level and a type, and `executors.mjs pick` chooses the
   tool and model from the machine's registry, keeping review independent of the author.
-- **Stack-agnostic**, with optional stack skills for Go, Expo, Next.js and NestJS.
+- **Stack-agnostic**: the method says how to work, not which technology to use; each project's `AGENTS.md` carries
+  its own conventions.
 
 The method lives in [`skills/cuadrilla/`](skills/cuadrilla/SKILL.md) as Agent Skills; the guards in
 [`scripts/`](scripts/) (Node, no dependencies), copied into each project so they run without the plugin.

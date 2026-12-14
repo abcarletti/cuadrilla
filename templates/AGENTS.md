@@ -24,11 +24,6 @@ que deja obsoleto algo de lo que dice: `estado.md` en cada merge, `decisiones.md
 cambiar el mapa, `pendientes.md` al aplazar algo. Nunca una nota del tipo «ver conversación». La metodología general
 (roles, ciclo de hito, guardas) está en el método de cuadrilla, del que cada brief cita la ruta.
 
-## Stack de cuadrilla
-Guías de stack de cuadrilla que se aplican al trabajar aquí (las elige `/cuadrilla:init` según lo que detecta;
-opciones: `stack-go`, `stack-expo-rn`, `stack-nextjs`, `stack-nestjs`):
-- <<`stack-…`: para qué área o directorio>>
-
 ## Antes de empezar una tarea
 1. Lee `.coordinacion/estado.md`, `arquitectura.md` y `negocio.md`, la spec (al menos las secciones que afectan a tu tarea) y el plan de tu hito.
 2. Trabaja siempre en un worktree propio en `../<<proyecto>>-worktrees/<rama>/`, nunca en el árbol principal.
@@ -65,8 +60,8 @@ Salen de `.coordinacion/cuadrilla.json`; si cambian allí, se cambian aquí en e
 - Dependencias: nada que no se use, nada de desarrollo en producción; cada dependencia nueva se justifica en la revisión.
 
 ## Diseño de interfaz (obligatorio en cualquier tarea que toque UI)
-Si el proyecto no tiene UI, borrar esta sección. Si la UI es móvil, se aplica la skill `stack-expo-rn` (simulador en
-lugar de navegador).
+Si el proyecto no tiene UI, borrar esta sección. Si la UI es móvil, simulador iOS y emulador Android en lugar
+de navegador (<<cómo arrancarlos>>).
 - Lee `PRODUCT.md` (qué es el producto y para quién) y `DESIGN.md` (el mundo visual decidido) antes de escribir un
   componente. Si tu tarea necesita algo que `DESIGN.md` no cubre, se amplía `DESIGN.md` primero, nunca se improvisa un
   estilo en el componente.

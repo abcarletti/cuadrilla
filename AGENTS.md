@@ -11,7 +11,6 @@ de 1.0b, en `docs/planes/2026-12-14-cuadrilla-1.0b.md`.
 - `.claude-plugin/`: `plugin.json` y `marketplace.json` (el plugin sigue en la raíz, decisión D1).
 - `skills/cuadrilla/`: el método, independiente de la herramienta (`SKILL.md`, `method/`, `briefs/`).
 - `skills/init/` y `skills/siguiente/`: el adaptador fino de Claude Code (`/cuadrilla:init` y `/cuadrilla:siguiente`).
-- `skills/stack-*/`: skills de stack opcionales.
 - `adapters/`: lo que `adapter-install.mjs` copia al `HOME` para opencode y Codex (`agents/` con las skills
   `cuadrilla-init` y `cuadrilla-siguiente`, `opencode/commands/`); no nombra nada de Claude.
 - `examples/minimal-project/`: proyecto mínimo para recorrer un hito solo con scripts; lo ejecuta `scripts/examples.test.mjs`.

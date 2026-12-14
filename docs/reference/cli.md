@@ -18,7 +18,7 @@ node scripts/adapter-install.mjs --tool opencode|codex [--dry-run] [--json]
 ```
 
 Installs the adapter of opencode or Codex in the owner's home folder, from this clone: links `~/.agents/skills/cuadrilla`
-and the `stack-*` skills, writes the `cuadrilla-init` and `cuadrilla-siguiente` skills, and adds the opencode commands
+(and removes the links of retired skills such as the old `stack-*`), writes the `cuadrilla-init` and `cuadrilla-siguiente` skills, and adds the opencode commands
 `/cuadrilla-init` and `/cuadrilla-siguiente` or the Codex rules file `cuadrilla.rules`. A destination that exists and
 is not ours is never touched. Run it once per machine and tool, and again after every update of the clone.
 

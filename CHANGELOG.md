@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+### What changes for you
+
+- **No technology-specific skills.** The `stack-go`, `stack-expo-rn`, `stack-nextjs` and `stack-nestjs` skills are
+  gone: the method says how to work, not which technology to use, and current models know each stack's idioms. The
+  general practices they shared (formatter and linter as errors, logic apart from UI and I/O, errors as values, edge
+  cases tested, pinned versions) now live in `method/work.md`; what is specific to a project goes in its `AGENTS.md`.
+  The `AGENTS.md` templates lose the «Stack de cuadrilla» section; an existing project can delete it.
+- **`adapter-install.mjs` removes the old `stack-*` links** it made in `~/.agents/skills` (`-` in its output) and
+  leaves alone any link with those names that does not point at a cuadrilla copy.
+
 ## 1.0.0
 
 ### What changes for you

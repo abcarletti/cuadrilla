@@ -47,7 +47,15 @@ someone who was not there. Guessing where the plan is silent is the most expensi
 
 ## Practices that hold in any stack
 
-The project's `AGENTS.md` and the stack skills it declares add what is specific.
+The method names no language or framework: you know the stack's idioms, apply them. The project's `AGENTS.md` adds what
+is specific to it (commands, conventions, linters); where it is silent, follow the stack's established practice and
+its official docs for the installed version.
+
+**Code.** The stack's formatter, and its linter with warnings as errors. A silenced warning names the rule and the
+reason next to it; one that no longer silences anything is deleted. The logic lives apart from UI, I/O and OS APIs, so
+it is tested without them. Errors are values the caller can tell apart, handled once, never compared by text; input
+the user, the disk or the network can produce never crashes the program. Output whose order reaches a user, a file or
+a test is deterministic. Toolchain and dependency versions are pinned (lockfile committed).
 
 **Data.** Versioned, reviewable migrations; never push a schema directly outside development. Constraints live in the
 database (not null, unique, foreign keys, checks). Isolation between users or organisations is tested with two
@@ -65,7 +73,9 @@ dependencies.
 **Contract first.** Between front and back the contract changes first and the rest is generated or typed from it.
 Generated code is versioned and a guard checks it is current. The area that serves the contract owns it.
 
-**Tests.** Behaviour, not implementation; integration against real services where the risk is the integration. One
+**Tests.** Behaviour, not implementation, through the public API; integration against real services where the risk is
+the integration. Edge cases the code promises to survive have a test (missing, empty, malformed, not UTF-8, broken
+link). Temporary folders, never the real home; no sleeps to wait, but clocks, channels or explicit synchronization. One
 check command (`commands.check`) green before every merge, run by whoever merges. A merge that touches `e2eTriggers`
 runs the e2e of what it touched (`commands.e2eTask`), not the full one; the full e2e and stress run once per
 milestone, at the close (or earlier on the milestone's integration branch, if the code is the same).

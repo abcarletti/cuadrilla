@@ -17,7 +17,7 @@ Only then report `DONE`.
 - Clock limit: {{deadline}}. Limits: {{limits}}.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
-**Read first** the project's `AGENTS.md` whole and the stack skills it declares; the task's section of the plan;
+**Read first** the project's `AGENTS.md` whole; the task's section of the plan;
 `{{cuadrilla}}/method/work.md`; if the task touches UI, the parts of `DESIGN.md` it cites and
 `{{cuadrilla}}/method/design.md`.
 

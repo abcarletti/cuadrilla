@@ -21,8 +21,8 @@ and counts.
 - Clock limit: {{deadline}}. Limits: {{limits}}.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
-**Read first.** `.coordinacion/` whole (including earlier audits and `cuadrilla.json`), the project's `AGENTS.md` and
-its stack skills, the spec, the ADRs, and `PRODUCT.md` and `DESIGN.md` if there is UI; `{{cuadrilla}}/method/review.md`
+**Read first.** `.coordinacion/` whole (including earlier audits and `cuadrilla.json`), the project's `AGENTS.md`, the
+spec, the ADRs, and `PRODUCT.md` and `DESIGN.md` if there is UI; `{{cuadrilla}}/method/review.md`
 and `{{cuadrilla}}/method/work.md`. Judge against what was intended, not against your taste.
 
 ## What to judge, in order

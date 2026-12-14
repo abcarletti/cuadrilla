@@ -25,7 +25,7 @@ checked. Read whole, at the repository root:
 5. Code by sampling, to test what the docs claim.
 
 Deduce the real stack (from manifests, not docs), the commands with their origin, the kind of UI per app (web, mobile,
-none) and the stack skills to declare in `AGENTS.md` (`go.mod`, `expo`, `next`, `@nestjs/core`).
+none) and the conventions that the code, its linters and its CI already follow, to write in `AGENTS.md`.
 
 **Missing pieces**, each «present» (with its proof), «missing» or «partial»: `.coordinacion/` and `cuadrilla.json`;
 the guards; one `AGENTS.md` as the single source; `PRODUCT.md`; `DESIGN.md` if there is UI; one check command green
@@ -105,7 +105,7 @@ the new ones replace, and closes through `task-close`, judged with the merged tr
 
 These tools find the method as Agent Skills in `~/.agents/skills`. From a clone of cuadrilla, run
 `node <cuadrilla>/scripts/adapter-install.mjs --tool opencode|codex [--dry-run]` once per machine and tool, and again
-after every update of the clone. It links the `cuadrilla` and `stack-*` skills (and `impeccable` if installed), writes
+after every update of the clone. It links the `cuadrilla` skill (and `impeccable` if installed), writes
 the `cuadrilla-init` and `cuadrilla-siguiente` skills, and adds the opencode commands or the Codex rules file. It
-refreshes its own links after an update or a moved clone and never touches a file or link it did not write: it reports
+refreshes its own links after an update or a moved clone, removes the links of retired skills and never touches a file or link it did not write: it reports
 it and exits 1. `doctor` warns when the adapter is missing.
