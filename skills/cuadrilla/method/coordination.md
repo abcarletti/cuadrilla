@@ -63,7 +63,9 @@ adds them to `.gitignore`) and live only in the main worktree.
   ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed), `forbiddenEnv` (variables
   that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env
   file the project uses), `versions`, `quietPatterns` (extra process patterns that must not be running during the
-  close).
+  close), `repeatLoad` (`null`, or a command that keeps the machine busy until it is stopped: repeats of `js` and
+  `playwright` tests run under it, and a red of such a test is settled only by a repeat made under it; example:
+  `"sh -c 'for i in 1 2 3 4; do (while :; do :; done) & done; wait'"`, or a stress tool's own command).
 - `repeat`: per runner (`go`, `js`, `node`, `playwright`), the command that repeats one test, with `{pkg}`, `{test}`,
   `{file}`, `{project}`, `{times}` and `{seed}`.
 - `tests.expectedSkips`: test file to number of expected skips (`skip-check.mjs --print` prints it).

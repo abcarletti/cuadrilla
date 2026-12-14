@@ -76,6 +76,10 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 - `commands.quietCheck` y `commands.cleanCheck`: comprobaciones propias de silencio y de limpieza;
   `closing.quietPatterns`:
   procesos ajenos que `quiet-check` debe mirar en toda la máquina.
+- `closing.repeatLoad`: `null` o una orden que mantiene la máquina ocupada hasta que se la para. Las repeticiones de
+  pruebas `js` y `playwright` corren bajo ella (repeat.mjs la lanza en su grupo de procesos y la mata al acabar), y un
+  rojo de esas pruebas solo lo salda una repetición hecha con esa carga. Ejemplo:
+  `"sh -c 'for i in 1 2 3 4; do (while :; do :; done) & done; wait'"`.
 
 ## Guardas (desde la raíz del árbol principal)
 

@@ -58,7 +58,7 @@ import {
   unresolvedReds,
   workingState,
 } from './lib/runs.mjs'
-import { fromTemplate, manualRepeatHint, openingInstant, repeatOnce } from './repeat.mjs'
+import { exitOnLoadFault, fromTemplate, manualRepeatHint, openingInstant, repeatOnce } from './repeat.mjs'
 import { fail, git, lineCommit, lineCommitTime, printOtherOpenMilestones, readEvidenceOf, requireMilestoneOrder, startMilestoneScript, writeMilestoneLine } from './lib/status-commit.mjs'
 
 const NAME = 'close-milestone'
@@ -111,6 +111,7 @@ function gate(label, program, args, cwd, env, next, exit2 = null) {
 // Sale con ese código sin escribir nada si la ejecución se interrumpió o no llegó a ejecutarse.
 function stopIfNotRun(label, result) {
   exitOnEnvFault(result)
+  exitOnLoadFault(result, NAME)
   const { exitCode, record } = result
   if (record !== null) return
   console.error(`${NAME}: «${label}» interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra ni se escribe nada`)
@@ -218,7 +219,7 @@ async function main() {
   } catch (error) {
     fail(2, `${NAME}: ${error.message}`)
   }
-  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 2 })
+  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 3, repeatLoad: closing.repeatLoad })
   const owed = unresolvedReds(readMemory(), opts())
   const unfit = pendingEntries(readMemory(), opts()).flatMap(({ id, seed }) => {
     const plan = fromTemplate(id, config, top, closing.repeatTimes, seed)
@@ -281,8 +282,9 @@ async function main() {
     }
     const { command, loops } = plan.built
     console.log(`\n== ${NAME}: repeat ${id}${seed === null ? '' : ` (seed ${seed})`}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
-    const result = await repeatOnce({ id, command, loops, times: closing.repeatTimes, cwd: top, closing, seed })
+    const result = await repeatOnce({ id, command, loops, times: closing.repeatTimes, cwd: top, closing, seed, load: closing.repeatLoad })
     stopIfNotRun(`repeat ${id}`, result)
+    if (result.record.loadEnded) fail(1, `${NAME}: the load ended before the repetitions of ${id}; no se escribe nada\nnext: the load ended before the repetitions; rerun with a load that lasts`)
     if (!result.record.ok) fail(1, `${NAME}: la repetición de ${id} falló (id ${result.record.id}); no se escribe nada`)
   }
 
@@ -331,7 +333,8 @@ async function main() {
     subject: COMMIT_SUBJECT.milestone(milestone),
     evidenceOf: ({ recordedAt, offset }) => ({
       v: 2,
-      redRules: 2,
+      redRules: 3,
+      repeatLoad: closing.repeatLoad,
       kind: 'milestone',
       milestone,
       sha,

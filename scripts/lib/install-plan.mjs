@@ -99,6 +99,7 @@ const ADDITIONS = [
   ['commands', 'cleanCheck', null],
   ['commands', 'e2eTask', null],
   ['closing', 'quietPatterns', []],
+  ['closing', 'repeatLoad', null],
 ]
 
 // Adds the keys of ADDITIONS that are missing (at the end of their object; a missing parent object is left missing,

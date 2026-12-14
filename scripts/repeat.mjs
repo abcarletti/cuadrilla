@@ -20,8 +20,9 @@
 // Corre en cualquier worktree.
 // Códigos de salida: 0 bien, 1 la repetición falló, no cuenta (cambió el código mientras corría) o queda algo pendiente, 2 uso, configuración, variables
 // prohibidas, árbol sucio o estado incorrecto; 3 fallo de entorno (126/127); el de la señal si se interrumpe.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
@@ -86,16 +87,95 @@ export function repeatCommand(id, template, times, seed = null) {
   return { command, loops }
 }
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+const LOAD_SETTLE_MS = 2000
+const LOAD_KILL_MS = 5000
+
+// Runs `load` (closing.repeatLoad) in its own process group while `fn` runs. The group is killed on every way out:
+// normal end, exception, SIGINT/SIGTERM/SIGHUP (SIGTERM, up to 5 s of grace, then SIGKILL). `fn` gets a handle:
+// `ended()` says whether the load stopped by itself. Before `fn` runs the load gets 2 s to settle: an exit with
+// 126/127 is an environment fault, any other exit means it does not keep the machine busy.
+// Returns `fn`'s value, or `{ exitCode, record: null, envFault?, loadFault? }` when the load or a signal stopped it.
+export async function withLoad(load, fn) {
+  let signalled = null
+  let child
+  let exitedWith = null
+  const onSignal = signal => {
+    signalled ??= signal
+    killGroup('SIGTERM')
+  }
+  const killGroup = signal => {
+    if (child?.pid === undefined) return
+    try {
+      process.kill(-child.pid, signal)
+    } catch {
+      // ESRCH: the group is already gone.
+    }
+  }
+  const groupAlive = () => {
+    try {
+      process.kill(-child.pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
+  for (const signal of signals) process.on(signal, onSignal)
+  const stopLoad = async () => {
+    killGroup('SIGTERM')
+    for (const deadline = Date.now() + LOAD_KILL_MS; groupAlive() && Date.now() < deadline;) await sleep(50)
+    if (groupAlive()) killGroup('SIGKILL')
+  }
+  try {
+    child = spawn('sh', ['-c', load], { detached: true, stdio: 'ignore' })
+    child.on('error', () => {
+      exitedWith ??= 127
+    })
+    child.on('exit', (code, signal) => {
+      exitedWith ??= code ?? 128 + (os.constants.signals[signal] ?? 0)
+    })
+    for (const deadline = Date.now() + LOAD_SETTLE_MS; Date.now() < deadline && signalled === null && exitedWith === null;) await sleep(50)
+    if (signalled !== null) return { exitCode: 128 + (os.constants.signals[signalled] ?? 0), record: null }
+    if (exitedWith !== null) {
+      if (ENV_FAULT_CODES.includes(exitedWith)) return { exitCode: exitedWith, record: null, envFault: true }
+      return { exitCode: 2, record: null, loadFault: true }
+    }
+    return await fn({ ended: () => exitedWith !== null, signalled: () => signalled })
+  } finally {
+    await stopLoad()
+    for (const signal of signals) process.off(signal, onSignal)
+  }
+}
+
+// Exits 2 with the `next:` line when the load ended at once; returns otherwise.
+export function exitOnLoadFault(result, name = 'repeat') {
+  if (!result.loadFault) return
+  console.error(`${name}: closing.repeatLoad ended at once`)
+  console.error('next: closing.repeatLoad ended at once; it must keep the machine busy until it is stopped')
+  process.exit(2)
+}
+
 // Ejecuta `command` `loops` veces y lo registra como una repetición. Una vuelta falla si el comando no sale con 0, si no
 // ejecutó ninguna prueba, si todas se saltaron (`skip` o `fixme`) o si trae un recuento `N flaky`; se para en la primera que falla. Si una vuelta se
 // interrumpe o sale con un código de `closing.notRunExitCodes`, no se registra nada y `record` es null.
-export async function repeatOnce({ id, command, loops, times, cwd, closing, seed = null }) {
+// With `load` (closing.repeatLoad) and a `js` or `playwright` id, the laps run under that load (see `withLoad`); the
+// record carries `load`, and `loadEnded: true` when the load stopped before the last lap (it then settles nothing).
+export async function repeatOnce({ id, command, loops, times, cwd, closing, seed = null, load = null }) {
+  if (load !== null && /^(?:js|playwright):/.test(id)) return withLoad(load, handle => runLaps({ id, command, loops, times, cwd, closing, seed, load, handle }))
+  return runLaps({ id, command, loops, times, cwd, closing, seed, load: null, handle: null })
+}
+
+async function runLaps({ id, command, loops, times, cwd, closing, seed, load, handle }) {
   const before = workingState(cwd)
   let laps = 0
   let seconds = 0
   let exitCode = 0
   let failedOutput = null
   for (let lap = 0; lap < loops; lap++) {
+    // A signal between two laps (no runShell running) stops the repetition too.
+    const caught = handle?.signalled() ?? null
+    if (caught !== null) return { exitCode: 128 + (os.constants.signals[caught] ?? 0), record: null }
     const result = await runShell(command, { cwd, env: cleanEnv() })
     // An environment fault (126/127) is not a verdict: nothing is recorded and the caller exits 3.
     if (!result.interrupted && ENV_FAULT_CODES.includes(result.exitCode)) return { exitCode: result.exitCode, record: null, envFault: true }
@@ -110,6 +190,7 @@ export async function repeatOnce({ id, command, loops, times, cwd, closing, seed
     laps++
   }
   const ok = failedOutput === null
+  const loadEnded = handle?.ended() === true
   const after = workingState(cwd)
   const record = {
     id: newRunId(),
@@ -127,7 +208,9 @@ export async function repeatOnce({ id, command, loops, times, cwd, closing, seed
     code: before.code,
     branch: before.branch,
     dirty: before.dirty || after.dirty || after.code !== before.code,
+    load,
   }
+  if (loadEnded) record.loadEnded = true
   if (seed !== null) record.seed = seed
   if (!ok) writeRunLog(cwd, record.id, failedOutput)
   return { exitCode, record: appendRun(runsFile(cwd), record) }
@@ -211,8 +294,9 @@ function requireRunnable(top, config) {
 // algo: en verde y sin cambios de código mientras corría (un verde `dirty` no salda nada).
 async function repeatAndReport({ id, command, loops, times, top, config, seed = null }) {
   console.log(`\n== repeat: ${id}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
-  const result = await repeatOnce({ id, command, loops, times, cwd: top, closing: config.closing, seed })
+  const result = await repeatOnce({ id, command, loops, times, cwd: top, closing: config.closing, seed, load: config.closing.repeatLoad })
   exitOnEnvFault(result)
+  exitOnLoadFault(result)
   const { exitCode, record } = result
   if (record === null) {
     console.log(`repeat: ${id} interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra`)
@@ -221,7 +305,8 @@ async function repeatAndReport({ id, command, loops, times, top, config, seed = 
   const uncounted = record.dirty ? ' (árbol con cambios de código: no cuenta para el cierre)' : ''
   console.log(`repeat: ${id} ${record.ok ? (record.dirty ? 'en verde pero no cuenta' : 'en verde') : 'en ROJO'}: ${record.passes} de ${record.times} (id ${record.id})${uncounted}`)
   if (!record.ok) console.log(`log: ${path.join(runsDir(top), 'logs', record.id + '.log')}`)
-  return { record, counted: record.ok && !record.dirty }
+  if (record.loadEnded) console.error('next: the load ended before the repetitions; rerun with a load that lasts')
+  return { record, counted: record.ok && !record.dirty && !record.loadEnded }
 }
 
 async function repeatId(args, top, config) {
@@ -258,7 +343,7 @@ async function repeatPending(args, top, config) {
   const { repeatTimes, maxRepeatIds } = config.closing
   const { records } = readRuns(runsFile(top))
   const state = workingState(top)
-  const ropts = { code: state.code, since, repeatTimes, maxRepeatIds, commands: config.commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 2 }
+  const ropts = { code: state.code, since, repeatTimes, maxRepeatIds, commands: config.commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 3, repeatLoad: config.closing.repeatLoad }
   const reds = unresolvedReds(records, ropts)
   const ids = pendingEntries(records, ropts)
   const others = reds.filter(r => r.block || r.flaky)
