@@ -7,6 +7,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { markers } from './lib/markers.mjs'
+import './lib/test-git-env.mjs'
 import {
   closedRowFindings,
   nextMilestone,

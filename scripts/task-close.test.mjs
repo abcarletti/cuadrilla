@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { codeHash } from './lib/runs.mjs'
 import { mergeTree } from './merge-check-guard.mjs'
+import './lib/test-git-env.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const CHECK = 'npm run check'

@@ -8,6 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { OPENCODE_STATUS, OPENCODE_WORKER_PREFIX, claudeTemplate } from './lib/executors-known.mjs'
+import './lib/test-git-env.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const INSTALL = path.join(scriptsDir, 'install.mjs')

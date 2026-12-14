@@ -12,6 +12,7 @@ import { codeHash } from './lib/runs.mjs'
 import { HOOK_LINE, ensureHookLine } from './lib/hooks.mjs'
 import { GITIGNORE_ENTRIES } from './lib/install-plan.mjs'
 import { mergeTree } from './merge-check-guard.mjs'
+import './lib/test-git-env.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const templates = path.join(here, '..', 'templates', 'hooks')

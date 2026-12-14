@@ -6,6 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import './lib/test-git-env.mjs'
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'measure.mjs')
 const hasSqlite = await import('node:sqlite').then(() => true, () => false)

@@ -6,6 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { acquire, holder, isDescendantOf, lockDir, release, repoKey } from './lock.mjs'
+import './test-git-env.mjs'
 
 function tmpRepo(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-locktest-')))
