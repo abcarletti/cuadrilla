@@ -14,7 +14,7 @@ problem. Nothing merges with a high or medium finding open.
 - Clock limit: {{deadline}}. Limits: {{limits}}.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
-**Read first.** The project's `AGENTS.md` whole and its stack skills; the task's section of the plan; the diff;
+**Read first.** The project's `AGENTS.md` whole; the task's section of the plan; the diff;
 `{{cuadrilla}}/method/review.md`. You did not write this code and you do not trust its report: check in the code and by
 running.
 

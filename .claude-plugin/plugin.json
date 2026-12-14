@@ -1,6 +1,6 @@
 {
   "name": "cuadrilla",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A tool-agnostic way of working with several coding agents: a lead, workers and independent reviewers, with mechanical guards and shared state in .coordinacion/.",
   "author": {
     "name": "Angel Bolado Carletti"

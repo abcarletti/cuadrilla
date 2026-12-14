@@ -23,11 +23,6 @@ that makes something it says obsolete: `estado.md` at each merge, `decisiones.md
 the map changes, `pendientes.md` when postponing something. Never a note like "see conversation". The general methodology
 (roles, milestone cycle, guards) is in the cuadrilla method, whose path each brief quotes.
 
-## Cuadrilla stack
-Cuadrilla stack guides that apply when working here (chosen by `/cuadrilla:init` from what it detects;
-options: `stack-go`, `stack-expo-rn`, `stack-nextjs`, `stack-nestjs`):
-- <<`stack-...`: for which area or directory>>
-
 ## Before starting a task
 1. Read `.coordinacion/estado.md`, `arquitectura.md` and `negocio.md`, the spec (at least the sections that affect your task) and your milestone's plan.
 2. Always work in your own worktree at `../<<project>>-worktrees/<branch>/`, never in the main tree.
@@ -64,8 +59,8 @@ They come from `.coordinacion/cuadrilla.json`; if they change there, they are ch
 - Dependencies: nothing unused, no development dependency in production; each new dependency is justified in the review.
 
 ## Interface design (required in any task that touches UI)
-If the project has no UI, delete this section. If the UI is mobile, the `stack-expo-rn` skill applies (simulator
-instead of browser).
+If the project has no UI, delete this section. If the UI is mobile, iOS simulator and Android emulator instead
+of a browser (<<how to start them>>).
 - Read `PRODUCT.md` (what the product is and who it is for) and `DESIGN.md` (the visual world decided) before writing a
   component. If your task needs something `DESIGN.md` does not cover, `DESIGN.md` is extended first, never is a
   style improvised in the component.

@@ -15,7 +15,7 @@ the one who notices.
 - Clock limit: {{deadline}}. Limits: {{limits}}.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
-**Read first.** The project's `AGENTS.md` whole and its stack skills (the mobile ones say how to start the simulator);
+**Read first.** The project's `AGENTS.md` whole (it says how to start the app or the simulator);
 `PRODUCT.md` and `DESIGN.md` whole; for a task, its section and the diff; `{{cuadrilla}}/method/design.md` and
 `{{cuadrilla}}/method/review.md`; impeccable's design guidance.
 

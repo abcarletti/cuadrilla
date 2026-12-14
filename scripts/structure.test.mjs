@@ -89,10 +89,8 @@ test('no Claude-specific terms in the method', () => {
   assert.deepEqual(claudeOffenders(walk(path.join(skillsDir, 'cuadrilla'))), [])
 })
 
-test('no Claude-specific terms in the stack skills', () => {
-  const stacks = fs.readdirSync(skillsDir).filter(n => n.startsWith('stack-'))
-  assert.ok(stacks.length > 0)
-  assert.deepEqual(claudeOffenders(stacks.flatMap(n => walk(path.join(skillsDir, n)))), [])
+test('the plugin ships no technology-specific skills', () => {
+  assert.deepEqual(fs.readdirSync(skillsDir).filter(n => n.startsWith('stack-')), [])
 })
 
 test('no Claude-specific terms in the adapters', () => {
@@ -105,7 +103,7 @@ test('the manifests carry a single version', () => {
   assert.equal(new Set(Object.values(readVersions(root))).size, 1)
 })
 
-// The English templates mirror the Spanish ones, with no Spanish left in them or in the stack skills.
+// The English templates mirror the Spanish ones, with no Spanish left in them.
 const SPANISH_MARKERS = /disparador|apertura de|\*\*Hecho\*\*|en cierre/
 const ACCENTS = /[áéíóúñ¿¡]/
 
@@ -119,9 +117,9 @@ test('templates/en/coordinacion has the same files as templates/coordinacion, an
   for (const name of ['AGENTS.md', 'PRODUCT.md']) assert.ok(fs.existsSync(path.join(root, 'templates', 'en', name)), name)
 })
 
-test('the English templates and the stack skills have no Spanish accents or markers', () => {
-  const files = [...walk(path.join(root, 'templates', 'en')), ...fs.readdirSync(skillsDir).filter(n => n.startsWith('stack-')).flatMap(n => walk(path.join(skillsDir, n)))]
-  assert.ok(files.length > 10)
+test('the English templates have no Spanish accents or markers', () => {
+  const files = walk(path.join(root, 'templates', 'en'))
+  assert.ok(files.length > 5)
   for (const f of files) {
     const text = fs.readFileSync(f, 'utf8')
     assert.ok(!ACCENTS.test(text), `${path.relative(root, f)} has Spanish accents`)

@@ -14,7 +14,7 @@ cheapest point.
 - Clock limit: {{deadline}}. Limits: {{limits}}.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
-**Read first.** The project's `AGENTS.md` whole and its stack skills; `.coordinacion/` (`estado.md`, `decisiones.md`,
+**Read first.** The project's `AGENTS.md` whole; `.coordinacion/` (`estado.md`, `decisiones.md`,
 `arquitectura.md`, `negocio.md`); the plans; the spec sections they cite; of the code, only the files, signatures and
 APIs the plans name, by line ranges; `{{cuadrilla}}/method/work.md` and
 `{{cuadrilla}}/method/cycle.md` §1. On a second pass, or after
