@@ -204,13 +204,20 @@ test('greenCheckFor picks the last valid record', () => {
   assert.equal(greenCheckFor({ code: 'none', records, checkCommand: 'cmd' }), null)
 })
 
-test('checkGreenFor answers from the run memory and the configured check command', t => {
+test('checkGreenFor answers from the run memory and the check command of the given tree', t => {
   const dir = withRepo(t)
-  assert.equal(checkGreenFor('abc', dir), false)
+  assert.equal(checkGreenFor('abc', 'develop', dir), false)
   record(dir, { code: 'abc', command: 'make check' })
-  assert.equal(checkGreenFor('abc', dir), false)
+  assert.equal(checkGreenFor('abc', 'develop', dir), false)
   record(dir, { code: 'abc' })
-  assert.equal(checkGreenFor('abc', dir), true)
+  assert.equal(checkGreenFor('abc', 'develop', dir), true)
+  git(dir, 'checkout', '-q', '-b', 'chore/check')
+  write(dir, '.coordinacion/cuadrilla.json', JSON.stringify({ ...CONFIG, commands: { ...CONFIG.commands, check: 'make check' } }))
+  commit(dir, 'chore: check')
+  record(dir, { code: 'def' })
+  assert.equal(checkGreenFor('def', 'chore/check', dir), false)
+  record(dir, { code: 'def', command: 'make check' })
+  assert.equal(checkGreenFor('def', 'chore/check', dir), true)
 })
 
 // `--index` judges the index: what `git write-tree` would commit.
@@ -324,9 +331,21 @@ test('--branch: a branch that changes commands.check is judged with the check co
   const old = guardRun(dir, '--branch', 'feat/x')
   assert.equal(old.status, 1, old.stdout)
   assert.match(old.stderr, /no green check/)
+  assert.match(old.stderr, /\nnext: .*\n$/)
   record(dir, { code, command: NEW_CHECK })
   const r = guardRun(dir, '--branch', 'feat/x')
   assert.equal(r.status, 0, r.stderr)
+  const change = `merge-check-guard: this merge changes commands.check from ${JSON.stringify(CHECK)} to ${JSON.stringify(NEW_CHECK)}; the green must be of the new one and the review must accept it\n`
+  assert.equal(r.stderr, change)
+  assert.ok(old.stderr.startsWith(change))
+})
+
+test('--branch: a merge that keeps commands.check prints no command change', t => {
+  const dir = withRepo(t)
+  record(dir, { code: mergedCode(dir) })
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
 })
 
 test('--branch: a merged tree with an invalid cuadrilla.json falls back to the check command of the base', t => {
@@ -349,4 +368,5 @@ test('--index: a merge that changes commands.check is judged with the check comm
   record(dir, { code, command: NEW_CHECK })
   const r = guardRun(dir, '--index')
   assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, /changes commands\.check from "npm run check" to "node \.coordinacion\/scripts\/run-with-deadline\.mjs 600 -- npm run check"/)
 })

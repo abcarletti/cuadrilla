@@ -60,7 +60,12 @@ anything else counts as code after the close and blocks the next opening (`evide
    `run-with-deadline`, every use of it in `cuadrilla.json` becomes `node .coordinacion/scripts/run-with-deadline.mjs`
    (installed by this same branch). It is a `.coordinacion/` edit, so it belongs here, not in a task. Until the first
    task of the next milestone moves the rest, run checks through `run.mjs`, not through the old Makefile targets: the
-   new locks do not exclude the old ones.
+   new locks do not exclude the old ones. If `commands.check` is a wrapper such as `make check` that calls the old
+   `run-with-deadline`, write here what the target runs, e.g. `node .coordinacion/scripts/run-with-deadline.mjs 900 --
+   npm run check`; the Makefile itself moves in the first task. Your own hook guards (e.g. `.githooks/*` calling
+   `scripts/merge-check-guard.mjs`) stay active for this merge and may want a green with the old command: if one
+   refuses, never bypass it with `--no-verify`; leave `commands.*` as they were here and change them in the first task,
+   in the same commit that removes those calls.
 
 Then commit the update branch, run `node .coordinacion/scripts/run.mjs check` in the worktree, merge with your
 go-ahead and run `doctor` again. Sessions cannot push (the denied list): the owner or the lead pushes by hand.
@@ -70,8 +75,9 @@ go-ahead and run `doctor` again. Sessions cannot push (the denied list): the own
 These change code (hooks, Makefile, CI, own scripts), so they go in a task of the next milestone, after
 `open-milestone`, reviewed and merged with `task-close` like any other:
 
-1. **The rest of `run-with-deadline`, all at once.** Point the Makefile, CI and the hooks to
-   `node .coordinacion/scripts/run-with-deadline.mjs` in one commit and delete the own `run-with-deadline`. The new
+1. **The rest of `run-with-deadline`, all at once.** Point the Makefile, CI and the hooks (and `commands.*`, if they
+   stayed as they were in the update branch) to `node .coordinacion/scripts/run-with-deadline.mjs` in one commit and
+   delete the own `run-with-deadline`. The new
    locks are per repository and do not exclude the old ones, so a mix lets two checks run at once.
 2. **Remove the guards 1.0 replaces.** Take out of your own hooks the calls to guards the cuadrilla hook now runs
    (the installer warns when a hook calls `merge-lock-guard` or `merge-check-guard`), and delete those scripts.
