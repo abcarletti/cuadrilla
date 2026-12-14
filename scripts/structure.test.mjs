@@ -4,6 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { CODEX_KNOWN_LIMITS, OPENCODE_STATUS } from './lib/executors-known.mjs'
 import { METHOD_BEGIN, METHOD_END, METHOD_TEXT } from './lib/agents-md.mjs'
 import { installableScripts } from './lib/install-plan.mjs'
 import { readVersions } from './version.mjs'
@@ -156,4 +157,25 @@ test('no installed script passes an unknown command as a literal to a child_proc
   const scripts = path.join(root, 'scripts')
   const offenders = installableScripts(scripts).flatMap(f => literalBinaries(fs.readFileSync(path.join(scripts, f), 'utf8')).map(b => `${f}: ${b}`))
   assert.deepEqual(offenders, [])
+})
+
+// The support matrix of the README follows the code.
+const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8')
+const matrixRow = tool => readme.split('\n').find(l => l.startsWith(`| ${tool} |`)) ?? ''
+
+test('the README support matrix has the columns and states the code gives', () => {
+  assert.ok(readme.includes('| Tool | As the lead | As a worker or reviewer | State | Checked |'))
+  assert.match(matrixRow('Claude Code'), /\| verified \|/)
+  assert.ok(matrixRow('opencode').includes(`| ${OPENCODE_STATUS} |`), `opencode row must say ${OPENCODE_STATUS}`)
+  assert.ok(matrixRow('Codex').includes('| experimental |'))
+})
+
+test('the README carries every known limit of the Codex adapter and links the command reference', () => {
+  for (const limit of CODEX_KNOWN_LIMITS) assert.ok(readme.includes(limit), `README lacks: ${limit}`)
+  assert.ok(readme.includes('docs/reference/cli.md'))
+})
+
+test('AGENTS.md names adapters/, examples/ and docs/reference/', () => {
+  const agents = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')
+  for (const dir of ['adapters/', 'examples/', 'docs/reference/', 'usage-claude.mjs']) assert.ok(agents.includes(dir), dir)
 })

@@ -102,15 +102,30 @@ desktop. `attention.mjs list` and `clear --index <n>` manage it.
 
 ## Permissions without supervision
 
-Sessions run unattended, and the denied list travels in each executor's launch command (the template in
-`executors-known.mjs`; for Codex, in its user rules), not in a project settings file: a project rule would also bind
-the lead and the owner.
+Sessions run unattended, so the denied list travels in each executor's launch command, not in a project settings file:
+a project rule would also bind the lead and the owner. Everywhere the same three tiers apply:
 - allowed: editing and running commands inside the worktree;
 - denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`; the lead or the owner pushes;
 - anything else: ask, and the heartbeat reports the session as `waiting-permission`.
+
+How each tool enforces them:
+- **Claude Code** (verified): the denied list is `--disallowedTools` in the template's command.
+- **opencode** (experimental): the command starts with a fixed prefix that loads the worker's permissions from
+  `encargos/opencode-worker.json` and sets `OPENCODE_DISABLE_PROJECT_CONFIG=1`, so the project's `opencode.json` cannot
+  reorder or undo them; with no file, everything is denied. The file denies the commands above, edits to the brief and
+  to the method's skills, and any directory outside the worktree (the brief and the skills stay readable); the commands
+  that may hide a denied one, and web access, ask. `pick` and `command` write it at launch. The owner's global
+  configuration still loads: `probe` checks the result on this machine. That the `edit` denials hold on absolute paths
+  is unproven; the unchanged hash of the brief after a real run is the proof. `opencode run` exits 0 even when the
+  model call fails: judge a worker by its branch (`task-verify.mjs`), not by its exit code.
+- **Codex** (experimental, from the documentation): the sandbox is `workspace-write` with approval on request, and the
+  denials live in `~/.codex/rules/cuadrilla.rules` (written by `adapter-install`). Two limits: `--add-dir '<main>/.git'`
+  lets a worker write `.git/config` and `.git/hooks`, which can switch off the hook guards; and the rules sit in the
+  user layer, so they also block the owner's own `git push` in every Codex session.
+
 The lists match command prefixes: best effort, not a sandbox (a shell script can get past them).
 The real backstop is that workers have no push credentials, branch protection on the remote, and the merge guards.
-Executors marked `experimental` (opencode and Codex for now) are not picked unless `executors.allowed` names them;
+Executors marked `experimental` are not picked unless `executors.allowed` names them;
 `doctor.mjs` warns about a `claude` template that lacks the list and an opencode one without its worker prefix, which
 `pick` never chooses and `command` refuses.
 Permission checks are never switched off. Folder trust for the project and its worktrees folder is settled before

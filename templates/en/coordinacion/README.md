@@ -105,7 +105,8 @@ guards) is in the cuadrilla method; only what is specific to the project lives h
 | `node .coordinacion/scripts/pendientes-check.mjs [--opening <H#>] [--closing <H#>] [--touching <base>...<branch>]` | The entries of `pendientes.md` that step triggers |
 | `node .coordinacion/scripts/task-verify.mjs --branch <branch> --base <sha>` | The branch has commits and its worktree is clean; run before believing a `DONE` |
 | `node .coordinacion/scripts/run-with-deadline.mjs [--lock <name> [--wait <s>]] <seconds> <command>` | Launches a command with a deadline and, if asked, with a lock (`check`, `e2e`, `merge`, `smoke`) |
-| `node .coordinacion/scripts/doctor.mjs` · `executors.mjs` · `attention.mjs` | Diagnosis of the machine and the project · executor registry (`detect`, `pick`, `record`) · notices for the owner (`add`, `list`, `clear`) |
+| `node .coordinacion/scripts/doctor.mjs` · `executors.mjs` · `attention.mjs` | Diagnosis of the machine and the project · executor registry (`detect`, `probe`, `pick`, `record`, `command`) · notices for the owner (`add`, `list`, `clear`) |
+| `node .coordinacion/scripts/measure.mjs (--milestone <H#> \| --since <date> [--until <date>])` | What a milestone cost: API-equivalent dollars, tokens and hours per role and model, from the session logs (read only) |
 | `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agent> \| --exit-on-stale --as <name>)... [--branch <branch>]... [--once]` | Heartbeat with no model session: warns about task branches with no activity for `heartbeat.staleMinutes`; it only writes its state in `<git common dir>/cuadrilla/`. It is a long-running process: without `--once` it makes one pass every `heartbeat.everyMinutes` and does not end |
 
 Exit codes: 0 fine, 1 failed check, 2 wrong usage or state; 3 environment failure, 75 lock busy and

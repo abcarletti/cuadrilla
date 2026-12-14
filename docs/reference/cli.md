@@ -1,0 +1,429 @@
+# Command reference
+
+Every script of `scripts/`, with its usage as in the header of the script, what it does, its exit codes and where it
+runs. Scripts marked `.coordinacion/scripts/` are copied into each project by `install.mjs`, so they run without the
+plugin; the ones marked `cuadrilla copy only` run from the clone or the plugin folder (`INSTALL_ONLY` in
+`scripts/lib/install-plan.mjs`). Unless said otherwise, a refusal ends with a `next:` line on stderr.
+
+Common exit codes: 0 done, 1 a check failed, 2 wrong usage or state, 3 environment fault (a command that exited 126 or
+127), 75 a lock stayed busy, 124 a deadline ran out. A script interrupted by a signal exits with its code (129, 130,
+143) and records nothing.
+
+`scripts/structure.test.mjs`, `scripts/examples.test.mjs` and the other `*.test.mjs` files are tests, not commands.
+
+## adapter-install.mjs
+
+```
+node scripts/adapter-install.mjs --tool opencode|codex [--dry-run] [--json]
+```
+
+Installs the adapter of opencode or Codex in the owner's home folder, from this clone: links `~/.agents/skills/cuadrilla`
+and the `stack-*` skills, writes the `cuadrilla-init` and `cuadrilla-siguiente` skills, and adds the opencode commands
+`/cuadrilla-init` and `/cuadrilla-siguiente` or the Codex rules file `cuadrilla.rules`. A destination that exists and
+is not ours is never touched. Run it once per machine and tool, and again after every update of the clone.
+
+Exit codes: 0 done, 1 some destination kept, 2 usage error.
+
+Installed: cuadrilla copy only.
+
+## attention.mjs
+
+```
+node .coordinacion/scripts/attention.mjs add --kind question|blocked --from <who> --text "<text>"
+node .coordinacion/scripts/attention.mjs list
+node .coordinacion/scripts/attention.mjs clear --index <n>
+```
+
+Keeps the owner's attention list in `.coordinacion/ATENCION.md` (machine state, in the main tree even from a worktree)
+and sends a desktop notification on `add` (`CUADRILLA_NO_NOTIFY=1` turns it off). `list` numbers entries from 1;
+`clear` removes one.
+
+Exit codes: 0 ok, 2 wrong usage or state.
+
+Installed: `.coordinacion/scripts/`.
+
+## clean-check.mjs
+
+```
+node .coordinacion/scripts/clean-check.mjs [--allow <path>]...
+```
+
+Fails if worktrees or local branches remain that are not allowed: the base branch, the branches of `keepBranches` with
+their worktrees, and the worktrees of `--allow`. It prints one finding per line, or `limpio`, and never deletes
+anything.
+
+Exit codes: 0 clean, 1 leftovers, 2 wrong usage or configuration.
+
+Installed: `.coordinacion/scripts/`.
+
+## close-milestone.mjs
+
+```
+node .coordinacion/scripts/close-milestone.mjs --milestone <H>
+```
+
+Closes a milestone: runs the closing gates and checks in order (clean, skipped tests, check, full e2e, stress up to
+`closing.minGreenRuns` greens, repetitions of pending tests, `closing.adverseClock`, quiet check), records each run,
+and only if everything passes commits the v2 evidence and the `CERRADO` line of `estado.md`. Run it in the main tree,
+clean and on the base branch, with the milestone open.
+
+Exit codes: 0 done; 1 a check failed or something is left unsettled; 2 usage, configuration, wrong tree or branch,
+milestone not open or already closed, or forbidden variables; the signal code if a run was interrupted or exited with
+a `closing.notRunExitCodes` code (nothing is recorded); 3 environment fault (126 or 127; nothing is recorded).
+
+Installed: `.coordinacion/scripts/`.
+
+## doctor.mjs
+
+```
+node scripts/doctor.mjs --project <dir> [--json]
+```
+
+Checks that this machine and a project are ready: Node, git, `cuadrilla.json`, the installed version, hooks, guards
+edited by hand, the executor registry (each opencode executor with its worker prefix, each claude executor with its
+denials), `hc`, the opencode and Codex adapters, folder trust and `--no-ff`. It reads only and never writes. Each
+result is `ok`, `warn` or `fail`; anything not `ok` has a `next:` line.
+
+Exit codes: 0 no `fail`, 1 some `fail`, 2 usage error.
+
+Installed: cuadrilla copy only.
+
+## evidence-check.mjs
+
+```
+node .coordinacion/scripts/evidence-check.mjs
+```
+
+Rejects a `DONE`, `CERRADO`, `ABIERTO` or `REABIERTO` line of `estado.md` without versioned evidence and the commit of
+the script that writes it, code after a closing, and a red run on the code of a current closing. It is hooked into the
+project's check. It prints `evidencias: N líneas comprobadas` when it passes.
+
+Exit codes: 0 ok, 1 an error per line (also an invalid configuration, or a marker missing or repeated).
+
+Installed: `.coordinacion/scripts/`.
+
+## executors.mjs
+
+```
+node .coordinacion/scripts/executors.mjs detect [--dry-run]
+node .coordinacion/scripts/executors.mjs list [--json]
+node .coordinacion/scripts/executors.mjs pick --role <role> --level <level> --type <type> --milestone <H> [--task <t>]
+    [--implemented-by <id>/<model>] [--brief <absolute path>] [--override "<reason>"] [--json]
+node .coordinacion/scripts/executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m>
+    --level <n> --type <type> [--of <id>] [--status open|green|red|env-fault] [--first-try true|false]
+    [--findings high=N,medium=N,low=N] [--minutes N] [--cost-usd N] [--reason "<text>"]
+    [--branch <branch>] [--worktree <absolute path>]
+node .coordinacion/scripts/executors.mjs probe [--executor <id>] [--json]
+node .coordinacion/scripts/executors.mjs command --executor <id> --level <n> --brief <absolute path>
+```
+
+The executor registry (`executors.json` in `CUADRILLA_CONFIG_DIR`, `$XDG_CONFIG_HOME/cuadrilla` or
+`~/.config/cuadrilla`) and the computed dispatch. `detect` creates and updates the registry; `list` shows it; `pick`
+chooses an executor and model for a role, level and type and prints the filled command; `record` writes the
+assignment to `.coordinacion/asignaciones.jsonl` in the main tree; `probe` checks each executor without calling a
+model (binary, version, command shape, listed models, resolved worker permissions) and records the result; `command`
+fills the command of an executor chosen otherwise. For an opencode executor, `pick --brief` and `command` also write
+the worker's permissions file into `.coordinacion/encargos/`.
+
+Exit codes: 0 ok, 1 the policy refuses, nothing fits, a probe failed or `detect` wrote nothing, 2 usage or state error.
+
+Installed: `.coordinacion/scripts/`.
+
+## heartbeat.mjs
+
+```
+node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> | --herdr <agent> | --exit-on-stale --as <name>)...
+    [--branch <branch>]... [--once]
+```
+
+A heartbeat that costs no tokens: it reports task branches that stopped (no commits for `heartbeat.staleMinutes`) and
+the state of the Herdr terminals labelled `cuadrilla.task` (`working`, `waiting-permission`, `stalled`, `zombie`).
+Targets can be repeated and combined; `--as` is required with `--exit-on-stale` and valid only with it. It never
+touches the repository. An escalation left unattended for `heartbeat.repeatMinutes` goes to `ATENCION.md`.
+
+Exit codes: 0 done or nothing stopped, 1 with `--exit-on-stale` and stopped branches, 2 usage or wrong state.
+
+Installed: `.coordinacion/scripts/`.
+
+## hook.mjs
+
+```
+node .coordinacion/scripts/hook.mjs pre-commit|pre-merge-commit
+```
+
+The dispatcher of the git hooks. `pre-merge-commit` runs the merge lock guard and then the merge check guard on the
+index. `pre-commit` runs the merge lock guard, the merge check guard when a merge is being finished, and, in the main
+tree on the base branch, refuses a commit that changes code while no milestone is open (the installer's own commit is
+exempt). Without `.coordinacion/cuadrilla.json` it exits 0.
+
+Exit codes: 0 the commit goes on, 1 refused, 2 usage or error.
+
+Installed: `.coordinacion/scripts/`.
+
+## install.mjs
+
+```
+node scripts/install.mjs --project <dir> [--update] [--dry-run] [--json] [--skip-hooks] [--opencode [--ui]] [--language es|en]
+```
+
+Installs cuadrilla into a project or updates it: copies the guards to `.coordinacion/scripts/`, installs and links the
+hooks, adds the machine-state files to `.gitignore`, copies the templates of a new setup (`--language` picks Spanish or
+English; new setups only) or adds only the missing keys of `cuadrilla.json`, adds the method block to `AGENTS.md`,
+with `--opencode` adds `$schema` (and with `--ui` the Playwright MCP server) to `opencode.json`, writes
+`cuadrilla-lock.json` and sets `branch.<base>.mergeoptions` to `--no-ff`. A file edited by hand is kept and reported.
+Nothing is committed. `--update` refuses while a milestone is open or the main tree is off its base branch.
+
+Exit codes: 0 done, 1 done but some files were kept (edited by hand, or an opencode file it cannot edit), 2 refused or
+usage error.
+
+Installed: cuadrilla copy only.
+
+## measure.mjs
+
+```
+node .coordinacion/scripts/measure.mjs (--milestone <H> | --since <date> [--until <date>])
+    [--sources claude,opencode] [--claude-dir <dir>] [--opencode-db <file>] [--prices <file>] [--json]
+```
+
+Reports what a milestone or a date window cost, from the session logs of the tools: API-equivalent dollars, tokens and
+hours per role and per executor and model. Sessions are attributed through the `worktree` of the assignments; the logs
+of subagents count under the role `subagent`. A model without price data is `unpriced` and makes the totals partial; a
+price of 0 (free models) counts as $0. It reads only. `--help` prints the usage and exits 0.
+
+Exit codes: 0 ok, 2 usage, not a git repository or milestone never opened, 3 every requested source failed for the
+environment.
+
+Installed: `.coordinacion/scripts/`.
+
+## merge-check-guard.mjs
+
+```
+node .coordinacion/scripts/merge-check-guard.mjs --branch <branch> | --index
+```
+
+A task merges into the base branch only if there is a green, clean `check` with the configured command on the code the
+merge will leave. `--branch` is used by `task-close` inside the `merge` lock; `--index` by the `pre-merge-commit` hook.
+A change to the guards, the hooks or the check command needs a green check even when it touches no other code.
+
+Exit codes: 0 ok or not applicable, 1 no green check or a conflict, 2 usage or error.
+
+Installed: `.coordinacion/scripts/`.
+
+## merge-lock-guard.mjs
+
+```
+node .coordinacion/scripts/merge-lock-guard.mjs
+```
+
+Refuses a commit on the base branch of the main tree while another process holds the `merge` lock. Commits on task
+branches and in linked worktrees are never refused, and it lets through whoever descends from the lock's owner.
+
+Exit codes: 0 lets the commit through, 1 refuses.
+
+Installed: `.coordinacion/scripts/`.
+
+## open-milestone.mjs
+
+```
+node .coordinacion/scripts/open-milestone.mjs --milestone <H>
+```
+
+Writes the `<H> ABIERTO` line of `estado.md` with its evidence in its own commit; from then on the strict closing rules
+apply. It first runs `pendientes-check --opening <H>`. Run it in the main tree, clean and on the base branch, before
+creating the task branches.
+
+Exit codes: 0 done, 1 code after a current closing or milestone lines out of the order of their commits, 2 usage,
+configuration, tree, branch or milestone state.
+
+Installed: `.coordinacion/scripts/`.
+
+## pendientes-check.mjs
+
+```
+node .coordinacion/scripts/pendientes-check.mjs [--opening <H>] [--closing <H>] [--touching <base>...<branch>] [--dir <dir>]
+```
+
+Fails on expired entries of `pendientes.md`: one naming a milestone already closed, or whose trigger is the opening of
+a milestone already opened. `--opening` treats the milestone as about to open, `--closing` as about to close;
+`--touching` only reports the entries whose trigger touches the diff (exit 0), for the coordinator before each review.
+`--dir` is the folder of the state files (default `.coordinacion`).
+
+Exit codes: 0 ok, 1 findings, 2 usage or missing files.
+
+Installed: `.coordinacion/scripts/`.
+
+## quiet-check.mjs
+
+```
+node .coordinacion/scripts/quiet-check.mjs
+```
+
+Checks that nobody else is working: no tests, builds or guards of another worktree while a milestone close runs.
+`close-milestone` runs it before the runs and right after; `commands.quietCheck` replaces it. Takes no arguments.
+
+Exit codes: 0 quiet, 1 work in progress, 2 invalid configuration.
+
+Installed: `.coordinacion/scripts/`.
+
+## reopen-milestone.mjs
+
+```
+node .coordinacion/scripts/reopen-milestone.mjs --milestone <H>
+```
+
+Reopens a closed milestone: writes the `<H> REABIERTO` line with its evidence (the code that entered after the close
+and the unexplained reds) in its own commit. Run it in the main tree, clean and on the base branch.
+
+Exit codes: 0 done, 1 nothing to reopen or milestone lines out of the order of their commits, 2 usage, configuration,
+tree, branch or milestone state.
+
+Installed: `.coordinacion/scripts/`.
+
+## repeat.mjs
+
+```
+node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>] [--seed <n>] [--command "<command>"]
+node .coordinacion/scripts/repeat.mjs --pending --milestone <H> [--list]
+```
+
+Repeats a test N times, or the tests a milestone still owes, and records it as a repetition in the run memory. A red is
+settled only by a green repetition on the closing code (with `closing.repeatLoad` for `js` and `playwright` ids). The
+command comes from the `repeat.<runner>` template of `cuadrilla.json`; `--command` is accepted only when the runner
+has no template. `--seed` fills `{seed}`; `--list` with `--pending` only lists.
+
+Exit codes: 0 done, 1 the repetition failed, did not count (the code changed while it ran) or something is pending, 2
+usage, configuration, forbidden variables, dirty tree or wrong state, 3 environment fault, the signal code if
+interrupted.
+
+Installed: `.coordinacion/scripts/`.
+
+## run-with-deadline.mjs
+
+```
+node .coordinacion/scripts/run-with-deadline.mjs [--lock <name> [--wait <seconds>]] <seconds> <command> [args...]
+```
+
+Runs a command with a hard deadline, in its own process group and without stdin; when the deadline expires the whole
+group is killed. With `--lock` a lock shared by the worktrees of the repository is taken (`--wait` polls a busy lock
+instead of exiting 75). On macOS it keeps the machine awake. It always prints `duration:` on stderr.
+
+Exit codes: the child's (or 128 plus the signal), 124 the deadline expired, 75 the lock is busy or the wait ran out, 2
+wrong usage, 127 the command could not be launched.
+
+Installed: `.coordinacion/scripts/`.
+
+## run.mjs
+
+```
+node .coordinacion/scripts/run.mjs check|e2e|e2e-task|stress
+```
+
+Runs a command of `cuadrilla.json` (`commands.<type>`; `e2e-task` expands `commands.e2eTask` for the merge that is
+HEAD) and records it in the run memory with the code it ran on. It refuses an unknown type, a command set to null and
+the variables of `closing.forbiddenEnv`. A green with a flaky test is recorded as red; a green more than 3 times slower
+than the median of the last 5 is recorded as `suspect`.
+
+Exit codes: 0 green; 1 red; 2 usage, configuration or forbidden variables (`e2e-task` outside a merge); 3 environment
+fault (126 or 127, not recorded); the signal code or a `closing.notRunExitCodes` code if interrupted (not recorded).
+
+Installed: `.coordinacion/scripts/`.
+
+## runs.mjs
+
+```
+node .coordinacion/scripts/runs.mjs status
+node .coordinacion/scripts/runs.mjs explain --run <id> --reason <text>
+```
+
+Queries and annotates the run memory. `status` shows the current code, its greens and the unexplained reds; `explain`
+adds a note to a red, valid only for an environment fault, a test that no longer exists or an abandoned branch.
+
+Exit codes: 0 done, 2 usage or wrong state.
+
+Installed: `.coordinacion/scripts/`.
+
+## skip-check.mjs
+
+```
+node .coordinacion/scripts/skip-check.mjs [--print]
+```
+
+A static scan of the test files: any `.only` fails, skips are compared with `tests.expectedSkips`, and retries enabled
+in a Vitest or Playwright configuration or per test fail. With `--print` it prints the current map (path to skips) as
+JSON, ready for `tests.expectedSkips`. It changes nothing.
+
+Exit codes: 0 everything matches, 1 a check failed, 2 usage or wrong state.
+
+Installed: `.coordinacion/scripts/`.
+
+## task-close.mjs
+
+```
+node .coordinacion/scripts/task-close.mjs --task "BACKEND TASK B9" --milestone H2 --branch <branch> --title "<title>" [--dry-run]
+```
+
+Closes a reviewed task in one command, under the `merge` lock: preflight, merge check guard, `git merge --no-ff` with
+the subject `task-done` expects, removal of the task worktree and branch, and `task-done`. If the lock is busy it
+waits up to `TASK_CLOSE_LOCK_WAIT_SECONDS` (3600). A conflict is aborted without touching anything. `--dry-run` prints
+the steps and writes nothing.
+
+Exit codes: 0 done; 1 no green check, conflict or a `task-done` check failed; 2 usage or wrong state; 75 the merge
+lock stayed busy; otherwise the code of `task-done`.
+
+Installed: `.coordinacion/scripts/`.
+
+## task-done.mjs
+
+```
+node .coordinacion/scripts/task-done.mjs --task "BACKEND TASK B9" [--sha <merge>] [--covered-by "<other task>"]
+```
+
+Right after the merge, in the main tree on the base branch, writes the evidence and the `<task> DONE` line of
+`estado.md` in its own commit. If the task touches `e2eTriggers` paths it first runs `commands.e2eTask`. `--sha`
+records an earlier merge that was left without `DONE`; `--covered-by` records a task whose red e2e was fixed by a later
+task that already has its `DONE`.
+
+Exit codes: 0 done; 1 a check failed, or the e2e to reuse is missing, or the other task has no later `DONE`; 2 usage,
+configuration, a branch that is not the base, forbidden variables, wrong or dirty tree, or HEAD (or `--sha`) is not the
+merge; 3 environment fault (the e2e exited 126 or 127; nothing is written); the e2e's code if interrupted.
+
+Installed: `.coordinacion/scripts/`.
+
+## task-merge.mjs
+
+```
+node .coordinacion/scripts/task-merge.mjs --task "BACKEND TASK B9" --milestone H2 --branch <branch> --title "<title>" [--dry-run]
+```
+
+Deprecated alias of `task-close.mjs`, kept for one release cycle: same arguments; it warns on stderr and delegates.
+
+Exit codes: those of `task-close.mjs`.
+
+Installed: `.coordinacion/scripts/`.
+
+## task-verify.mjs
+
+```
+node .coordinacion/scripts/task-verify.mjs --branch <branch> --base <sha>
+```
+
+The check of a session's `DONE` message, done in git: the branch exists, has commits over `<base>`, has a non-empty diff
+against `<base>`, and its worktree (if any) is clean. Problems are listed on stderr.
+
+Exit codes: 0 ok, 1 something is missing, 2 wrong usage.
+
+Installed: `.coordinacion/scripts/`.
+
+## version.mjs
+
+```
+node scripts/version.mjs
+node scripts/version.mjs set <semver>
+```
+
+Keeps `package.json`, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` on one version. Without
+arguments it prints the version; `set` writes it into all three.
+
+Exit codes: 0 done, 1 the manifests differ, 2 wrong usage or an invalid version.
+
+Installed: cuadrilla copy only.
