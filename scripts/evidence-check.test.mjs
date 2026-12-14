@@ -813,6 +813,21 @@ const memRun = (id, over = {}) => ({ v: 1, id, at: '2026-11-11T11:00:00.000Z', k
 const goodMemory = () => [memRun('c1'), memRun('e1', { kind: 'e2e', command: 'e' }), memRun('s1', { kind: 'stress', command: 's' }), memRun('s2', { kind: 'stress', command: 's' })]
 const strictClose = (over = {}) => runClose([openLine, milestoneLine], { evidence: { [MILESTONE_JSON]: v2Close() }, records: goodMemory(), ...over })
 
+test('clocks of a close: each runId must be a green clean clock run of the configured command and clock', () => {
+  const clocks = [{ at: '2026-12-14T05:30:00+01:00', tz: 'Europe/Madrid', runId: 'k1' }]
+  const withClock = { ...config, closing: { ...config.closing, adverseClock: { command: 'c', clocks: [{ at: clocks[0].at, tz: clocks[0].tz }] } } }
+  const close = (records, over = {}) => strictClose({ cfg: withClock, configAt: () => withClock, records, evidence: { [MILESTONE_JSON]: v2Close({ clocks, ...over }) } })
+  const clockRun = over => memRun('k1', { kind: 'clock', command: 'c', clock: { at: clocks[0].at, tz: clocks[0].tz }, ...over })
+  assert.deepEqual(close([...goodMemory(), clockRun()]), [])
+  assert.match(close(goodMemory())[0], /k1/)
+  for (const over of [{ ok: false }, { kind: 'check' }, { code: 'otro' }, { dirty: true }, { command: 'other' }, { clock: { at: clocks[0].at, tz: 'UTC' } }, { clock: { at: '2026-01-01T00:00:00Z', tz: clocks[0].tz } }]) {
+    assert.match(close([...goodMemory(), clockRun(over)])[0], /k1/, JSON.stringify(over))
+  }
+  // The config of the close commit has adverseClock but the evidence has no clocks; without it in the config, none is needed.
+  assert.match(strictClose({ cfg: withClock, configAt: () => withClock })[0], /adverseClock/)
+  assert.deepEqual(strictClose({}), [])
+})
+
 test('rejects a hand-written close after the first opening', () => {
   const v1 = runClose([openLine, milestoneLine], { evidence: { [MILESTONE_JSON]: milestoneEvidence() } })
   assert.equal(v1.length, 1)

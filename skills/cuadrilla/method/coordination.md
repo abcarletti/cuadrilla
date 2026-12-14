@@ -66,6 +66,10 @@ adds them to `.gitignore`) and live only in the main worktree.
   close), `repeatLoad` (`null`, or a command that keeps the machine busy until it is stopped: repeats of `js` and
   `playwright` tests run under it, and a red of such a test is settled only by a repeat made under it; example:
   `"sh -c 'for i in 1 2 3 4; do (while :; do :; done) & done; wait'"`, or a stress tool's own command).
+  `adverseClock` (`null`, or `{ command, clocks: [{ at, tz }] }` with 1 to 6 clocks, `at` an ISO date with an offset
+  and `tz` an IANA zone): the close runs `command` once per clock with `CUADRILLA_CLOCK=<at>` and `TZ=<tz>` and
+  refuses a red one. The project reads them in its test setup (example, Vitest, in `setupFiles`:
+  `if (process.env.CUADRILLA_CLOCK) vi.useFakeTimers({ now: new Date(process.env.CUADRILLA_CLOCK), shouldAdvanceTime: true })`).
 - `repeat`: per runner (`go`, `js`, `node`, `playwright`), the command that repeats one test, with `{pkg}`, `{test}`,
   `{file}`, `{project}`, `{times}` and `{seed}`.
 - `tests.expectedSkips`: test file to number of expected skips (`skip-check.mjs --print` prints it).

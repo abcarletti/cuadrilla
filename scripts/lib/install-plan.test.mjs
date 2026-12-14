@@ -99,7 +99,7 @@ test('addMissingKeys adds only the missing keys at the end of their object and s
   const { config: out, added, changed } = addMissingKeys(config, '1.0.0-alpha.1')
   assert.deepEqual(config, before, 'the input is not mutated')
   assert.equal(changed, true)
-  assert.deepEqual(added, ['language', 'limits', 'executors', 'commands.quietCheck', 'commands.cleanCheck', 'commands.e2eTask', 'closing.quietPatterns', 'closing.repeatLoad'])
+  assert.deepEqual(added, ['language', 'limits', 'executors', 'commands.quietCheck', 'commands.cleanCheck', 'commands.e2eTask', 'closing.quietPatterns', 'closing.repeatLoad', 'closing.adverseClock'])
   assert.deepEqual(Object.keys(out), ['version', 'cuadrillaVersion', 'areas', 'commands', 'closing', 'heartbeat', 'language', 'limits', 'executors'])
   assert.deepEqual(Object.keys(out.commands), ['check', 'e2e', 'stress', 'quietCheck', 'cleanCheck', 'e2eTask'])
   assert.equal(out.cuadrillaVersion, '1.0.0-alpha.1')
@@ -107,7 +107,7 @@ test('addMissingKeys adds only the missing keys at the end of their object and s
   assert.deepEqual(out.limits, { reviewRounds: 3, attempts: 2 })
   assert.deepEqual(out.executors, { allowed: null, prefer: {} })
   assert.equal(out.commands.quietCheck, null)
-  assert.deepEqual(out.closing, { minGreenRuns: 21, quietPatterns: [], repeatLoad: null })
+  assert.deepEqual(out.closing, { minGreenRuns: 21, quietPatterns: [], repeatLoad: null, adverseClock: null })
   assert.deepEqual(out.heartbeat, { everyMinutes: 5 })
 })
 
@@ -117,7 +117,7 @@ test('addMissingKeys never changes an existing value and reports no change when 
     cuadrillaVersion: '1.0.0-alpha.1',
     language: 'en',
     commands: { check: 'x', quietCheck: 'q', cleanCheck: null, e2eTask: null },
-    closing: { quietPatterns: ['vite'], repeatLoad: null },
+    closing: { quietPatterns: ['vite'], repeatLoad: null, adverseClock: null },
     limits: { reviewRounds: 5 },
     executors: { allowed: ['a'] },
   }
