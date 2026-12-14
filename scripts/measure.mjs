@@ -15,11 +15,12 @@ import { ESTADO, linesAfterMarker, milestoneState, statusEntries } from './lib/e
 import { readHistory } from './lib/registry.mjs'
 import { git, lineCommit, lineCommitTime } from './lib/status-commit.mjs'
 import { apiProvider, loadPrices, priceOf, pricesFile, usdOf } from './lib/prices.mjs'
-import { claudeProjectsDir, readClaudeUsage } from './lib/usage-claude.mjs'
+import { CLAUDE_LIMIT, claudeProjectsDir, readClaudeUsage } from './lib/usage-claude.mjs'
 import { opencodeDb, readOpencodeUsage } from './lib/usage-opencode.mjs'
 
 const NAME = 'measure'
 const SOURCES = ['claude', 'opencode']
+const LIMITS = `Limits: sessions in the main tree are the lead. ${CLAUDE_LIMIT} A model with no price in the catalogue is "unpriced" and makes the totals partial; a price of 0 (free models) counts as $0.`
 const USAGE = `usage: ${NAME}.mjs (--milestone <H> | --since <date> [--until <date>]) [--sources claude,opencode] [--claude-dir <dir>] [--opencode-db <file>] [--prices <file>] [--json]`
 
 function fail(code, message, next) {
@@ -44,12 +45,13 @@ function parseDate(text, flag) {
   return ms
 }
 
-const zero = () => ({ usd: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, hours: 0, sessions: 0, messages: 0 })
+const zero = () => ({ usd: 0, partial: false, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, hours: 0, sessions: 0, messages: 0 })
+// An unpriced message adds its tokens but no dollars, and marks the bucket partial: it is never counted as $0.
 function add(bucket, entry, usd) {
   for (const k of ['input', 'output', 'cacheRead', 'cacheWrite']) bucket.tokens[k] += entry[k]
   bucket.messages++
-  if (usd === null) bucket.usd = null
-  else if (bucket.usd !== null) bucket.usd += usd
+  if (usd === null) bucket.partial = true
+  else bucket.usd += usd
 }
 const round = (n, digits) => Math.round(n * 10 ** digits) / 10 ** digits
 
@@ -60,11 +62,15 @@ async function main() {
       args: process.argv.slice(2),
       options: {
         milestone: { type: 'string' }, since: { type: 'string' }, until: { type: 'string' }, sources: { type: 'string' },
-        'claude-dir': { type: 'string' }, 'opencode-db': { type: 'string' }, prices: { type: 'string' }, json: { type: 'boolean' },
+        'claude-dir': { type: 'string' }, 'opencode-db': { type: 'string' }, prices: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
       },
     }))
   } catch (error) {
     fail(2, error.message, USAGE)
+  }
+  if (values.help) {
+    console.log(`${USAGE}\n${LIMITS}`)
+    return
   }
   if ((values.milestone === undefined) === (values.since === undefined)) fail(2, 'pass exactly one of --milestone and --since', USAGE)
   if (values.until !== undefined && values.since === undefined) fail(2, '--until needs --since', USAGE)
@@ -176,7 +182,7 @@ async function main() {
   const sessions = new Map()
   for (const m of messages) {
     const key = `${m.source}\0${m.session}`
-    const s = sessions.get(key) ?? { source: m.source, cwd: m.cwd, branch: m.branch, first: m.at, last: m.at, messages: [] }
+    const s = sessions.get(key) ?? { source: m.source, cwd: m.cwd, branch: m.branch, roleHint: m.roleHint ?? null, first: m.at, last: m.at, messages: [] }
     if (m.at < s.first) Object.assign(s, { first: m.at, cwd: m.cwd, branch: m.branch })
     s.last = Math.max(s.last, m.at)
     s.messages.push(m)
@@ -184,7 +190,7 @@ async function main() {
   }
 
   function roleOf(s) {
-    if (inside(s.cwd, main)) return 'lead'
+    if (inside(s.cwd, main)) return s.roleHint ?? 'lead'
     const cwdReal = real(s.cwd)
     const prefix = s.source === 'claude' ? 'claude' : 'opencode'
     const candidates = history.filter(a => {
@@ -217,23 +223,27 @@ async function main() {
         u.messages++
         unpriced.set(key, u)
       }
-      const known = price === null ? 0 : usd
-      add(bucket, m, known)
-      add(totals, m, known)
+      add(bucket, m, usd)
+      add(totals, m, usd)
       const key = `${m.source}\0${m.provider}\0${m.model}`
       const row = byExecutorModel.get(key) ?? { source: m.source, provider: m.provider, model: m.model, ...zero() }
-      add(row, m, known)
+      add(row, m, usd)
       byExecutorModel.set(key, row)
     }
   }
-  const finish = b => ({ ...b, hours: round(b.hours, 1), usd: prices === null || b.usd === null ? null : round(b.usd, 6) })
+  // A model row with an unpriced message is wholly unpriced (one model, one price): usd null, not 0.
+  const finish = (b, single = false) => ({
+    ...b,
+    hours: round(b.hours, 1),
+    usd: prices === null || (single && b.partial) ? null : round(b.usd, 6),
+  })
   const usdKnown = prices !== null
   const result = {
     window: { label, from: new Date(from).toISOString(), to: new Date(to).toISOString() },
     mergedTasks,
-    totals: { usd: usdKnown ? round(totals.usd, 6) : null, tokens: totals.tokens, hours: round(totals.hours, 1), sessions: totals.sessions },
+    totals: { usd: usdKnown ? round(totals.usd, 6) : null, partial: usdKnown && totals.partial, tokens: totals.tokens, hours: round(totals.hours, 1), sessions: totals.sessions },
     byRole: Object.fromEntries(Object.entries(byRole).map(([k, v]) => [k, finish(v)])),
-    byExecutorModel: [...byExecutorModel.values()].map(finish),
+    byExecutorModel: [...byExecutorModel.values()].map(b => finish(b, true)),
     copilotPrompts: prompts.reduce((acc, p) => ({ ...acc, [p.model]: (acc[p.model] ?? 0) + 1 }), {}),
     unpriced: [...unpriced.values()],
     sources: state,
@@ -243,14 +253,14 @@ async function main() {
     console.log(JSON.stringify(result, null, 2))
     return
   }
-  const usd = v => (v === null ? 'unknown' : `$${v.toFixed(2)}`)
+  const usd = (v, partial = false) => (v === null ? 'unknown' : `$${v.toFixed(2)}${partial ? ' (partial: some models unpriced)' : ''}`)
   const tok = t => `in ${t.input} out ${t.output} cache-read ${t.cacheRead} cache-write ${t.cacheWrite}`
   const perTask = result.totals.usd !== null && mergedTasks > 0 ? ` (${usd(result.totals.usd / mergedTasks)} per merged task)` : ''
   const out = [
     `measure: ${label} ${result.window.from} -> ${result.window.to}`,
-    `merged tasks: ${mergedTasks}   api-equivalent: ${usd(result.totals.usd)}${perTask}   tokens: ${tok(totals.tokens)}   hours: ${result.totals.hours}`,
+    `merged tasks: ${mergedTasks}   api-equivalent: ${usd(result.totals.usd, result.totals.partial)}${perTask}   tokens: ${tok(totals.tokens)}   hours: ${result.totals.hours}`,
   ]
-  for (const [role, b] of Object.entries(result.byRole)) out.push(`${role}: ${usd(b.usd)}   ${tok(b.tokens)}   hours ${b.hours}   sessions ${b.sessions}`)
+  for (const [role, b] of Object.entries(result.byRole)) out.push(`${role}: ${usd(b.usd, b.partial)}   ${tok(b.tokens)}   hours ${b.hours}   sessions ${b.sessions}`)
   for (const b of result.byExecutorModel) out.push(`${b.source} ${b.provider}/${b.model}: ${usd(b.usd)}   ${tok(b.tokens)}   messages ${b.messages}`)
   for (const [model, n] of Object.entries(result.copilotPrompts)) out.push(`copilot prompts: ${model} ${n}`)
   for (const u of result.unpriced) out.push(`unpriced: ${u.provider}/${u.model} (${u.messages} messages)`)

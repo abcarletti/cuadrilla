@@ -38,6 +38,15 @@ test('usdOf sums each token type by its price per million', () => {
   assert.equal(usdOf({ input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 }, price), 36.75)
 })
 
+test('a 1-hour cache write is priced at twice the input; a free model with price 0 is priced at $0', () => {
+  const price = priceOf(prices, 'claude-opus-5-5', 'anthropic')
+  assert.equal(usdOf({ input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6, cacheWrite1h: 1e6 }, price), 10)
+  assert.equal(usdOf({ input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6, cacheWrite1h: 250000 }, price), 0.75 * 6.25 + 0.25 * 10)
+  const free = { opencode: { models: { 'y-free': { cost: { input: 0, output: 0 } } } } }
+  assert.deepEqual(priceOf(free, 'y-free', 'opencode'), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
+  assert.equal(usdOf({ input: 5, output: 5, cacheRead: 0, cacheWrite: 0 }, priceOf(free, 'y-free', 'opencode')), 0)
+})
+
 test('loadPrices returns null for a missing file and throws for a bad one', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-prices-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))

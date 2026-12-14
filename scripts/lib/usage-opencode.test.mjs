@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { opencodeDb, readOpencodeUsage } from './usage-opencode.mjs'
+import { opencodeDb, readOpencodeUsage, sqliteSupported } from './usage-opencode.mjs'
 
 const hasSqlite = await import('node:sqlite').then(() => true, () => false)
 const skip = hasSqlite ? false : 'node:sqlite is not available'
@@ -65,4 +65,18 @@ test('CUADRILLA_NO_SQLITE makes it throw an environment fault', async t => {
   process.env.CUADRILLA_NO_SQLITE = '1'
   t.after(() => { if (prev === undefined) delete process.env.CUADRILLA_NO_SQLITE; else process.env.CUADRILLA_NO_SQLITE = prev })
   await assert.rejects(readOpencodeUsage('/nowhere.db', window), e => e.envFault === true && /node:sqlite needs Node >= 22.13/.test(e.message))
+})
+
+test('reasoning tokens are added to the output', { skip }, async t => {
+  const file = path.join(tmp(t), 'opencode.db')
+  await makeDb(file, [{ session: 'a', at: T('2026-12-01T10:00:00Z'), data: assistant('opencode', 'm', '/p/x', { output: 20, reasoning: 5 }) }])
+  const { messages } = await readOpencodeUsage(file, window)
+  assert.equal(messages[0].output, 25)
+})
+
+test('sqliteSupported needs Node 22.13', () => {
+  assert.equal(sqliteSupported('22.12.0'), false)
+  assert.equal(sqliteSupported('22.13.0'), true)
+  assert.equal(sqliteSupported('24.0.0'), true)
+  assert.equal(sqliteSupported('20.19.0'), false)
 })

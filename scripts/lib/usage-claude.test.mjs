@@ -33,7 +33,7 @@ test('a message id repeated in three lines counts once, with the largest output'
   assert.equal(out.length, 1)
   assert.deepEqual(out[0], {
     source: 'claude', session: 's1', at: Date.parse('2026-12-01T10:00:00.000Z'), model: 'claude-opus-5-5', provider: 'anthropic',
-    cwd: '/p/main', branch: 'main', input: 1, output: 83, cacheRead: 2, cacheWrite: 3, costUsd: null,
+    cwd: '/p/main', branch: 'main', input: 1, output: 83, cacheRead: 2, cacheWrite: 3, cacheWrite1h: 0, subagent: false, roleHint: null, costUsd: null,
   })
 })
 
@@ -64,4 +64,37 @@ test('a bad line is skipped and a missing optional usage field counts 0', async 
   const out = await readClaudeUsage(dir, window)
   assert.equal(out[0].cacheRead, 0)
   assert.equal(out[0].branch, null)
+})
+
+test('the 1-hour part of the cache writes is reported apart; without a breakdown it is 0', async t => {
+  const dir = tmp(t)
+  const withSplit = JSON.stringify({
+    type: 'assistant', sessionId: 's', cwd: '/p/m', timestamp: '2026-12-01T10:00:00Z',
+    message: { id: 'a', model: 'm', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 100, cache_creation: { ephemeral_5m_input_tokens: 30, ephemeral_1h_input_tokens: 70 } } },
+  })
+  write(path.join(dir, 'proj/s.jsonl'), [withSplit, line('b', 5)])
+  const out = Object.fromEntries((await readClaudeUsage(dir, window)).map(e => [e.output, e]))
+  assert.equal(out[1].cacheWrite, 100)
+  assert.equal(out[1].cacheWrite1h, 70)
+  assert.equal(out[5].cacheWrite1h, 0)
+})
+
+test('subagent entries are flagged', async t => {
+  const dir = tmp(t)
+  write(path.join(dir, 'proj/s1/subagents/agent-x.jsonl'), [line('m2', 7)])
+  write(path.join(dir, 'proj/s1.jsonl'), [line('m1', 7)])
+  const out = await readClaudeUsage(dir, window)
+  assert.deepEqual(out.map(e => e.subagent).sort(), [false, true])
+})
+
+test('a file last written before the window is not read', async t => {
+  const dir = tmp(t)
+  const file = path.join(dir, 'proj/old.jsonl')
+  write(file, [line('m1', 7)])
+  fs.utimesSync(file, new Date('2026-11-01T00:00:00Z'), new Date('2026-11-01T00:00:00Z'))
+  write(path.join(dir, 'proj/new.jsonl'), [line('m2', 8)])
+  const recent = Date.parse('2026-11-15T00:00:00Z')
+  fs.utimesSync(path.join(dir, 'proj/new.jsonl'), new Date('2026-12-01T12:00:00Z'), new Date('2026-12-01T12:00:00Z'))
+  const out = await readClaudeUsage(dir, { ...window, from: Math.max(window.from, recent) })
+  assert.deepEqual(out.map(e => e.output), [8])
 })

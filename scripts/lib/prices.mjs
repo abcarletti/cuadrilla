@@ -36,4 +36,11 @@ export function priceOf(prices, model, provider) {
   return { input: cost.input, output: cost.output, cacheRead: cost.cache_read ?? 0, cacheWrite: cost.cache_write ?? 0 }
 }
 
-export const usdOf = (entry, price) => (entry.input * price.input + entry.output * price.output + entry.cacheRead * price.cacheRead + entry.cacheWrite * price.cacheWrite) / 1e6
+// Anthropic bills a 1-hour cache write at twice the input price; `cacheWrite` is the 5-minute rate.
+export const CACHE_1H_FACTOR = 2
+
+export function usdOf(entry, price) {
+  const long = entry.cacheWrite1h ?? 0
+  return (entry.input * price.input + entry.output * price.output + entry.cacheRead * price.cacheRead
+    + (entry.cacheWrite - long) * price.cacheWrite + long * CACHE_1H_FACTOR * price.input) / 1e6
+}

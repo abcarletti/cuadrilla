@@ -135,6 +135,11 @@ test('--milestone attributes sessions to roles by worktree path and counts a mes
     assert.deepEqual(out.copilotPrompts, { 'gpt-x': 2 })
     assert.deepEqual(out.unpriced, [{ provider: 'opencode', model: 'y-free', messages: 1 }])
     assert.equal(out.totals.usd, 6 * 36.75 + 4)
+    assert.equal(out.totals.partial, true)
+    assert.equal(role('lead').partial, true)
+    assert.equal(role('reviewer').partial, false)
+    assert.equal(out.byExecutorModel.find(e => e.model === 'y-free').usd, null)
+    assert.equal(out.byExecutorModel.find(e => e.model === 'gpt-x').usd, 4)
   } else {
     assert.equal(out.totals.usd, 6 * 36.75)
   }
@@ -202,4 +207,24 @@ test('a source that does not exist is reported as missing', t => {
   const r = run(f, ['--milestone', 'H1', '--sources', 'claude', '--claude-dir', path.join(f.home, 'nope')])
   assert.equal(r.status, 3)
   assert.match(r.stdout + r.stderr, /claude missing/)
+})
+
+test('Claude Code subagent logs record the lead directory and are reported as subagent, not lead', t => {
+  const f = fixture(t)
+  writeClaude(f)
+  const sub = path.join(f.home, 'cl', 'projects', 'p', 'lead', 'subagents')
+  fs.mkdirSync(sub, { recursive: true })
+  fs.writeFileSync(path.join(sub, 'agent-1.jsonl'), claudeLine('s1', '2026-12-01T09:40:00Z', f.repo, 'lead', 'main') + '\n')
+  const r = run(f, ['--milestone', 'H1', '--sources', 'claude', '--claude-dir', path.join(f.home, 'cl', 'projects'), '--prices', writePrices(f), '--json'])
+  assert.equal(r.status, 0, r.stderr)
+  const out = JSON.parse(r.stdout)
+  assert.equal(out.byRole.subagent.usd, 36.75)
+  assert.equal(out.byRole.lead.sessions, 1)
+})
+
+test('--help states the limits', t => {
+  const f = fixture(t)
+  const r = run(f, ['--help'])
+  assert.equal(r.status, 0)
+  assert.match(r.stdout, /subagent/)
 })
