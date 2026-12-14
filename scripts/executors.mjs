@@ -282,6 +282,22 @@ function checkRoleType(values) {
   if (!EXECUTOR_TYPES.includes(values.type)) throw usage(`--type must be one of ${EXECUTOR_TYPES.join(', ')}`)
 }
 
+// A passing probe stops counting once its tool reports another version (an update): in memory only, `pick` then leaves
+// the executor out until `executors.mjs probe` runs again.
+function expireStaleProbes(reg) {
+  for (const [id, executor] of Object.entries(reg.executors)) {
+    if (executor.probed?.ok !== true || executor.missing) continue
+    const binary = isOpencodeExecutor(id, executor) ? 'opencode' : binaryOf(commandTokens(executor.command))
+    const found = binary ? which(binary) : null
+    if (!found) continue
+    const run = spawnSync(found, ['--version'], { encoding: 'utf8', timeout: 20_000 })
+    const version = run.status === 0 ? firstLine(run.stdout) || null : null
+    if (version !== (executor.probed.version ?? null)) {
+      executor.probed = { ...executor.probed, ok: false, problems: [`probed on ${executor.probed.version ?? 'unknown'}, now ${version ?? 'unknown'}`] }
+    }
+  }
+}
+
 function pickCommand(args) {
   const values = parse(args, {
     role: { type: 'string' }, level: { type: 'string' }, type: { type: 'string' }, milestone: { type: 'string' },
@@ -293,6 +309,7 @@ function pickCommand(args) {
   if (values.role !== 'auditor') required(values, ['level'])
   const root = mainTree()
   const reg = registry()
+  expireStaleProbes(reg)
   let result
   try {
     result = pick(reg, {

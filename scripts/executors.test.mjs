@@ -511,7 +511,27 @@ test('pick leaves out an executor whose probe failed and says to fix it when non
   fs.writeFileSync(path.join(p.config, 'executors.json'), JSON.stringify(reg))
   const none = p.run(args, p.repo)
   assert.equal(none.status, 1)
-  assert.match(none.stderr, /or fix what executors\.mjs probe reports/)
+  assert.match(none.stderr, /run executors\.mjs probe and fix what it reports/)
+})
+
+test('lastMatch copies opencode: ? is one character and the rule permission is a pattern too', () => {
+  const rules = [{ permission: 'bash', action: 'deny', pattern: 'git push origin*' }, { permission: 'ba*', action: 'allow', pattern: 'git push?origin*' }]
+  assert.equal(ruleAction(rules, 'bash', 'git push origin x'), 'allow')
+  assert.equal(ruleAction([{ permission: 'bash', action: 'deny', pattern: 'a\\b' }], 'bash', 'a/b'), 'deny')
+})
+
+test('pick skips an executor whose passing probe is from another version of its tool', t => {
+  const s = probeProject(t)
+  assert.equal(s.run(['probe']).status, 0)
+  fs.writeFileSync(path.join(s.bin, 'mode.json'), JSON.stringify({ version: '1.15.11', models: [], drop: [], append: [] }))
+  fs.writeFileSync(path.join(s.root, '.keep'), '')
+  const repo = path.join(s.root, 'repo')
+  fs.mkdirSync(path.join(repo, '.coordinacion'), { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, env: { ...process.env, ...gitEnv } })
+  fs.writeFileSync(path.join(repo, '.coordinacion', 'cuadrilla.json'), JSON.stringify(OPENCODE_CONFIG))
+  const result = s.run(['pick', '--role', 'implementer', '--level', 'light', '--type', 'patron', '--milestone', 'H1', '--task', 'T1'], repo)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /failing or stale probe: opencode-opencode; run executors\.mjs probe/)
 })
 
 test('the real opencode: probe passes against a temporary home with the adapter installed', t => {

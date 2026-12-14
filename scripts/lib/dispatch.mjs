@@ -179,7 +179,7 @@ export function pick(registry, request, history = [], projectConfig = {}) {
   if (candidates.length === 0) {
     const left = (experimental.length ? ` (left out as experimental: ${experimental.join(', ')}; name them in executors.allowed of cuadrilla.json to use them)` : '')
       + (unprefixed.length ? ` (left out without the worker prefix: ${unprefixed.join(', ')}; run executors.mjs detect)` : '')
-      + (unprobed.length ? ` (left out as failing probe: ${unprobed.join(', ')}; or fix what executors.mjs probe reports)` : '')
+      + (unprobed.length ? ` (left out as failing or stale probe: ${unprobed.join(', ')}; run executors.mjs probe and fix what it reports)` : '')
     return { error: 'no-candidates', next: `no executor has level ${level ?? 'any'} for ${role}/${type}; run executors.mjs detect or relax the level${left}` }
   }
 

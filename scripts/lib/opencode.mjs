@@ -91,19 +91,22 @@ export function writeWorkerConfig(main, { home }) {
   return file
 }
 
-// opencode's wildcard: `*` matches any text; a trailing ` *` also matches the bare command (`git push *` matches `git push`).
-function wildcard(pattern, value) {
-  const source = pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
-  const optional = pattern.endsWith(' *') ? source.replace(/ \.\*$/, '( .*)?') : source
-  return new RegExp(`^${optional}$`, 's').test(value)
+// opencode's own matcher (util/wildcard): `\` counts as `/`, `*` is any text, `?` any one character, and a trailing
+// ` *` also matches the bare command (`git push *` matches `git push`).
+function wildcard(value, pattern) {
+  const text = String(value).replaceAll('\\', '/')
+  let source = String(pattern).replaceAll('\\', '/').replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')
+  if (source.endsWith(' .*')) source = `${source.slice(0, -3)}( .*)?`
+  return new RegExp(`^${source}$`, 's').test(text)
 }
 
-// The action of the last rule whose permission is `permission` or `*` and whose pattern matches `value` (H3); `ask`
-// when none does. `rules` is the flat list of `opencode debug agent <name>`: { permission, action, pattern }.
+// The action of the last rule whose permission matches `permission` (rule permissions are patterns too, as `*` or
+// `ba*`) and whose pattern matches `value` (H3); `ask` when none does. `rules` is the flat list of
+// `opencode debug agent <name>`: { permission, action, pattern }.
 export function lastMatch(rules, permission, value) {
   let action = 'ask'
   for (const rule of rules) {
-    if ((rule.permission === permission || rule.permission === '*') && wildcard(rule.pattern, value)) action = rule.action
+    if (wildcard(permission, rule.permission) && wildcard(value, rule.pattern)) action = rule.action
   }
   return action
 }
