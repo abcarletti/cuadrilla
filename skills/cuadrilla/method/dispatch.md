@@ -48,13 +48,15 @@ After each assignment (`--status open`) and when it ends:
 `executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m> --level <level> --type <type>`
 with, as they apply, `--of <reviewed executor>` (required for reviewers), `--status open|green|red|env-fault`,
 `--first-try true|false`, `--findings high=N,medium=N,low=N`, `--minutes N`, `--cost-usd N`, `--reason "<r>"`.
-The history feeds `pick`.
+The implementer's and the reviewer's lines also carry `--branch <task branch> --worktree <absolute worktree path>`:
+`measure.mjs` finds their sessions by that path. The history feeds `pick`.
 
 ## Launching
 
 1. Fill the brief (`briefs/<kind>.md`) into `.coordinacion/encargos/<milestone>-<id>.md` on the main worktree.
 2. `pick … --brief <absolute path of that file>`; the command only says «read and carry out» that file, so no text is
-   escaped through the shell.
+   escaped through the shell. Launch the command exactly as `pick` gives it: for opencode, its prefix loads the
+   worker's permissions (written by `pick` into `encargos/`) and keeps the project's `opencode.json` out.
 3. Launch with Herdr, visible to the owner:
 
 ```
@@ -100,8 +102,9 @@ Sessions run unattended, and the denied list travels in each executor's launch c
 - allowed: editing and running commands inside the worktree;
 - denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`; the lead or the owner pushes;
 - anything else: ask, and the heartbeat reports the session as `waiting-permission`.
-Executors marked `experimental` (opencode in 1.0a) are not picked unless `executors.allowed` names them;
-`doctor.mjs` warns about a `claude` template that lacks the list.
+Executors marked `experimental` (opencode and Codex for now) are not picked unless `executors.allowed` names them;
+`doctor.mjs` warns about a `claude` template that lacks the list and an opencode one without its worker prefix, which
+`pick` never chooses and `command` refuses.
 Permission checks are never switched off. Folder trust for the project and its worktrees folder is settled before
 launching; `doctor.mjs` reports it. Without `hc` there is a single executor: the lead's own tool, delegating its own
 way if it can; say so at the start.

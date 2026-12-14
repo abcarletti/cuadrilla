@@ -1,7 +1,8 @@
 // Tests of dispatch.mjs: the dispatch policy as a pure function, one test per rule.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { effortOf, fillCommand, normalizeLevel, pick, providerOf, providerOfModel } from './dispatch.mjs'
+import { binaryOf, commandTokens, effortOf, fillCommand, isOpencodeExecutor, normalizeLevel, pick, providerOf, providerOfModel } from './dispatch.mjs'
+import { OPENCODE_WORKER_PREFIX, codexTemplate, opencodeTemplates } from './executors-known.mjs'
 
 const NOW = Date.parse('2026-12-13T12:00:00.000Z')
 const hoursAgo = h => new Date(NOW - h * 3600 * 1000).toISOString()
@@ -239,4 +240,58 @@ test('per-model providers make a reviewer leave a multi-provider executor for an
   }
   const result = pick(reg, req({ role: 'reviewer', implementedBy: 'openai/gpt-y' }), [], noProject)
   assert.equal(result.executor, 'claude2')
+})
+
+test('fillCommand fills {main} with the absolute main tree path and refuses a missing, relative or unsafe one (D3b)', () => {
+  const template = `${OPENCODE_WORKER_PREFIX}opencode --model opencode/{model} --prompt "Read and carry out {brief}"`
+  const filled = fillCommand(template, { model: 'm', effort: 'medium', brief: '/tmp/a b/.coordinacion/encargos/T1.md', main: '/tmp/a b' })
+  assert.ok(filled.includes(`cat '/tmp/a b/.coordinacion/encargos/opencode-worker.json'`), filled)
+  assert.ok(!filled.includes('{main}'))
+  assert.throws(() => fillCommand(template, { model: 'm', effort: 'medium' }), /main/)
+  assert.throws(() => fillCommand(template, { model: 'm', effort: 'medium', main: 'rel/tree' }), /absolute/)
+  for (const bad of ["/tmp/it's", '/tmp/"q"', '/tmp/$x', '/tmp/`x`', '/tmp/a\\b', '/tmp/a\nb']) {
+    assert.throws(() => fillCommand(template, { model: 'm', effort: 'medium', main: bad }), /the main tree path has characters not allowed in a command/, bad)
+  }
+  assert.equal(fillCommand(codexTemplate().command, { model: 'gpt', effort: 'high', brief: '/m/b.md', main: '/m' }),
+    `codex --sandbox workspace-write --ask-for-approval on-request --add-dir '/m/.git' --model gpt "Read and carry out /m/b.md"`)
+  // A template without {main} does not need it.
+  assert.equal(fillCommand('x {model}', { model: 'm', effort: 'medium' }), 'x m')
+})
+
+test('commandTokens and binaryOf read the program of a command, past variables and env', () => {
+  assert.deepEqual(commandTokens(`a 'b c' "d e" f`), ['a', 'b c', 'd e', 'f'])
+  assert.equal(binaryOf(commandTokens('env FOO=1 /usr/local/bin/claude --model x')), 'claude')
+  const opencode = opencodeTemplates('opencode/x-free\n')['opencode-opencode'].command
+  assert.equal(binaryOf(commandTokens(opencode)), 'opencode')
+  assert.equal(binaryOf(commandTokens('')), null)
+})
+
+test('isOpencodeExecutor: by id or by an opencode word in the command', () => {
+  assert.equal(isOpencodeExecutor('opencode-x', { command: 'whatever' }), true)
+  assert.equal(isOpencodeExecutor('mine', { command: 'opencode --model a/{model}' }), true)
+  assert.equal(isOpencodeExecutor('mine', { command: `${OPENCODE_WORKER_PREFIX}opencode --model a/{model}` }), true)
+  assert.equal(isOpencodeExecutor('mine', { command: 'FOO=1 /usr/bin/env opencode run x' }), true)
+  assert.equal(isOpencodeExecutor('mine', { command: 'claude --model {model}' }), false)
+  assert.equal(isOpencodeExecutor('mine', { command: 'my-opencode-wrapper --model {model}' }), false)
+  assert.equal(isOpencodeExecutor('mine', {}), false)
+})
+
+test('pick leaves out an opencode executor whose command lacks the worker prefix, and passes main (D17)', () => {
+  const reg = registry()
+  const allowedAll = { executors: { allowed: ['a', 'b', 'c', 'opencode-x', 'opencode-y'], prefer: {} } }
+  reg.executors['opencode-x'] = { command: 'opencode --model x/{model} --prompt "Read and carry out {brief}"', billing: 'free', provider: 'per-model', levels: { medium: 'm' }, features: [], status: 'experimental' }
+  const out = pick(reg, req({ main: '/m' }), [], { executors: { ...allowedAll.executors, prefer: { implementer: 'opencode-x' } } })
+  assert.equal(out.executor, 'a', 'the preferred opencode-x without prefix is not picked')
+  reg.executors['opencode-y'] = { ...reg.executors['opencode-x'], command: `${OPENCODE_WORKER_PREFIX}opencode --model x/{model} --prompt "Read and carry out {brief}"` }
+  const preferred = { executors: { ...allowedAll.executors, prefer: { implementer: 'opencode-y' } } }
+  const prefixed = pick(reg, req({ main: '/m', brief: '/m/.coordinacion/encargos/T1.md' }), [], preferred)
+  assert.equal(prefixed.executor, 'opencode-y')
+  assert.ok(prefixed.command.startsWith(`OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_CONFIG_CONTENT="$(cat '/m/.coordinacion/encargos/opencode-worker.json'`), prefixed.command)
+  delete reg.executors.a
+  delete reg.executors.b
+  delete reg.executors.c
+  delete reg.executors['opencode-y']
+  const none = pick(reg, req({ main: '/m' }), [], allowedAll)
+  assert.equal(none.error, 'no-candidates')
+  assert.match(none.next, /worker prefix/)
 })
