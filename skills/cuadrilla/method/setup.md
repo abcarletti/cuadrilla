@@ -53,7 +53,7 @@ recommendation, or «none». Then stop until he gives the go-ahead.
 ## 3. Set up, after the go-ahead
 
 1. A worktree on `chore/cuadrilla-init` from the default branch (or `chore/cuadrilla-update` from `baseBranch`).
-2. `node <cuadrilla>/scripts/install.mjs --project <worktree> [--update] [--dry-run] [--opencode [--ui]]`. It copies
+2. `node <cuadrilla>/scripts/install.mjs --project <worktree> [--update | --language <es|en>] [--dry-run] [--opencode [--ui]]`. It copies
    the guards to `.coordinacion/scripts/`, the hooks to `.coordinacion/hooks/` and links them (into an existing hook
    file with one marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops and says what to add,
    then `--skip-hooks`), adds the machine-state files to `.gitignore`, adds only missing keys to `cuadrilla.json`,
@@ -67,7 +67,8 @@ recommendation, or «none». Then stop until he gives the go-ahead.
    a guard edited by hand (it reports it and exits 1). It refuses, writing nothing, if a milestone is open, the main
    worktree is off the base branch, or the target is dirty.
 3. Fill the `<<…>>` gaps of the templates and set `cuadrilla.json`: `areas`, `baseBranch` (the default branch),
-   `keepBranches` (the open branches found, by exact name), `language`, `commands.check` (the one check if it exists
+   `keepBranches` (the open branches found, by exact name), `language` (chosen at setup, `es` or `en`: it is the
+   language of `.coordinacion/`, the installer's `--language`; an update never changes it), `commands.check` (the one check if it exists
    and passes today, run here before fixing it; otherwise the closest real command, and H0 turns it into the one
    check; never an invented command), `e2e` and `stress` (real or `null`), `e2eTriggers`, `closing` (list every env
    file the project uses in `envFiles`, the variables that trim tests in `forbiddenEnv`, the stress seed in
@@ -88,7 +89,9 @@ without evidence stay above the marker `<!-- evidencia obligatoria desde aquí -
 ## Updating
 
 `init --update` repeats the diagnosis on what is there now, adds a «Versions» section to the report (cuadrilla,
-project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. From 0.6 to 1.0, follow
+project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. A project with `language: "en"` writes the `estado.md` marker as
+`<!-- evidence required from here -->` and its heading as `## Where to continue` (Spanish: `<!-- evidencia obligatoria
+desde aquí -->`, `## Por dónde continuar`). From 0.6 to 1.0, follow
 `docs/migration-0.6-to-1.0.md` of the cuadrilla repository. The update branch holds only the installer's changes and
 edits under `.coordinacion/` and `docs/` (plans' models to levels, `tests.expectedSkips` from `skip-check.mjs
 --print`, `commands.*` pointed at `.coordinacion/scripts/run-with-deadline.mjs`); anything else would be code after

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### What changes for you
+
+- **English templates.** `install.mjs --language es|en` (new setups only) copies `templates/en/`, and the stack skills
+  are in English. The marker of `estado.md` and its heading now follow `language`: with `language: "en"` they are
+  `<!-- evidence required from here -->` and `## Where to continue`. A project already set to `en` over the Spanish
+  templates must change those two lines, or `evidence-check`, `task-done` and `--update` refuse. Spanish projects
+  change nothing.
+
 ## 1.0.0-alpha.2
 
 ### Fixed

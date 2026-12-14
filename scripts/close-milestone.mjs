@@ -177,7 +177,7 @@ async function main() {
   const merges = openingCommit === null ? [] : git('log', '--first-parent', '--merges', '--format=%s', `${openingCommit}..HEAD`).split('\n').filter(subject => subject.startsWith(`merge: ${milestone.toLowerCase()} `))
   const decisions = fs.existsSync(path.join(top, '.coordinacion/decisiones.md')) ? fs.readFileSync(path.join(top, '.coordinacion/decisiones.md'), 'utf8').split('\n') : []
   const unaccepted = []
-  for (const prefix of tasksWithoutDone(estadoText, merges, config.areas)) {
+  for (const prefix of tasksWithoutDone(estadoText, merges, config.areas, config.language)) {
     const subject = merges.find(s => s === prefix || s.startsWith(`${prefix} `)) ?? prefix
     if (!decisions.some(line => line.includes(subject))) unaccepted.push(subject)
   }

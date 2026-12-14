@@ -4,6 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { METHOD_BEGIN, METHOD_END, METHOD_TEXT } from './lib/agents-md.mjs'
 import { readVersions } from './version.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -100,4 +101,39 @@ test('no Claude-specific terms in the adapters', () => {
 
 test('the manifests carry a single version', () => {
   assert.equal(new Set(Object.values(readVersions(root))).size, 1)
+})
+
+// The English templates mirror the Spanish ones, with no Spanish left in them or in the stack skills.
+const SPANISH_MARKERS = /disparador|apertura de|\*\*Hecho\*\*|en cierre/
+const ACCENTS = /[áéíóúñ¿¡]/
+
+test('templates/en/coordinacion has the same files as templates/coordinacion, and the two cuadrilla.json differ only in language', () => {
+  const rel = dir => walk(dir).map(f => path.relative(dir, f)).sort()
+  const es = rel(path.join(root, 'templates', 'coordinacion'))
+  assert.deepEqual(rel(path.join(root, 'templates', 'en', 'coordinacion')), es)
+  const json = lang => JSON.parse(fs.readFileSync(path.join(root, 'templates', ...(lang === 'en' ? ['en'] : []), 'coordinacion', 'cuadrilla.json'), 'utf8'))
+  assert.equal(json('en').language, 'en')
+  assert.deepEqual({ ...json('en'), language: 'es' }, json('es'))
+  for (const name of ['AGENTS.md', 'PRODUCT.md']) assert.ok(fs.existsSync(path.join(root, 'templates', 'en', name)), name)
+})
+
+test('the English templates and the stack skills have no Spanish accents or markers', () => {
+  const files = [...walk(path.join(root, 'templates', 'en')), ...fs.readdirSync(skillsDir).filter(n => n.startsWith('stack-')).flatMap(n => walk(path.join(skillsDir, n)))]
+  assert.ok(files.length > 10)
+  for (const f of files) {
+    const text = fs.readFileSync(f, 'utf8')
+    assert.ok(!ACCENTS.test(text), `${path.relative(root, f)} has Spanish accents`)
+    assert.ok(!SPANISH_MARKERS.test(text), `${path.relative(root, f)} has Spanish markers`)
+  }
+})
+
+test('the English AGENTS.md carries the en method block between the markers', () => {
+  const text = fs.readFileSync(path.join(root, 'templates', 'en', 'AGENTS.md'), 'utf8')
+  assert.ok(text.includes(`${METHOD_BEGIN}\n${METHOD_TEXT.en}\n${METHOD_END}`))
+})
+
+test('the init skills pass --language to the installer', () => {
+  for (const f of [path.join(skillsDir, 'init', 'SKILL.md'), path.join(adapterSkillsDir, 'cuadrilla-init', 'SKILL.md')]) {
+    assert.ok(fs.readFileSync(f, 'utf8').includes('--language'), path.relative(root, f))
+  }
 })

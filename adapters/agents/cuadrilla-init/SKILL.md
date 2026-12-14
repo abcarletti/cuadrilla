@@ -35,6 +35,8 @@ Follow `setup.md` §1 and §2. Which case it is:
 During the diagnosis nothing is written: no edits, no branches, no installs, no services. Send the one report of
 `setup.md` §2 (with a «Versions» section on an update) and stop until the owner gives an explicit go-ahead. Answers to
 the questions alone are not a go-ahead to set up.
+On a new setup, also ask the owner the language of the project's `.coordinacion/` and `AGENTS.md` (`es` or `en`;
+Spanish by default): it is product data, and `--update` cannot change it afterwards.
 
 ## 3. Set up, after the go-ahead
 
@@ -46,9 +48,10 @@ the questions alone are not a go-ahead to set up.
    branches are not touched.
 2. Rehearse, then install:
    ```
-   node {{cuadrilla}}/scripts/install.mjs --project <worktree> [--update] [--opencode [--ui]] --dry-run
-   node {{cuadrilla}}/scripts/install.mjs --project <worktree> [--update] [--opencode [--ui]]
+   node {{cuadrilla}}/scripts/install.mjs --project <worktree> [--update | --language <es|en>] [--opencode [--ui]] --dry-run
+   node {{cuadrilla}}/scripts/install.mjs --project <worktree> [--update | --language <es|en>] [--opencode [--ui]]
    ```
+   On a new setup pass `--language` with the owner's answer (`es` if none).
    Add `--opencode` when the executor registry has an opencode executor (`executors.mjs list`, or the `detect` of
    step 4), and `--ui` with it when the project has UI: they set up the project's `opencode.json` (with the Playwright
    MCP for UI). Exit 2 is a refusal with a `next:` line: do what it says (with `.husky/` or lefthook, add the line it
@@ -59,9 +62,9 @@ the questions alone are not a go-ahead to set up.
    already in `cuadrilla.json` stay as they are.
 4. If `doctor` said there is no executor registry: `node .coordinacion/scripts/executors.mjs detect`, and show the
    owner the proposal the first time.
-5. Instruction files: `AGENTS.md` is the single source, from `{{cuadrilla}}/templates/AGENTS.md` if missing. Whatever
+5. Instruction files: `AGENTS.md` is the single source, from `{{cuadrilla}}/templates/AGENTS.md` (`templates/en/AGENTS.md` for `en`) if missing. Whatever
    is specific to the project in another tool's instruction file moves into `AGENTS.md` first; then that file only
-   imports `AGENTS.md`. `PRODUCT.md` from `{{cuadrilla}}/templates/PRODUCT.md` only if missing. `DESIGN.md`, if the
+   imports `AGENTS.md`. `PRODUCT.md` from `{{cuadrilla}}/templates/PRODUCT.md` (or `templates/en/`) only if missing. `DESIGN.md`, if the
    project has UI and lacks it, with the `impeccable` skill, never invented here.
 6. Check in the worktree: `node .coordinacion/scripts/evidence-check.mjs` green, `git status` only with what was
    planned, no `<<` left (`grep -rn '<<' .coordinacion AGENTS.md PRODUCT.md`).
