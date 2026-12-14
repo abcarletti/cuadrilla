@@ -89,3 +89,11 @@ project, scripts that change) and stops for the go-ahead. It never runs with a m
 edits under `.coordinacion/` and `docs/` (plans' models to levels, `tests.expectedSkips` from `skip-check.mjs
 --print`); anything else would be code after the close. Own `run-with-deadline` and guards the new ones replace go in
 the first task of the next milestone.
+
+## The adapter of opencode and Codex (once per machine and tool)
+
+These tools find the method as Agent Skills in `~/.agents/skills`. From a clone of cuadrilla, run
+`node <cuadrilla>/scripts/adapter-install.mjs --tool opencode|codex [--dry-run]` once per machine and tool, and again
+after every update of the clone. It links the `cuadrilla` and `stack-*` skills (and `impeccable` if installed), writes
+the `cuadrilla-init` and `cuadrilla-siguiente` skills, and adds the opencode commands or the Codex rules file. It never
+touches a file or link it did not write: it reports it and exits 1. `doctor` warns when the adapter is missing.

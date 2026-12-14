@@ -268,3 +268,25 @@ test('a versioned hooks folder that core.hooksPath does not use: warn', t => {
   assert.equal(r.by('hooksfolder').status, 'warn')
   assert.match(r.by('hooksfolder').message, /\.githooks/)
 })
+
+test('adapter: only with opencode or codex on PATH; warn with the adapter-install line until it is installed', t => {
+  const { env: base, dir, home } = installed(t)
+  const env = { ...base, XDG_CONFIG_HOME: path.join(home, 'xdg-config'), CODEX_HOME: path.join(home, 'codex') }
+  assert.equal(doctor(env, dir).by('adapter'), undefined, 'no adapter check without the binaries')
+  const ADAPTER = path.join(scriptsDir, 'adapter-install.mjs')
+  for (const tool of ['opencode', 'codex']) {
+    fs.writeFileSync(path.join(home, 'bin', tool), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    const before = doctor(env, dir).by('adapter')
+    assert.equal(before.status, 'warn', tool)
+    assert.match(before.message, new RegExp(tool))
+    assert.equal(before.next, `node ${path.dirname(scriptsDir)}/scripts/adapter-install.mjs --tool ${tool}`)
+    const r = spawnSync(process.execPath, [ADAPTER, '--tool', tool], { env, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(doctor(env, dir).by('adapter').status, 'ok', tool)
+  }
+  fs.rmSync(path.join(env.XDG_CONFIG_HOME, 'opencode', 'commands', 'cuadrilla-siguiente.md'))
+  const missing = doctor(env, dir).by('adapter')
+  assert.equal(missing.status, 'warn')
+  assert.match(missing.message, /cuadrilla-siguiente\.md/)
+  assert.match(missing.next, /--tool opencode$/)
+})

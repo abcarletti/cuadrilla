@@ -34,8 +34,8 @@ test('installableScripts lists every script and lib minus tests and INSTALL_ONLY
   assert.deepEqual(files, [...files].sort())
 })
 
-test('INSTALL_ONLY is the list of decision D3', () => {
-  assert.deepEqual([...INSTALL_ONLY].sort(), ['doctor.mjs', 'install.mjs', 'lib/claude-code.mjs', 'lib/hooks.mjs', 'lib/install-plan.mjs', 'version.mjs'])
+test('INSTALL_ONLY is the list of decision D3, plus the adapter installer (D18)', () => {
+  assert.deepEqual([...INSTALL_ONLY].sort(), ['adapter-install.mjs', 'doctor.mjs', 'install.mjs', 'lib/claude-code.mjs', 'lib/hooks.mjs', 'lib/install-plan.mjs', 'version.mjs'])
 })
 
 test('every relative import of an installed script resolves to another installed script', () => {
