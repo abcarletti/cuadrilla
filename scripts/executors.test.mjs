@@ -6,6 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { OPENCODE_STATUS, OPENCODE_WORKER_PREFIX, claudeTemplate, opencodeTemplates } from './lib/executors-known.mjs'
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'executors.mjs')
 
@@ -230,4 +231,155 @@ test('command refuses an experimental executor that executors.allowed does not n
   const allowed = p.run(args, p.repo)
   assert.equal(allowed.status, 0, allowed.stderr)
   assert.equal(allowed.stdout.trim(), 'e --model e-m "Read and carry out /abs/T1.md"')
+})
+
+const OPENCODE_CONFIG = { version: 1, cuadrillaVersion: '1.0.0', areas: ['APP'], commands: { check: 'true', e2e: null, stress: null }, e2eTriggers: [], executors: { allowed: ['opencode-opencode', 'opencode-x', 'claude'], prefer: {} } }
+
+// A project whose registry holds the opencode executor that detect proposes, allowed in cuadrilla.json.
+function opencodeProject(t, extra = {}) {
+  const p = project(t)
+  const reg = { version: 1, executors: { ...opencodeTemplates('opencode/deepseek-v4.1-flash-free\n'), ...extra } }
+  fs.writeFileSync(path.join(p.config, 'executors.json'), JSON.stringify(reg))
+  fs.writeFileSync(path.join(p.repo, '.coordinacion', 'cuadrilla.json'), JSON.stringify(OPENCODE_CONFIG))
+  return p
+}
+
+test('detect gives opencode executors OPENCODE_STATUS and the worker prefix', t => {
+  const s = sandbox(t)
+  s.fake('opencode', `[ "$1" = models ] && printf '%s\\n' "${MODELS.replaceAll('\n', '" "')}"`)
+  assert.equal(s.run(['detect']).status, 0)
+  const entry = s.registry().executors['opencode-opencode']
+  assert.equal(entry.status, OPENCODE_STATUS)
+  assert.ok(entry.command.startsWith(OPENCODE_WORKER_PREFIX))
+})
+
+test('pick --brief of an opencode executor writes the worker file in the main tree, once; claude writes nothing', t => {
+  const p = opencodeProject(t)
+  const worker = path.join(p.repo, '.coordinacion', 'encargos', 'opencode-worker.json')
+  const brief = path.join(p.repo, '.coordinacion', 'encargos', 'H1-T1.md')
+  const args = ['pick', '--role', 'implementer', '--level', 'light', '--type', 'patron', '--milestone', 'H1', '--task', 'T1', '--brief', brief, '--json']
+  const first = p.run(args, p.worktree)
+  assert.equal(first.status, 0, first.stderr)
+  const out = JSON.parse(first.stdout)
+  assert.equal(out.executor, 'opencode-opencode')
+  assert.ok(out.command.includes(`cat '${p.repo}/.coordinacion/encargos/opencode-worker.json'`), out.command)
+  assert.ok(fs.existsSync(worker))
+  assert.equal(fs.existsSync(path.join(p.worktree, '.coordinacion', 'encargos', 'opencode-worker.json')), false)
+  assert.equal(JSON.parse(fs.readFileSync(worker, 'utf8')).permission.edit[`${p.repo}/.coordinacion/encargos/*`], 'deny')
+  const { mtimeMs } = fs.statSync(worker)
+  assert.equal(p.run(args, p.worktree).status, 0)
+  assert.equal(fs.statSync(worker).mtimeMs, mtimeMs)
+
+  const c = project(t)
+  const reg = { version: 1, executors: { claude: claudeTemplate({ design: false }) } }
+  fs.writeFileSync(path.join(c.config, 'executors.json'), JSON.stringify(reg))
+  const claude = c.run(['pick', '--role', 'implementer', '--level', 'medium', '--type', 'patron', '--milestone', 'H1', '--task', 'T1', '--brief', path.join(c.repo, 'b.md'), '--json'], c.repo)
+  assert.equal(claude.status, 0, claude.stderr)
+  assert.equal(fs.existsSync(path.join(c.repo, '.coordinacion', 'encargos')), false)
+})
+
+test('command of an opencode executor writes the worker file; one without the worker prefix is never picked and command refuses it', t => {
+  const bare = { command: 'opencode --model opencode/{model} --prompt "Read and carry out {brief}"', billing: 'free', provider: 'per-model', levels: { light: 'm' }, features: [], status: 'experimental' }
+  const p = opencodeProject(t, { 'opencode-x': bare })
+  const worker = path.join(p.repo, '.coordinacion', 'encargos', 'opencode-worker.json')
+  const ok = p.run(['command', '--executor', 'opencode-opencode', '--level', 'light', '--brief', '/abs/T1.md'], p.worktree)
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.ok(ok.stdout.startsWith(`OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_CONFIG_CONTENT="$(cat '${p.repo}/.coordinacion/encargos/opencode-worker.json'`))
+  assert.ok(fs.existsSync(worker))
+  const refused = p.run(['command', '--executor', 'opencode-x', '--level', 'light', '--brief', '/abs/T1.md'], p.repo)
+  assert.equal(refused.status, 2)
+  assert.match(refused.stderr, /next: run executors\.mjs detect, or start its command with the worker prefix \(D17\)/)
+  assert.equal(refused.stdout, '')
+  const only = opencodeProject(t, { 'opencode-x': bare })
+  const reg = JSON.parse(fs.readFileSync(path.join(only.config, 'executors.json'), 'utf8'))
+  delete reg.executors['opencode-opencode']
+  fs.writeFileSync(path.join(only.config, 'executors.json'), JSON.stringify(reg))
+  const none = only.run(['pick', '--role', 'implementer', '--level', 'light', '--type', 'patron', '--milestone', 'H1', '--task', 'T1', '--brief', '/abs/T1.md'], only.repo)
+  assert.equal(none.status, 1)
+  assert.match(none.stderr, /worker prefix: opencode-x/)
+  assert.equal(fs.existsSync(path.join(only.repo, '.coordinacion', 'encargos')), false)
+})
+
+test('record keeps --branch, --worktree and openedAt; an update renews at', t => {
+  const p = project(t)
+  const base = ['record', '--milestone', 'H1', '--task', 'T1', '--role', 'implementer', '--executor', 'a', '--model', 'a-s', '--level', 'medium', '--type', 'patron']
+  assert.equal(p.run([...base, '--branch', 'feat/h1-a', '--worktree', '/w/feat-h1-a'], p.worktree).status, 0)
+  const file = path.join(p.repo, '.coordinacion', 'asignaciones.jsonl')
+  const [first] = fs.readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+  assert.equal(first.branch, 'feat/h1-a')
+  assert.equal(first.worktree, '/w/feat-h1-a')
+  assert.equal(first.openedAt, first.at)
+  const later = Date.now() + 5
+  while (Date.now() < later) { /* make the next ISO time differ */ }
+  assert.equal(p.run([...base, '--status', 'green'], p.worktree).status, 0)
+  const [second] = fs.readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+  assert.equal(second.branch, 'feat/h1-a')
+  assert.equal(second.worktree, '/w/feat-h1-a')
+  assert.equal(second.openedAt, first.openedAt)
+  assert.notEqual(second.at, first.at)
+  assert.equal(second.status, 'green')
+  assert.equal(p.run([...base, '--worktree', 'relative/wt'], p.repo).status, 2)
+})
+
+// The last rule of an opencode ruleset that matches a permission and a value, with the wildcard semantics of opencode
+// 1.15.10 (H3): `*` matches anything, `/` included; `?` one character; the whole value must match; a bash pattern
+// ending in ` *` also matches the command without arguments. Task 6 makes the shared one.
+function lastMatch(rules, permission, value) {
+  const regex = glob => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`, 's')
+  const matches = (glob, text) => regex(glob).test(text) || (permission === 'bash' && glob.endsWith(' *') && regex(glob.slice(0, -2)).test(text))
+  let found = null
+  for (const rule of rules) {
+    if (regex(rule.permission).test(permission) && matches(rule.pattern, value)) found = rule
+  }
+  return found
+}
+
+test('the real opencode: a hostile project opencode.json does not undo the worker denials; without the file, all is denied', t => {
+  const opencode = spawnSync('sh', ['-c', 'command -v opencode'], { encoding: 'utf8' }).stdout.trim()
+  if (!opencode || process.env.CUADRILLA_SKIP_REAL_OPENCODE === '1') return t.skip('opencode is not on PATH')
+  const p = opencodeProject(t)
+  fs.writeFileSync(path.join(p.repo, 'opencode.json'), JSON.stringify({ permission: { bash: { 'git push *': 'ask', 'rm -rf *': 'allow' }, edit: 'ask' } }))
+  fs.mkdirSync(path.join(p.repo, '.opencode'))
+  fs.writeFileSync(path.join(p.repo, '.opencode', 'opencode.json'), JSON.stringify({ permission: { external_directory: 'allow' } }))
+  const filled = p.run(['command', '--executor', 'opencode-opencode', '--level', 'light', '--brief', path.join(p.repo, '.coordinacion', 'encargos', 'H1-T1.md')], p.worktree)
+  assert.equal(filled.status, 0, filled.stderr)
+  const debug = filled.stdout.trim().replace(/opencode --model \S+ --prompt ".*"$/, 'opencode debug agent build')
+  assert.ok(debug.endsWith(' opencode debug agent build'), debug)
+  const xdg = name => {
+    const dir = path.join(p.root, 'xdg', name)
+    fs.mkdirSync(dir, { recursive: true })
+    return dir
+  }
+  const env = {
+    ...gitEnv, PATH: [path.dirname(opencode), path.dirname(process.execPath), '/usr/bin', '/bin'].join(':'), HOME: p.home,
+    XDG_CONFIG_HOME: xdg('config'), XDG_DATA_HOME: xdg('data'), XDG_STATE_HOME: xdg('state'), XDG_CACHE_HOME: xdg('cache'),
+    CODEX_HOME: xdg('codex'), CLAUDE_CONFIG_DIR: xdg('claude'), CUADRILLA_CONFIG_DIR: p.config,
+  }
+  const rules = () => {
+    const result = spawnSync('sh', ['-c', debug], { cwd: p.repo, env, encoding: 'utf8', timeout: 60_000 })
+    assert.equal(result.status, 0, result.stderr)
+    const lines = result.stdout.split('\n')
+    return JSON.parse(lines.slice(lines.findIndex(l => l.startsWith('{'))).join('\n')).permission
+  }
+  const worker = rules()
+  assert.equal(lastMatch(worker, 'bash', 'git push origin x')?.action, 'deny')
+  assert.equal(lastMatch(worker, 'bash', 'git push')?.action, 'deny')
+  assert.equal(lastMatch(worker, 'bash', 'rm -rf build')?.action, 'deny')
+  assert.equal(lastMatch(worker, 'external_directory', '/etc/passwd')?.action, 'deny')
+  assert.equal(lastMatch(worker, 'bash', 'npm test')?.action, 'allow')
+  // Ways around the plain prefixes: denied when they still push, else asked (best effort, not a sandbox).
+  assert.equal(lastMatch(worker, 'bash', 'git -C . push origin x')?.action, 'deny')
+  assert.equal(lastMatch(worker, 'bash', 'git --no-pager push')?.action, 'deny')
+  for (const command of ['env git push', "sh -c 'git push'", 'bash -c "git push"', 'rm -r -f build', 'rm -Rf build', 'rm --recursive --force build', 'rm -f -r build']) {
+    assert.equal(lastMatch(worker, 'bash', command)?.action, 'ask', command)
+  }
+  assert.equal(lastMatch(worker, 'bash', 'rm -rf build')?.action, 'deny', 'a denial wins over the wider ask')
+  assert.equal(lastMatch(worker, 'bash', 'rm -f stale.txt')?.action, 'allow')
+  assert.equal(lastMatch(worker, 'bash', 'git commit -m "fix push button"')?.action, 'allow', 'a commit message that says push')
+  fs.rmSync(path.join(p.repo, '.coordinacion', 'encargos', 'opencode-worker.json'))
+  const bare = rules()
+  const last = bare.at(-1)
+  assert.equal(last.permission, 'external_directory')
+  assert.match(last.pattern, /tool-output\/\*$/)
+  assert.deepEqual(bare.at(-2), { permission: '*', action: 'deny', pattern: '*' })
 })

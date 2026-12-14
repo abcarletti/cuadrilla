@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { claudeTemplate } from './lib/executors-known.mjs'
+import { OPENCODE_STATUS, OPENCODE_WORKER_PREFIX, claudeTemplate } from './lib/executors-known.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const INSTALL = path.join(scriptsDir, 'install.mjs')
@@ -129,16 +129,27 @@ test('the claude denials must be arguments of --disallowedTools, through env or 
   assert.equal(status('/opt/bin/claude-wrapper --model {model}').status, 'ok', 'another binary is not judged')
 })
 
-test('an opencode executor not marked experimental in an old registry: warn (D12)', t => {
+test('an opencode executor with another status than OPENCODE_STATUS, or without the worker prefix: warn (D12, D17)', t => {
   const { env, dir } = installed(t)
   const file = path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json')
-  const entry = status => ({ command: 'opencode --model x/{model} --prompt "Read and carry out {brief}"', levels: { light: 'm' }, status })
-  fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { 'opencode-x': entry('verified'), 'opencode-y': entry('experimental') } }))
-  const r = doctor(env, dir).by('registry')
+  const good = `${OPENCODE_WORKER_PREFIX}opencode --model x/{model} --prompt "Read and carry out {brief}"`
+  const entry = (status, command = good) => ({ command, levels: { light: 'm' }, status })
+  const other = OPENCODE_STATUS === 'verified' ? 'experimental' : 'verified'
+  const write = executors => fs.writeFileSync(file, JSON.stringify({ version: 1, executors }))
+  write({ 'opencode-y': entry(OPENCODE_STATUS) })
+  assert.equal(doctor(env, dir).by('registry').status, 'ok')
+  write({ 'opencode-x': entry(other), 'opencode-y': entry(OPENCODE_STATUS) })
+  let r = doctor(env, dir).by('registry')
   assert.equal(r.status, 'warn')
   assert.match(r.message, /opencode-x/)
   assert.doesNotMatch(r.message, /opencode-y/)
-  assert.match(r.next, /executors\.mjs detect/)
+  assert.equal(r.next, 'run node .coordinacion/scripts/executors.mjs detect')
+  write({ mine: entry(OPENCODE_STATUS, 'opencode --model x/{model} --prompt "Read and carry out {brief}"'), 'opencode-y': entry(OPENCODE_STATUS) })
+  r = doctor(env, dir).by('registry')
+  assert.equal(r.status, 'warn')
+  assert.match(r.message, /mine/)
+  assert.doesNotMatch(r.message, /opencode-y/)
+  assert.equal(r.next, 'run node .coordinacion/scripts/executors.mjs detect')
 })
 
 test('an invalid cuadrilla.json: fail and exit 1', t => {

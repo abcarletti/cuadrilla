@@ -7,9 +7,11 @@
 //   executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m> --level <n> --type <type>
 //                        [--of <id>] [--status open|green|red|env-fault] [--first-try true|false]
 //                        [--findings high=N,medium=N,low=N] [--minutes N] [--cost-usd N] [--reason "<text>"]
+//                        [--branch <branch>] [--worktree <absolute path>]
 //   executors.mjs command --executor <id> --level <n> --brief <absolute path>
 // The registry is `executors.json` in CUADRILLA_CONFIG_DIR, $XDG_CONFIG_HOME/cuadrilla or ~/.config/cuadrilla. `pick` and
-// `record` work on the main tree of the repository (`.coordinacion/asignaciones.jsonl`), even from a worktree.
+// `record` work on the main tree of the repository (`.coordinacion/asignaciones.jsonl`), even from a worktree. For an
+// opencode executor, `pick --brief` and `command` also write the worker's permissions file into the main tree (D17).
 // Exit: 0 ok, 1 the policy refuses or nothing fits, 2 usage or state error.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -18,8 +20,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { CONFIG_FILE, EXECUTOR_ROLES, EXECUTOR_TYPES, loadConfig } from './lib/config.mjs'
-import { effortOf, fillCommand, normalizeLevel, pick } from './lib/dispatch.mjs'
-import { KNOWN_BINARIES, proposalsFor } from './lib/executors-known.mjs'
+import { effortOf, fillCommand, isOpencodeExecutor, normalizeLevel, pick } from './lib/dispatch.mjs'
+import { KNOWN_BINARIES, OPENCODE_WORKER_PREFIX, proposalsFor } from './lib/executors-known.mjs'
+import { writeWorkerConfig } from './lib/opencode.mjs'
 import { loadRegistry, mergeDetected, readHistory, registryPath, saveRegistry, writeHistory } from './lib/registry.mjs'
 
 export const HISTORY_FILE = '.coordinacion/asignaciones.jsonl'
@@ -137,6 +140,15 @@ function list(args) {
   return 0
 }
 
+// Writes the opencode worker's permissions file into the main tree (D17).
+function writeWorker(root) {
+  try {
+    writeWorkerConfig(root, { home: os.homedir() })
+  } catch (error) {
+    throw usage(`${error.message}\nnext: fix the main tree's opencode.json, then launch again`)
+  }
+}
+
 function checkRoleType(values) {
   if (!EXECUTOR_ROLES.includes(values.role)) throw usage(`--role must be one of ${EXECUTOR_ROLES.join(', ')}`)
   if (!EXECUTOR_TYPES.includes(values.type)) throw usage(`--type must be one of ${EXECUTOR_TYPES.join(', ')}`)
@@ -152,11 +164,12 @@ function pickCommand(args) {
   checkRoleType(values)
   if (values.role !== 'auditor') required(values, ['level'])
   const root = mainTree()
+  const reg = registry()
   let result
   try {
-    result = pick(registry(), {
+    result = pick(reg, {
       role: values.role, level: values.level, type: values.type, milestone: values.milestone, task: values.task,
-      implementedBy: values['implemented-by'], brief: values.brief, override: values.override,
+      implementedBy: values['implemented-by'], brief: values.brief, main: root, override: values.override,
     }, history(root), projectSettings(root))
   } catch (error) {
     if (error instanceof UsageError) throw error
@@ -166,6 +179,7 @@ function pickCommand(args) {
     process.stderr.write(`next: ${result.next}\n`)
     return 1
   }
+  if (values.brief && isOpencodeExecutor(result.executor, reg.executors[result.executor])) writeWorker(root)
   if (values.json) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
   } else {
@@ -222,7 +236,7 @@ function record(args) {
     milestone: { type: 'string' }, task: { type: 'string' }, role: { type: 'string' }, executor: { type: 'string' },
     model: { type: 'string' }, level: { type: 'string' }, type: { type: 'string' }, of: { type: 'string' },
     status: { type: 'string' }, 'first-try': { type: 'string' }, findings: { type: 'string' }, minutes: { type: 'string' },
-    'cost-usd': { type: 'string' }, reason: { type: 'string' },
+    'cost-usd': { type: 'string' }, reason: { type: 'string' }, branch: { type: 'string' }, worktree: { type: 'string' },
   })
   required(values, ['milestone', 'task', 'role', 'executor', 'model', 'level', 'type'])
   checkRoleType(values)
@@ -241,6 +255,11 @@ function record(args) {
   if (values.minutes !== undefined) fields.minutes = nonNegative('minutes', values.minutes)
   if (values['cost-usd'] !== undefined) fields.costUsd = nonNegative('cost-usd', values['cost-usd'])
   if (values.reason !== undefined) fields.reason = values.reason
+  if (values.branch !== undefined) fields.branch = values.branch
+  if (values.worktree !== undefined) {
+    if (!path.isAbsolute(values.worktree)) throw usage(`--worktree must be an absolute path: ${values.worktree}`)
+    fields.worktree = values.worktree
+  }
 
   const file = path.join(mainTree(), HISTORY_FILE)
   withLock(file, () => {
@@ -253,7 +272,7 @@ function record(args) {
     const key = { milestone: values.milestone, task: values.task, role: values.role }
     const index = lines.findIndex(l => l.milestone === key.milestone && l.task === key.task && l.role === key.role)
     const at = new Date().toISOString()
-    if (index === -1) lines.push({ ...key, ...fields, status: fields.status ?? 'open', at })
+    if (index === -1) lines.push({ ...key, ...fields, status: fields.status ?? 'open', openedAt: at, at })
     else lines[index] = { ...lines[index], ...fields, at }
     writeHistory(file, lines)
   })
@@ -268,6 +287,11 @@ function commandCommand(args) {
   if (!level) throw usage(`--level must be light|medium|strong|max (or ligero|medio|fuerte|maximo): ${values.level}`)
   const executor = registry().executors[values.executor]
   if (!executor) throw usage(`unknown executor ${values.executor}; run executors.mjs list`)
+  const opencode = isOpencodeExecutor(values.executor, executor)
+  // D17: without its prefix, an opencode worker would run with the project's permissions.
+  if (opencode && !(executor.command ?? '').startsWith(OPENCODE_WORKER_PREFIX)) {
+    throw usage(`executors.mjs: the command of ${values.executor} does not start with the opencode worker prefix\nnext: run executors.mjs detect, or start its command with the worker prefix (D17)`)
+  }
   // D12: an experimental executor only runs when the project names it, as in `pick`.
   if (executor.status === 'experimental') {
     const allowed = projectSettings(mainTree()).executors?.allowed
@@ -280,11 +304,16 @@ function commandCommand(args) {
     process.stderr.write(`next: ${values.executor} has no level ${level}; pick another level or executor\n`)
     return 1
   }
+  // `{main}` and the worker file need the main tree; other commands also run outside a repository.
+  const root = opencode || (executor.command ?? '').includes('{main}') ? mainTree() : undefined
+  let command
   try {
-    process.stdout.write(`${fillCommand(executor.command ?? '', { model, effort: effortOf(level), brief: values.brief })}\n`)
+    command = fillCommand(executor.command ?? '', { model, effort: effortOf(level), brief: values.brief, main: root })
   } catch (error) {
     throw usage(error.message)
   }
+  if (opencode) writeWorker(root)
+  process.stdout.write(`${command}\n`)
   return 0
 }
 

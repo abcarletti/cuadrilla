@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { binaryOf, commandTokens } from './dispatch.mjs'
 
 export const BILLINGS = ['free', 'subscription', 'metered']
 export const STATUSES = ['verified', 'experimental']
@@ -78,7 +79,8 @@ const show = value => JSON.stringify(value)
 // - for an existing id, a key whose current value differs from `detected` (or that exists in an entry written by hand,
 //   without `detected`) is the owner's and is kept; any other key follows the proposal; `detected` is refreshed;
 // - an id that is not proposed is never deleted: it is marked `missing: true` if detect wrote it, or if it was written by
-//   hand and the first word of its command is not an executable on PATH (`exists(binary)`).
+//   hand and the program of its command (past variable assignments and `env`) is not an executable on PATH
+//   (`exists(binary)`).
 // Returns `{ registry, changes }`, `changes` being human-readable diff lines.
 export function mergeDetected(current, proposals, { exists }) {
   const registry = structuredClone(current)
@@ -110,7 +112,7 @@ export function mergeDetected(current, proposals, { exists }) {
   }
   for (const [id, entry] of Object.entries(registry.executors)) {
     if (Object.hasOwn(proposals, id)) continue
-    const binary = (entry.command ?? '').trim().split(/\s+/)[0]
+    const binary = binaryOf(commandTokens(entry.command))
     const gone = Boolean(entry.detected) || !binary || !exists(binary)
     if (gone && !entry.missing) {
       entry.missing = true
