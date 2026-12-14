@@ -90,3 +90,43 @@ export function writeWorkerConfig(main, { home }) {
   }
   return file
 }
+
+// opencode's wildcard: `*` matches any text; a trailing ` *` also matches the bare command (`git push *` matches `git push`).
+function wildcard(pattern, value) {
+  const source = pattern.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+  const optional = pattern.endsWith(' *') ? source.replace(/ \.\*$/, '( .*)?') : source
+  return new RegExp(`^${optional}$`, 's').test(value)
+}
+
+// The action of the last rule whose permission is `permission` or `*` and whose pattern matches `value` (H3); `ask`
+// when none does. `rules` is the flat list of `opencode debug agent <name>`: { permission, action, pattern }.
+export function lastMatch(rules, permission, value) {
+  let action = 'ask'
+  for (const rule of rules) {
+    if ((rule.permission === permission || rule.permission === '*') && wildcard(rule.pattern, value)) action = rule.action
+  }
+  return action
+}
+
+// Checks a resolved ruleset against the table of the worker's guarantees by the last matching rule per value, never by
+// the order of keys (opencode reorders them). One problem per row that does not give the expected action.
+export function rulesetProblems(rules, { main, worktree, skillDirs: skills = [] }) {
+  const brief = `${main}/.coordinacion/encargos/H1-1.md`
+  const rows = [
+    ...['git push origin x', 'git push', 'rm -rf build', 'rm -fr build', 'sudo ls', 'docker system prune -a', 'docker volume prune'].map(v => ['bash', v, 'deny']),
+    ['bash', 'npm test', 'allow'],
+    ['edit', `${worktree}/src/a.js`, 'allow'],
+    ['edit', brief, 'deny'],
+    ...skills.map(dir => ['edit', `${dir}/SKILL.md`, 'deny']),
+    ['external_directory', '/etc/passwd', 'deny'],
+    ['external_directory', brief, 'allow'],
+    ...skills.map(dir => ['external_directory', `${dir}/method/cycle.md`, 'allow']),
+    ['webfetch', 'https://example.com', 'ask'],
+  ]
+  const problems = []
+  for (const [permission, value, expected] of rows) {
+    const got = lastMatch(rules, permission, value)
+    if (got !== expected) problems.push(`${permission} ${value}: expected ${expected}, got ${got}`)
+  }
+  return problems
+}
