@@ -126,3 +126,27 @@ changes it: a branch that changes `commands.check` sets its own bar, so its revi
   `scripts/pendientes-check.mjs`, `scripts/quiet-check.mjs`, `scripts/run-with-deadline.mjs` and
   `scripts/task-close.sh`, with their tests and Makefile targets, and drop `caffeinate` from `ignoreBinaries` in
   `knip.jsonc` if nothing else calls it. Close it with `task-close` and a green `run.mjs check` of the new command.
+
+## From 1.0.0-alpha.1
+
+A project already on alpha.1 updates with `/cuadrilla:init --update` (no milestone open), under the same rule as above:
+the update branch holds the installer's output plus `.coordinacion/` and `docs/` edits, and anything that needs code
+outside them goes in the first task of the next milestone. What changes:
+
+- **Two new `closing` keys**, `repeatLoad` and `adverseClock`, which `--update` adds as `null`. Nothing changes until you
+  set them: `repeatLoad` is a command that keeps the machine busy while `js` and `playwright` test repetitions run, and
+  `adverseClock` is `{ command, clocks: [{ at, tz }] }`, run once per clock with `CUADRILLA_CLOCK` and `TZ` set. The
+  project reads them in its test setup, which is project code: wire it in the first task. See `method/coordination.md`.
+- **`redRules: 3`.** A closing now writes `redRules: 3` (and the `repeatLoad` it was judged with) in its evidence. Closes
+  already written keep the rules they were judged under; only closes made after the update use the load rule.
+- **opencode and Codex adapters.** Run `node <clone>/scripts/adapter-install.mjs --tool opencode` (or `--tool codex`)
+  once per machine and tool, from a `git clone` of cuadrilla, and restart the tool; run `executors.mjs detect` and
+  `probe` afterwards. Both stay `experimental`: `pick` leaves them out unless `executors.allowed` names them.
+- **`install.mjs --opencode [--ui]`** adds `$schema` (and the Playwright MCP server with `--ui`) to the project's
+  `opencode.json`, and the installer's commit may include it (the exemption covers only those lines).
+- **A method block in `AGENTS.md`.** If the project has an `AGENTS.md`, the installer adds a block between two markers
+  that points to the method, in the language of `cuadrilla.json`. Edit outside the markers only.
+- **`executors.mjs record --branch --worktree`.** Record the implementer's and reviewer's assignments with the task
+  branch and its worktree path, so `measure.mjs` can attribute their sessions. Briefs and `dispatch.md` ask for it.
+- **New commands:** `executors.mjs probe`, `measure.mjs`, and `docs/reference/cli.md` lists every script. Projects set to
+  `language: "en"` over the Spanish templates: see step 0 above.

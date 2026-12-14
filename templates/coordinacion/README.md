@@ -105,7 +105,8 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 | `node .coordinacion/scripts/pendientes-check.mjs [--opening <H#>] [--closing <H#>] [--touching <base>...<rama>]` | Las entradas de `pendientes.md` que dispara ese paso |
 | `node .coordinacion/scripts/task-verify.mjs --branch <rama> --base <sha>` | La rama tiene commits y su worktree está limpio; se corre antes de creer un `DONE` |
 | `node .coordinacion/scripts/run-with-deadline.mjs [--lock <nombre> [--wait <s>]] <segundos> <orden>` | Lanza una orden con plazo y, si se pide, con cerrojo (`check`, `e2e`, `merge`, `smoke`) |
-| `node .coordinacion/scripts/doctor.mjs` · `executors.mjs` · `attention.mjs` | Diagnóstico de la máquina y del proyecto · registro de ejecutores (`detect`, `pick`, `record`) · avisos para el propietario (`add`, `list`, `clear`) |
+| `node .coordinacion/scripts/doctor.mjs` · `executors.mjs` · `attention.mjs` | Diagnóstico de la máquina y del proyecto · registro de ejecutores (`detect`, `probe`, `pick`, `record`, `command`) · avisos para el propietario (`add`, `list`, `clear`) |
+| `node .coordinacion/scripts/measure.mjs (--milestone <H#> \| --since <fecha> [--until <fecha>])` | Lo que costó un hito: dólares equivalentes de la API, tokens y horas por rol y modelo, de los logs de sesión (solo lee) |
 | `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agente> \| --exit-on-stale --as <nombre>)... [--branch <rama>]... [--once]` | Latido sin sesión de modelo: avisa de las ramas de tarea sin actividad desde hace `heartbeat.staleMinutes`; solo escribe su estado en `<git common dir>/cuadrilla/`. Es un proceso de larga duración: sin `--once` hace una pasada cada `heartbeat.everyMinutes` y no termina |
 
 Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto; 3 fallo del entorno, 75 cerrojo ocupado y

@@ -7,7 +7,7 @@ shared state in the project.**
 
 You decide the product. The crew plans, builds, reviews and audits.
 
-![version](https://img.shields.io/badge/version-1.0.0--alpha.1-2f6f4f)
+![version](https://img.shields.io/badge/version-1.0.0-2f6f4f)
 ![node](https://img.shields.io/badge/node-%E2%89%A5%2022-3c873a)
 ![license](https://img.shields.io/badge/license-MIT-555)
 
@@ -38,20 +38,33 @@ The method lives in [`skills/cuadrilla/`](skills/cuadrilla/SKILL.md) as Agent Sk
 
 ## Support
 
-| Tool | As the lead | As a worker or reviewer | State |
-|---|---|---|---|
-| Claude Code | `/cuadrilla:init`, `/cuadrilla:siguiente` | yes | verified |
-| opencode | — | through the executor registry | planned for 1.0b |
-| Codex | — | through the executor registry | planned for 1.0b |
+| Tool | As the lead | As a worker or reviewer | State | Checked |
+|---|---|---|---|---|
+| Claude Code | `/cuadrilla:init`, `/cuadrilla:siguiente` | yes | verified | before release |
+| opencode | `/cuadrilla-init`, `/cuadrilla-siguiente` | yes | experimental | adapter installed and probed with opencode 1.15.10; the real trial could not run, see [`docs/pruebas/2026-12-14-opencode.md`](docs/pruebas/2026-12-14-opencode.md) |
+| Codex | `$cuadrilla-init`, `$cuadrilla-siguiente` | yes | experimental | from docs, not run |
 
-Sessions are launched and watched with Herdr (`hc`). Without it the lead works as a single
-executor and delegates with its own tool.
+`experimental` executors are not picked unless the project's `executors.allowed` names them. Sessions are launched and
+watched with Herdr (`hc`). Without it the lead works as a single executor and delegates with its own tool.
 
-**Known limit.** The commands denied to workers (`git push`, `rm -rf`, `sudo`, the Docker prunes) are lists of
-command prefixes in each tool's permissions (Claude Code's `--disallowedTools`, opencode's worker file, Codex's user
-rules), with asks for some ways around them. They are best effort, not a sandbox: a command wrapped in a script can get
-past them. The real backstop is that workers have no push credentials, branch protection on the remote, and
-cuadrilla's merge guards.
+### Known limits
+
+- **Denied commands are a best-effort list, not a sandbox.** The commands denied to workers (`git push`, `rm -rf`,
+  `sudo`, the Docker prunes) are lists of command prefixes in each tool's permissions (Claude Code's
+  `--disallowedTools`, opencode's worker file, Codex's user rules), with asks for some ways around them: a command
+  wrapped in a script can get past them. The real backstop is that workers have no push credentials, branch
+  protection on the remote, and cuadrilla's merge guards.
+- **opencode is not verified.** The trial with a real model could not run: free models refused opencode 1.15.10
+  (`Update OpenCode to the latest version to use free models`, HTTP 426), so no denied call was exercised. Whether the
+  `edit` denials on absolute paths hold is unproven; `executors.mjs probe` says so. It stays `experimental` until a
+  trial passes after an opencode upgrade. Also seen in that trial: `opencode run` exits 0 even when the model call
+  fails, so a worker's exit code is not trustworthy (check its branch with `task-verify.mjs`).
+- **Codex is untested.** Its command and rules come from the documentation, not from a run. Two limits:
+  - --add-dir '<main>/.git' lets a Codex worker write .git/config and .git/hooks, so it can switch off the hook guards; the merge guards in task-close and the review still apply.
+  - The rules live in the Codex user layer: they also block git push, rm -rf, sudo and the Docker prunes in every Codex session of the owner, in every project.
+- **Changes to the guards need an independent review.** The exemptions of the installer's own commit run from the
+  project's copy of the scripts, and a branch that changes `commands.check` sets its own bar (the merge guard prints
+  the old and the new command). The defence is the independent review of every change under the guards' paths.
 
 ## Install
 
@@ -81,7 +94,19 @@ what it finds without writing anything.
 
 ### opencode and Codex
 
-Planned for 1.0b: they will read the same skills through `~/.agents/skills/`.
+Both read the method as Agent Skills from `~/.agents/skills/`. Clone the repository once, run the adapter installer
+from the clone, and restart the tool:
+
+```sh
+git clone git@github.com:abcarletti/cuadrilla.git ~/cuadrilla
+node ~/cuadrilla/scripts/adapter-install.mjs --tool opencode    # or --tool codex
+```
+
+It links the skills to the clone, writes `cuadrilla-init` and `cuadrilla-siguiente`, and adds the opencode commands
+or the Codex rules file; it touches nothing it did not write (`--dry-run` shows the plan). Run it again after every
+`git pull` in the clone. In a project, `install.mjs --project . --opencode [--ui]` also adds `$schema` (and the
+Playwright MCP server with `--ui`) to `opencode.json`. Then run `/cuadrilla-init` in opencode or `$cuadrilla-init` in
+Codex; `doctor.mjs` warns when the adapter is missing.
 
 ## Use
 
@@ -90,6 +115,11 @@ Planned for 1.0b: they will read the same skills through `~/.agents/skills/`.
 | `/cuadrilla:init` | Looks at the project, shows what is missing and sets cuadrilla up with your go-ahead |
 | `/cuadrilla:siguiente`, or «jefe, vamos con lo siguiente» | Opens or resumes the next milestone and takes it to its close |
 | `/cuadrilla:init --update` | Updates a project after updating the plugin (never with a milestone open) |
+| `node .coordinacion/scripts/executors.mjs probe` | Checks each executor without calling a model: binary, version, command shape, models and, for opencode, the worker permissions |
+| `node .coordinacion/scripts/measure.mjs --milestone <H>` | What a milestone cost: API-equivalent dollars, tokens and hours per role and model, from the session logs |
+
+The full list of scripts, with their flags and exit codes, is in [`docs/reference/cli.md`](docs/reference/cli.md). A
+walkthrough of one milestone with no model is in [`examples/minimal-project`](examples/minimal-project/README.md).
 
 A project without `.coordinacion/cuadrilla.json` is never touched. Coming from 0.6, read
 [`docs/migration-0.6-to-1.0.md`](docs/migration-0.6-to-1.0.md) and the [`CHANGELOG.md`](CHANGELOG.md).
