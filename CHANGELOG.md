@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0-alpha.2
+
+### Fixed
+
+- **A task that changes `commands.check` can be closed.** The merge check guard judged the green check with the
+  `commands.check` of the main tree, while `run.mjs` recorded the task's check with the new command of its worktree
+  and the `pre-merge-commit` hook read the merged one: closing needed two greens, one with a command that may no longer
+  run. `task-close` and both hooks now use the `commands.check` of the merged tree (the same tree whose code is
+  checked), falling back to the main tree's when the merged tree has no valid `cuadrilla.json`. A green with the old
+  command no longer counts for a branch that changed it. When a merge changes the check command, the guard prints the
+  old and the new one on stderr: the branch sets its own bar, so its independent review is the defence.
+  `checkGreenFor` takes the tree whose check command it uses.
+- **Migration guide.** Pointing `commands.*` and `repeat.*` at `.coordinacion/scripts/run-with-deadline.mjs` now goes
+  in the update branch (a `.coordinacion/` edit); the Makefile, CI, own hooks and own `run-with-deadline` stay in the
+  first task of the next milestone.
+
 ## 1.0.0-alpha.1
 
 The first part of 1.0: the method in English and independent of any tool, the executor registry, the guards that

@@ -195,3 +195,31 @@ test('an invalid wait or retry setting exits 2 before taking the lock or merging
     assert.equal(fs.existsSync(s.lockDir()), false)
   }
 })
+
+// Reported on 1.0.0-alpha.1: the first task of the next milestone points `commands.check` at run-with-deadline. Its
+// check is recorded by run.mjs with the new command; the main tree still has the old one, which may no longer run.
+test('a task that changes commands.check closes with a green check of the new command, not of the old one', t => {
+  const NEW_CHECK = 'node .coordinacion/scripts/run-with-deadline.mjs 600 -- npm run check'
+  const s = sandbox(t, { green: false })
+  const file = path.join(s.wt, '.coordinacion', 'cuadrilla.json')
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), commands: { check: NEW_CHECK, e2e: null, stress: null } }))
+  s.git(s.wt, 'add', '-A')
+  s.git(s.wt, 'commit', '-q', '-m', 'chore: point the check at run-with-deadline')
+  const code = codeHash(mergeTree('main', 'feat/h1-side', s.main).tree, s.main)
+  const runs = path.join(s.main, '.git', 'cuadrilla', 'runs.jsonl')
+  fs.mkdirSync(path.dirname(runs), { recursive: true })
+  const green = (id, command) =>
+    fs.appendFileSync(runs, `${JSON.stringify({ v: 1, id, at: '2026-12-13T10:00:00.000Z', kind: 'check', command, sha: 'a'.repeat(40), code, branch: 'feat/h1-side', dirty: false, ok: true, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [] })}\n`)
+  const head = s.git(s.main, 'rev-parse', 'HEAD')
+  green('old', CHECK)
+  const refused = s.run()
+  assert.equal(refused.status, 1, refused.stdout)
+  assert.match(refused.stderr, /merge-check-guard: no green check on the code that merging feat\/h1-side into main/)
+  assert.equal(s.git(s.main, 'rev-parse', 'HEAD'), head)
+  green('new', NEW_CHECK)
+  const r = s.run()
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  assert.match(r.stdout, /merge-check-guard: ok \(check new /)
+  assert.equal(s.merges(), '1')
+  assert.deepEqual(s.doneCalls(), [`--task ${TASK}`])
+})
