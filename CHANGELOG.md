@@ -1,14 +1,42 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
 ### What changes for you
 
+- **opencode and Codex adapters.** `node scripts/adapter-install.mjs --tool opencode|codex` installs the method as Agent
+  Skills in `~/.agents/skills`, the `cuadrilla-init` and `cuadrilla-siguiente` skills, the opencode commands or the
+  Codex rules file, and refreshes its own links after an update. `install.mjs --opencode [--ui]` adds the project's
+  `opencode.json` and the method block of `AGENTS.md`, which the close guards accept as installer output. opencode is
+  `experimental` (adapter installed and probed; the real trial is pending an opencode upgrade), Codex `experimental`
+  (from its docs, not run).
+- **Workers' permissions travel in their command.** opencode workers run with `OPENCODE_DISABLE_PROJECT_CONFIG=1` and
+  the worker config in `OPENCODE_CONFIG_CONTENT` (deny everything if the file is missing); Codex workers with the
+  cuadrilla rules. Deny lists are prefix-based best effort, not a sandbox.
+- **`executors.mjs probe`** checks a tool's resolved permissions against the worker's guarantees; `pick` skips an
+  executor whose probe failed or is stale.
+- **`measure.mjs`** reports API-equivalent dollars, tokens, wall hours and Copilot prompts per role, executor and model,
+  from the Claude Code logs and the opencode database, crossed with `asignaciones.jsonl`. The milestone close asks for
+  its summary in `estado.md`.
+- **Screen tests repeated under load** (`closing.repeatLoad`) and an **adverse clock** at the close
+  (`closing.adverseClock`), both recorded in the close evidence.
 - **English templates.** `install.mjs --language es|en` (new setups only) copies `templates/en/`, and the stack skills
   are in English. The marker of `estado.md` and its heading now follow `language`: with `language: "en"` they are
   `<!-- evidence required from here -->` and `## Where to continue`. A project already set to `en` over the Spanish
   templates must change those two lines, or `evidence-check`, `task-done` and `--update` refuse. Spanish projects
   change nothing.
+- **Minimal example.** `examples/minimal-project` and a test that walks it from install to a closed milestone.
+- **`docs/reference/cli.md`** documents every script's flags and exit codes.
+
+### Known limits
+
+- --add-dir '<main>/.git' lets a Codex worker write .git/config and .git/hooks, so it can switch off the hook
+  guards; the merge guards in task-close and the review still apply.
+- The Codex rules live in the Codex user layer: they also block git push, rm -rf, sudo and the Docker prunes in every
+  Codex session of the owner, in every project.
+- The real opencode trial could not run (free models refuse opencode 1.15.10), so whether the `edit` denials on absolute
+  paths hold is unproven. `opencode run` exits 0 even when the model call fails: judge a worker by git, not its exit
+  code.
 
 ## 1.0.0-alpha.3
 

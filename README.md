@@ -40,7 +40,7 @@ The method lives in [`skills/cuadrilla/`](skills/cuadrilla/SKILL.md) as Agent Sk
 
 | Tool | As the lead | As a worker or reviewer | State | Checked |
 |---|---|---|---|---|
-| Claude Code | `/cuadrilla:init`, `/cuadrilla:siguiente` | yes | verified | before release |
+| Claude Code | `/cuadrilla:init`, `/cuadrilla:siguiente` | yes | verified | 2026-12-14, full suite and the minimal example |
 | opencode | `/cuadrilla-init`, `/cuadrilla-siguiente` | yes | experimental | adapter installed and probed with opencode 1.15.10 on 2026-12-14; the real trial could not run, see [`docs/pruebas/2026-12-14-opencode.md`](docs/pruebas/2026-12-14-opencode.md) |
 | Codex | `$cuadrilla-init`, `$cuadrilla-siguiente` | yes | experimental | from docs, not run |
 
