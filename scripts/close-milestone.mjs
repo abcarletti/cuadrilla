@@ -23,8 +23,8 @@
 //   `MAKEFLAGS`, `MFLAGS`, `MAKEOVERRIDES` ni `MAKELEVEL`.   9. clean-check y skip-check.   10. `commands.check`,
 //   `commands.e2e` (o un e2e verde y limpio ya registrado sobre el código exacto del cierre; uno de `commands.e2eTask` no vale) y `commands.stress` (tantas veces como falten para `closing.minGreenRuns`), cada uno registrado.
 //   11. Rojos de código anterior desde la apertura: un intermitente sin pruebas o una rotura en bloque sin saldar para;
-//   cada prueba pendiente se repite con su plantilla `repeat.*`.   12. Relee la memoria: verdes, rojos sin explicar y sin
-//   saldar.   (11b. Con `closing.adverseClock`, la orden corre una vez por reloj con CUADRILLA_CLOCK y TZ.)   13. HEAD sin mover y árbol limpio.   14. Evidencia v2 y línea CERRADO en su commit.
+//   cada prueba pendiente se repite con su plantilla `repeat.*`.   11b. Con `closing.adverseClock`, la orden corre una vez por reloj con CUADRILLA_CLOCK y TZ.   12. Relee la memoria: verdes, rojos sin explicar y sin
+//   saldar.   13. HEAD sin mover y árbol limpio.   14. Evidencia v2 y línea CERRADO en su commit.
 // Cada comando se lanza con `sh -c`, hereda la salida y la copia a un búfer para analizarla.
 // Códigos de salida: 0 bien; 1 falló una comprobación o queda algo sin saldar; 2 uso, configuración, árbol o rama
 // equivocados, hito no abierto o ya cerrado, o variables prohibidas; el de la señal (129, 130, 143…) si una ejecución se
