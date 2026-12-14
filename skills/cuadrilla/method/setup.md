@@ -89,7 +89,9 @@ without evidence stay above the marker `<!-- evidencia obligatoria desde aquí -
 ## Updating
 
 `init --update` repeats the diagnosis on what is there now, adds a «Versions» section to the report (cuadrilla,
-project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. From 0.6 to 1.0, follow
+project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. A project with `language: "en"` writes the `estado.md` marker as
+`<!-- evidence required from here -->` and its heading as `## Where to continue` (Spanish: `<!-- evidencia obligatoria
+desde aquí -->`, `## Por dónde continuar`). From 0.6 to 1.0, follow
 `docs/migration-0.6-to-1.0.md` of the cuadrilla repository. The update branch holds only the installer's changes and
 edits under `.coordinacion/` and `docs/` (plans' models to levels, `tests.expectedSkips` from `skip-check.mjs
 --print`, `commands.*` pointed at `.coordinacion/scripts/run-with-deadline.mjs`); anything else would be code after

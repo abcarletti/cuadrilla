@@ -51,6 +51,9 @@ need a green check on the base's code.)
 Only the installer's own changes and edits under `.coordinacion/` and `docs/` go in the update branch: after a close,
 anything else counts as code after the close and blocks the next opening (`evidence-check`, `open-milestone`).
 
+0. **Projects with `language: "en"`.** Change `estado.md`: the marker `<!-- evidencia obligatoria desde aquí -->` becomes
+   `<!-- evidence required from here -->` and the heading `## Por dónde continuar` becomes `## Where to continue`.
+   Without it `evidence-check`, `task-done` and `--update` refuse.
 1. **Plans: models become levels.** In any plan still to be run: `opus` → `strong`, `sonnet` → `medium`,
    `haiku` → `light`. Plans name a level and a type, never a tool or a model.
 2. **Refresh `tests.expectedSkips`.** Run `node .coordinacion/scripts/skip-check.mjs --print` and put its output in

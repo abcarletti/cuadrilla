@@ -1,6 +1,6 @@
 ---
 name: stack-nextjs
-description: Next.js (App Router) best practices. Use it when the project's AGENTS.md declares cuadrilla:stack-nextjs under "Cuadrilla stack", or when working on a Next.js app inside a project that uses cuadrilla.
+description: Next.js (App Router) best practices. Use it when the project's AGENTS.md declares cuadrilla:stack-nextjs under "Cuadrilla stack" (or «Stack de cuadrilla»), or when working on a Next.js app inside a project that uses cuadrilla.
 ---
 
 # Next.js stack (App Router)

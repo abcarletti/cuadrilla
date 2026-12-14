@@ -1,6 +1,6 @@
 ---
 name: stack-nestjs
-description: NestJS best practices. Use it when the project's AGENTS.md declares cuadrilla:stack-nestjs under "Cuadrilla stack", or when working on a NestJS API inside a project that uses cuadrilla.
+description: NestJS best practices. Use it when the project's AGENTS.md declares cuadrilla:stack-nestjs under "Cuadrilla stack" (or «Stack de cuadrilla»), or when working on a NestJS API inside a project that uses cuadrilla.
 ---
 
 # NestJS stack

@@ -149,7 +149,7 @@ export function validateWithNotes({
     if (estadoThen === null) {
       errors.push(`no se puede leer ${ESTADO} en el commit de la primera apertura (${firstOpening.line})`)
     } else {
-      const aboveThen = new Set(aboveLines(estadoThen))
+      const aboveThen = new Set(aboveLines(estadoThen, config.language))
       for (const e of aboveNow) {
         if (!aboveThen.has(e.line)) errors.push(`línea de estado añadida encima del marcador después de la primera apertura: ${e.line}`)
       }
@@ -303,9 +303,9 @@ function e2eRunProblems({ evidence, records, codeOf }) {
 }
 
 // Líneas de estado.md de antes del marcador.
-function aboveLines(markdown) {
+function aboveLines(markdown, language) {
   const lines = markdown.split('\n')
-  const marker = lines.findIndex(l => isMarkerLine(l))
+  const marker = lines.findIndex(l => isMarkerLine(l, language))
   return marker === -1 ? [] : lines.slice(0, marker)
 }
 

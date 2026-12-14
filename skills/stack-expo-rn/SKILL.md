@@ -1,6 +1,6 @@
 ---
 name: stack-expo-rn
-description: Checks for Expo and React Native mobile apps. Use it when the project's AGENTS.md declares cuadrilla:stack-expo-rn under "Cuadrilla stack", or when working on an Expo or React Native app inside a project that uses cuadrilla.
+description: Checks for Expo and React Native mobile apps. Use it when the project's AGENTS.md declares cuadrilla:stack-expo-rn under "Cuadrilla stack" (or «Stack de cuadrilla»), or when working on an Expo or React Native app inside a project that uses cuadrilla.
 ---
 
 # Expo / React Native stack

@@ -1,6 +1,6 @@
 ---
 name: stack-go
-description: Go conventions and checks. Use it when the project's AGENTS.md declares cuadrilla:stack-go under "Cuadrilla stack", or when working on Go code inside a project that uses cuadrilla.
+description: Go conventions and checks. Use it when the project's AGENTS.md declares cuadrilla:stack-go under "Cuadrilla stack" (or «Stack de cuadrilla»), or when working on Go code inside a project that uses cuadrilla.
 ---
 
 # Go stack
