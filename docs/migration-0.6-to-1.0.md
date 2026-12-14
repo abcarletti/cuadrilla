@@ -48,8 +48,12 @@ need a green check on the base's code.)
 
 ## By hand, in the update branch, before its commit
 
-Only the installer's own changes and edits under `.coordinacion/` and `docs/` go in the update branch: after a close,
-anything else counts as code after the close and blocks the next opening (`evidence-check`, `open-milestone`).
+**The rule: anything that needs a code change outside `.coordinacion/` and `docs/` goes in the first task of the next
+milestone.** The update branch holds only the installer's output plus edits under `.coordinacion/` and `docs/` that
+need no code change to stay green. After a close, any other path counts as code after the close and blocks the next
+opening (`evidence-check`, `open-milestone`): the installer's own changes (the hook lines, the `.gitignore` entries)
+are recognised line by line and exempt, nothing else is. Those edits may go in the installer's commit itself (they are
+not code), as long as that commit touches no other code path; one project file in it makes the whole commit code.
 
 0. **Projects with `language: "en"`.** Change `estado.md`: the marker `<!-- evidencia obligatoria desde aquí -->` becomes
    `<!-- evidence required from here -->` and the heading `## Por dónde continuar` becomes `## Where to continue`.
@@ -59,38 +63,45 @@ anything else counts as code after the close and blocks the next opening (`evide
 2. **Refresh `tests.expectedSkips`.** Run `node .coordinacion/scripts/skip-check.mjs --print` and put its output in
    `tests.expectedSkips` of `cuadrilla.json`; the new skip check compares against it.
 3. **Decide `commands.e2eTask`** (new, `null` by default): the e2e of what a task touched (below, in the example).
-4. **Point `commands.*` and `repeat.*` at the new `run-with-deadline`.** If the project had its own
-   `run-with-deadline`, every use of it in `cuadrilla.json` becomes `node .coordinacion/scripts/run-with-deadline.mjs`
-   (installed by this same branch). It is a `.coordinacion/` edit, so it belongs here, not in a task. Until the first
-   task of the next milestone moves the rest, run checks through `run.mjs`, not through the old Makefile targets: the
-   new locks do not exclude the old ones. If `commands.check` is a wrapper such as `make check` that calls the old
-   `run-with-deadline`, write here what the target runs, e.g. `node .coordinacion/scripts/run-with-deadline.mjs 900 --
-   npm run check`; the Makefile itself moves in the first task. Your own hook guards (e.g. `.githooks/*` calling
-   `scripts/merge-check-guard.mjs`) stay active for this merge and may want a green with the old command: if one
-   refuses, never bypass it with `--no-verify`; leave `commands.*` as they were here and change them in the first task,
-   in the same commit that removes those calls.
+   Until the first task, run it through the same wrapper as `commands.e2e` (the old `run-with-deadline`, if the
+   project has one), so both lock against each other; the first task moves both together.
+4. **Leave `commands.*` and `repeat.*` as they were in 0.6** whenever the project's own code (tests, Makefile, CI,
+   hooks) depends on them: a test that checks those commands, a Makefile target they call, a hook guard that wants a
+   green with the old command. Changing them here would need that code to change too, and that code cannot go here.
+   Only a project where nothing outside `.coordinacion/` reads them may point them at
+   `node .coordinacion/scripts/run-with-deadline.mjs` in this branch. Until the first task moves the rest, run checks
+   through `run.mjs`, not through the old Makefile targets: the new locks do not exclude the old ones.
+5. **Never touch here** the project's tests, Makefile, CI, linter config (knip, eslint…), own hooks or own scripts.
+   If the project's check goes red because of the update itself and needs such a change, stop and report it: that is
+   a bug of cuadrilla, not something to fix in the update branch (since 1.0.0-alpha.3 the installed guards pass no
+   command that knip reports as an unlisted binary). Never bypass a hook with `--no-verify`.
+
+**A branch already committed under alpha.2** with project code in it: reset the update branch to the base and rerun
+`install.mjs --update` with 1.0.0-alpha.3, then redo only the edits above.
 
 Then commit the update branch, run `node .coordinacion/scripts/run.mjs check` in the worktree, merge with your
 go-ahead and run `doctor` again. Sessions cannot push (the denied list): the owner or the lead pushes by hand.
 
 ## First task of the next milestone, once it is open
 
-These change code (hooks, Makefile, CI, own scripts), so they go in a task of the next milestone, after
-`open-milestone`, reviewed and merged with `task-close` like any other:
+These change code (tests, hooks, Makefile, CI, linter config, own scripts), so they go in the first task of the next
+milestone, after `open-milestone`, reviewed and merged with `task-close` like any other:
 
-1. **The rest of `run-with-deadline`, all at once.** Point the Makefile, CI and the hooks (and `commands.*`, if they
-   stayed as they were in the update branch) to `node .coordinacion/scripts/run-with-deadline.mjs` in one commit and
-   delete the own `run-with-deadline`. The new
-   locks are per repository and do not exclude the old ones, so a mix lets two checks run at once.
+1. **`run-with-deadline`, all at once.** Point `commands.*` and `repeat.*` (if they stayed as in 0.6), the project
+   tests that check them, the Makefile, CI and the hooks to `node .coordinacion/scripts/run-with-deadline.mjs` in one
+   commit, and delete the own `run-with-deadline`. The new locks are per repository and do not exclude the old ones,
+   so a mix lets two checks run at once.
 2. **Remove the guards 1.0 replaces.** Take out of your own hooks the calls to guards the cuadrilla hook now runs
-   (the installer warns when a hook calls `merge-lock-guard` or `merge-check-guard`), and delete those scripts.
+   (the installer warns when a hook calls `merge-lock-guard` or `merge-check-guard`), and delete those scripts with
+   their tests and Makefile targets. Adjust the linter config that listed them.
 3. **`task-merge.mjs` is deprecated.** Use `task-close.mjs` with the same arguments; update `AGENTS.md`, the briefs
    and any script that calls it.
 
-Changing `commands.check` invalidates the earlier greens (a green counts only with the same command). The merge
-guard judges a merge with the `commands.check` of the merged tree, the one `run.mjs` used in the worktree: the merge
-of the update branch asks for a fresh `run.mjs check` with the new command, the one `init` runs there, and the old
-command never needs to run again. A branch that changes `commands.check` sets its own bar, so its review checks it.
+This task closes normally. Changing `commands.check` invalidates the earlier greens (a green counts only with the
+same command), and since 1.0.0-alpha.2 the merge guard judges a merge with the `commands.check` of the merged tree,
+the one `run.mjs` used in the task's worktree: `run.mjs check` there with the new command is the green `task-close`
+needs, and the old command never needs to run again. The guard prints the old and the new check command when a merge
+changes it: a branch that changes `commands.check` sets its own bar, so its review checks it.
 
 ## Example: Tavertti (a real project, as an illustration only)
 
@@ -101,15 +112,17 @@ command never needs to run again. A branch that changes `commands.check` sets it
   (`merge: h10c frontend task p1 eye icon for the password toggle`) and the reason.
 - Update branch: the installer inserts the cuadrilla line into `.githooks/pre-commit` and
   `.githooks/pre-merge-commit` (`core.hooksPath` is `.githooks`) and warns that both call
-  `scripts/merge-lock-guard.mjs` and `scripts/merge-check-guard.mjs`; leave them for now. Refresh
-  `tests.expectedSkips` (`apps/web/src/test/fail-on-console.test.ts` now counts its `it.fails`) and decide
-  `commands.e2eTask`, e.g. `npx playwright test --only-changed={base}` (`{base}` is the first parent of the merge,
-  `{files}` the changed paths in single quotes). From 1.0 a merge that touches `e2eTriggers` runs that command and no
-  longer the full `e2e`; with `null` it runs nothing. The full `e2e` runs once per milestone, at the close, which
-  reuses a green clean run on the exact code of the close (for example one made on an integration branch). `DONE`
-  lines written before keep their rules. Point `commands.check`, `commands.e2e` and `repeat.playwright` to
-  `node .coordinacion/scripts/run-with-deadline.mjs` in the same branch.
-- First task of H11: point the Makefile to `node .coordinacion/scripts/run-with-deadline.mjs`; remove the calls to
-  the old guards from `.githooks/*`; delete `scripts/merge-check-guard.mjs`, `scripts/merge-lock-guard.mjs`,
+  `scripts/merge-lock-guard.mjs` and `scripts/merge-check-guard.mjs`; leave them for now. In the same branch, only
+  `.coordinacion/` and `docs/` edits: refresh `tests.expectedSkips` (`apps/web/src/test/fail-on-console.test.ts` now
+  counts its `it.fails`) and decide `commands.e2eTask`, e.g. `npx playwright test --only-changed={base}` (`{base}` is
+  the first parent of the merge, `{files}` the changed paths in single quotes). From 1.0 a merge that touches
+  `e2eTriggers` runs that command and no longer the full `e2e`; with `null` it runs nothing. The full `e2e` runs once
+  per milestone, at the close, which reuses a green clean run on the exact code of the close (for example one made on
+  an integration branch). `DONE` lines written before keep their rules. `commands.check`, `commands.e2e` and
+  `repeat.playwright` stay as in 0.6: `scripts/e2e-lock.test.mjs` checks them, and that test is code.
+- First task of H11: point `commands.check`, `commands.e2e`, `repeat.playwright`, `scripts/e2e-lock.test.mjs` and the
+  Makefile to `node .coordinacion/scripts/run-with-deadline.mjs`; remove the calls to the old guards from
+  `.githooks/*`; delete `scripts/merge-check-guard.mjs`, `scripts/merge-lock-guard.mjs`,
   `scripts/pendientes-check.mjs`, `scripts/quiet-check.mjs`, `scripts/run-with-deadline.mjs` and
-  `scripts/task-close.sh`, with their tests and Makefile targets.
+  `scripts/task-close.sh`, with their tests and Makefile targets, and drop `caffeinate` from `ignoreBinaries` in
+  `knip.jsonc` if nothing else calls it. Close it with `task-close` and a green `run.mjs check` of the new command.

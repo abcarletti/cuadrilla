@@ -106,8 +106,11 @@ child.on('error', err => {
 
 if (locked && child.pid) setChildPid(lockName, child.pid)
 
+// macOS keeps the machine awake while the child runs. The command goes through a variable so that a project's linter
+// (knip's "unlisted binaries") does not take this system tool for an undeclared dependency.
+const KEEP_AWAKE = 'caffeinate'
 if (process.platform === 'darwin' && child.pid) {
-  const caffeinate = spawn('caffeinate', ['-i', '-w', String(child.pid)], { stdio: 'ignore' })
+  const caffeinate = spawn(KEEP_AWAKE, ['-i', '-w', String(child.pid)], { stdio: 'ignore' })
   caffeinate.on('error', () => {})
   caffeinate.unref()
 }

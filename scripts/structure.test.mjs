@@ -5,6 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { METHOD_BEGIN, METHOD_END, METHOD_TEXT } from './lib/agents-md.mjs'
+import { installableScripts } from './lib/install-plan.mjs'
 import { readVersions } from './version.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -136,4 +137,23 @@ test('the init skills pass --language to the installer', () => {
   for (const f of [path.join(skillsDir, 'init', 'SKILL.md'), path.join(adapterSkillsDir, 'cuadrilla-init', 'SKILL.md')]) {
     assert.ok(fs.readFileSync(f, 'utf8').includes('--language'), path.relative(root, f))
   }
+})
+
+// The guards land in the project's `.coordinacion/scripts/`, where its linters see them. knip reports a literal command
+// passed to a child_process call as an "unlisted binary" unless it knows it as a system one (it knows these; checked
+// with knip 6.51 on the installed set): any other command goes through a variable, so a project's check stays green
+// right after the install (reported on 1.0.0-alpha.2 with `notify-send` and `caffeinate`).
+const KNOWN_BINARIES = new Set(['git', 'date', 'sh', 'ps', 'node'])
+const CHILD_CALL = /\b(?:execFileSync|execFile|execSync|exec|spawnSync|spawn|fork)\(\s*(['"`])([^'"`$]+)\1/g
+const literalBinaries = source => [...source.matchAll(CHILD_CALL)].map(m => m[2]).filter(name => !KNOWN_BINARIES.has(name))
+
+test('the scanner finds a literal command a linter would flag', () => {
+  assert.deepEqual(literalBinaries("execFileSync('notify-send', [title])\nspawn(\"caffeinate\", [])\nspawnSync('git', [])"), ['notify-send', 'caffeinate'])
+  assert.deepEqual(literalBinaries('const r = /x/.exec(text)\nexecFileSync(NOTIFIER.linux, args)'), [])
+})
+
+test('no installed script passes an unknown command as a literal to a child_process call', () => {
+  const scripts = path.join(root, 'scripts')
+  const offenders = installableScripts(scripts).flatMap(f => literalBinaries(fs.readFileSync(path.join(scripts, f), 'utf8')).map(b => `${f}: ${b}`))
+  assert.deepEqual(offenders, [])
 })

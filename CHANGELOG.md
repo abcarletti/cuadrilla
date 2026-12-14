@@ -10,6 +10,25 @@
   templates must change those two lines, or `evidence-check`, `task-done` and `--update` refuse. Spanish projects
   change nothing.
 
+## 1.0.0-alpha.3
+
+### What changes for you
+
+- **knip stays green after installing.** `attention.mjs` called `notify-send` and `run-with-deadline.mjs` called
+  `caffeinate` as literal commands, which knip reports as unlisted binaries once the guards are in
+  `.coordinacion/scripts/`: the project's check went red right after the update. Both commands now come from a
+  variable, with the same behaviour. A structure test keeps any installed script from passing a command other than
+  `git`, `date`, `sh`, `ps` or `node` as a literal to a `child_process` call.
+- **The update branch holds no project code.** The migration guide, `setup.md` «Updating», the `init` skill and the
+  installer's warning now say it plainly: anything that needs a code change outside `.coordinacion/` and `docs/` goes
+  in the first task of the next milestone. The update branch holds the installer's output plus `.coordinacion/` and
+  `docs/` edits that need no code change (plans' levels, `tests.expectedSkips`, `commands.e2eTask`), which may share
+  the installer's commit. `commands.*` and `repeat.*` stay as in 0.6 whenever the project's tests, Makefile, CI or
+  hooks depend on them; the first task changes them together with that code and closes through `task-close`, which
+  judges the check with the merged tree's command since 1.0.0-alpha.2. This replaces the alpha.2 advice of pointing
+  `commands.*` at `run-with-deadline` in the update branch. The installer's exemption (D11) is unchanged: one project
+  file in the update commit makes it code after the close.
+
 ## 1.0.0-alpha.2
 
 ### Fixed
