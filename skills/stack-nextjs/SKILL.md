@@ -1,72 +1,72 @@
 ---
 name: stack-nextjs
-description: Buenas prácticas de Next.js (App Router). Úsala cuando el AGENTS.md del proyecto declare cuadrilla:stack-nextjs en «Stack de cuadrilla», o al trabajar en una app Next.js dentro de un proyecto con cuadrilla.
+description: Next.js (App Router) best practices. Use it when the project's AGENTS.md declares cuadrilla:stack-nextjs under "Cuadrilla stack", or when working on a Next.js app inside a project that uses cuadrilla.
 ---
 
-# Stack Next.js (App Router)
+# Next.js stack (App Router)
 
-Consultado el 2026-11-16 en la documentación oficial (nextjs.org/docs, páginas actualizadas en octubre de 2026)
-para **Next.js 16.4** (`npm view next version` → 16.4.6). Antes de aplicar nada, comprueba la versión instalada
-(`package.json`) y, si difiere, relee la doc de esa versión (context7 o nextjs.org/docs). Lo transversal
-(deprecados, dependencias, TDD, check único) está en
-`method/work.md` de la skill `cuadrilla` y el diseño en `method/design.md`.
+Consulted on 2026-11-16 in the official documentation (nextjs.org/docs, pages updated in October 2026)
+for **Next.js 16.4** (`npm view next version` → 16.4.6). Before applying anything, check the installed version
+(`package.json`) and, if it differs, reread the docs for that version (context7 or nextjs.org/docs). What cuts across
+stacks (deprecated APIs, dependencies, TDD, single check) is in
+`method/work.md` of the `cuadrilla` skill and design is in `method/design.md`.
 
-## Estructura
-- Rutas en `app/` (layouts, pages, `loading`, `error`, `not-found`); código de la feature junto a su ruta o en
-  `src/features/<f>/`; lo común en `src/shared/`. Una feature no importa de otra.
-- Acceso a datos en un módulo propio solo de servidor (capa de acceso a datos) con `import 'server-only'`: ahí se
-  comprueba autorización y se devuelven DTO mínimos. Solo esa capa lee `process.env` de secretos.
-- Una sola estrategia de acceso a datos en el proyecto; no mezclar consultas sueltas en componentes con capa propia.
-- `params` y `searchParams` son promesas: `await` (o pasar la promesa hacia abajo).
+## Structure
+- Routes in `app/` (layouts, pages, `loading`, `error`, `not-found`); the feature's code next to its route or in
+  `src/features/<f>/`; shared code in `src/shared/`. A feature does not import from another.
+- Data access in a server-only module of its own (data access layer) with `import 'server-only'`: authorization is
+  checked there and minimal DTOs are returned. Only that layer reads secret `process.env` values.
+- A single data access strategy in the project; do not mix loose queries in components with a layer of its own.
+- `params` and `searchParams` are promises: `await` them (or pass the promise down).
 
-## Server y Client Components
-- Todo es Server Component por defecto. `'use client'` solo en el fichero **hoja** que necesita estado, eventos,
-  efectos o APIs del navegador; nunca en un layout entero.
-- Los Server Components entran en un Client Component como `children` o props, no importados dentro.
-- Los props de un Client Component son lo mínimo necesario y serializables; nunca un registro completo de datos.
-- Proveedores de contexto en un Client Component que recibe `children`, lo más abajo posible del árbol.
-- Un Client Component no es `async`. Librerías de terceros solo cliente se envuelven en un fichero `'use client'`.
+## Server and Client Components
+- Everything is a Server Component by default. `'use client'` only in the **leaf** file that needs state, events,
+  effects or browser APIs; never in a whole layout.
+- Server Components enter a Client Component as `children` or props, not imported inside it.
+- The props of a Client Component are the minimum necessary and serializable; never a whole data record.
+- Context providers in a Client Component that receives `children`, as low in the tree as possible.
+- A Client Component is not `async`. Client-only third-party libraries are wrapped in a `'use client'` file.
 
-## Datos y caché
-- Cache Components viene por defecto en apps nuevas; `partialPrefetching` se fija a mano (si no, aviso). Con
-  `cacheComponents: true` y `partialPrefetching: true` explícitos: `'use cache'` + `cacheLife` (siempre
-  explícito) + `cacheTag` para lo compartido; lo que depende de la petición (`cookies()`, `headers()`,
-  `searchParams`) va dentro de `<Suspense>` con fallback; se pasan los valores extraídos como argumentos a la
-  función cacheada. Antes de `Date.now()`, `Math.random()` o `crypto.randomUUID()`: `await io()` (de
-  `next/cache`, desde 16.3) dentro de `<Suspense>`; en un Client Component, `use(io())`. `connection()` solo si hay que
-  esperar a una petición real (lanza dentro de `'use cache'`).
-- Sin Cache Components, sigue la guía «caching without cache components» de la versión instalada.
-- Mutaciones solo en Server Actions. Tras mutar: `updateTag(tag)` (lee lo escrito al instante) o
-  `revalidateTag(tag, 'max')`; nunca `revalidateTag(tag)` con un argumento (deprecado desde 16). Desde un webhook o
-  Route Handler: `revalidateTag(tag, { expire: 0 })`. `revalidatePath` para rutas. Nunca mutar ni poner cookies
-  durante el render.
-- `error.tsx` por ruta y `loading.tsx`/Suspense para los estados de error y de carga.
+## Data and cache
+- Cache Components comes by default in new apps; `partialPrefetching` is set by hand (otherwise a warning). With
+  `cacheComponents: true` and `partialPrefetching: true` explicit: `'use cache'` + `cacheLife` (always
+  explicit) + `cacheTag` for what is shared; what depends on the request (`cookies()`, `headers()`,
+  `searchParams`) goes inside `<Suspense>` with a fallback; the extracted values are passed as arguments to the
+  cached function. Before `Date.now()`, `Math.random()` or `crypto.randomUUID()`: `await io()` (from
+  `next/cache`, since 16.3) inside `<Suspense>`; in a Client Component, `use(io())`. `connection()` only if you must
+  wait for a real request (it throws inside `'use cache'`).
+- Without Cache Components, follow the "caching without cache components" guide of the installed version.
+- Mutations only in Server Actions. After mutating: `updateTag(tag)` (reads what was written at once) or
+  `revalidateTag(tag, 'max')`; never `revalidateTag(tag)` with one argument (deprecated since 16). From a webhook or
+  Route Handler: `revalidateTag(tag, { expire: 0 })`. `revalidatePath` for routes. Never mutate or set cookies
+  during render.
+- `error.tsx` per route and `loading.tsx`/Suspense for the error and loading states.
 
-## Server Actions (seguridad)
-- Una Server Action es un endpoint público alcanzable por POST: **autenticación y autorización dentro de cada
-  acción** (también propiedad del recurso, contra IDOR), no solo en la página que la contiene.
-- Validar con un esquema todo lo que llega (formularios, params, searchParams, cabeceras).
-- Devolver solo lo que la UI necesita, no el registro de base de datos. Acciones finas que delegan en la capa de datos.
-- Detrás de proxy inverso, `experimental.serverActions.allowedOrigins`; en varios servidores,
-  `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` fija. Los secretos no viajan en closures de acciones. Limitar la tasa en
-  acciones costosas.
-- Solo `NEXT_PUBLIC_*` llega al cliente: nada secreto con ese prefijo.
+## Server Actions (security)
+- A Server Action is a public endpoint reachable by POST: **authentication and authorization inside each
+  action** (also ownership of the resource, against IDOR), not only in the page that contains it.
+- Validate with a schema everything that comes in (forms, params, searchParams, headers).
+- Return only what the UI needs, not the database record. Thin actions that delegate to the data layer.
+- Behind a reverse proxy, `experimental.serverActions.allowedOrigins`; on several servers, a fixed
+  `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY`. Secrets do not travel in action closures. Rate-limit costly
+  actions.
+- Only `NEXT_PUBLIC_*` reaches the client: nothing secret with that prefix.
 
-## Lint, deprecados y tipos
-- Desde Next 16 `next lint` no existe: `eslint .` con `eslint.config.mjs` (`eslint-config-next/core-web-vitals` y
-  `eslint-config-next/typescript`). Añadir `@typescript-eslint/no-deprecated` (exige lint con tipos:
-  `parserOptions.projectService: true`) y `tsc --noEmit` al check.
-- `next/image`, `next/link`, `next/font`; nada de `<img>` ni `<a>` para rutas internas (lo marca el lint).
-- Una API deprecada de Next o React se sustituye; si no hay alternativa se explica en un comentario.
+## Lint, deprecated APIs and types
+- Since Next 16 `next lint` does not exist: `eslint .` with `eslint.config.mjs` (`eslint-config-next/core-web-vitals` and
+  `eslint-config-next/typescript`). Add `@typescript-eslint/no-deprecated` (requires type-aware lint:
+  `parserOptions.projectService: true`) and `tsc --noEmit` to the check.
+- `next/image`, `next/link`, `next/font`; no `<img>` or `<a>` for internal routes (the lint flags it).
+- A deprecated Next or React API is replaced; if there is no alternative a comment explains it.
 
 ## Tests
-- Unitarios y de componentes con Vitest (+ Testing Library) para lógica y componentes **síncronos** y cliente.
-- Los Server Components `async` no los soportan bien las herramientas de unitarios: se cubren con **e2e** Playwright.
-- Playwright contra `next build && next start` (no `dev`), con axe para accesibilidad en el e2e.
-- Server Actions: se prueba la lógica de la capa de datos con test unitario y el flujo completo con e2e,
-  incluida la acción llamada sin sesión y con la sesión de otro usuario.
+- Unit and component tests with Vitest (+ Testing Library) for **synchronous** logic and components, and client ones.
+- `async` Server Components are not well supported by unit tools: they are covered with Playwright **e2e**.
+- Playwright against `next build && next start` (not `dev`), with axe for accessibility in the e2e.
+- Server Actions: the data layer's logic is tested with a unit test and the full flow with e2e,
+  including the action called without a session and with another user's session.
 
-## Comprobación en navegador
-Anchuras, temas y capturas, en `method/design.md` de la skill `cuadrilla`. Aquí solo lo propio de
-Next: sobre el build de producción (`next build && next start`), consola sin avisos de hidratación y navegación por
-teclado.
+## Browser check
+Widths, themes and screenshots are in `method/design.md` of the `cuadrilla` skill. Here only what is specific to
+Next: on the production build (`next build && next start`), a console with no hydration warnings and keyboard
+navigation.

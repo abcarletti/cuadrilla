@@ -66,7 +66,7 @@ export function milestoneRefusal(cwd = process.cwd()) {
     if (paths.includes(LOCK_FILE) && installerChange({ paths, hooksDir, diffOf, contentOf, isCode: isMilestoneCode })) return null
     // estado.md as it will be committed; the working copy if it is not in the index.
     const estado = git(top, 'show', `:${ESTADO}`) ?? fs.readFileSync(path.join(top, ESTADO), 'utf8')
-    if (openMilestones(statusEntries(linesAfterMarker(estado), config.areas)).length > 0) return null
+    if (openMilestones(statusEntries(linesAfterMarker(estado, config.language), config.areas)).length > 0) return null
     const shown = code.slice(0, 3).join(', ') + (code.length > 3 ? ` and ${code.length - 3} more` : '')
     return `hook: commit refused: it changes code (${shown}) on ${config.baseBranch} of the main tree and no milestone is open.\nnext: open a milestone with open-milestone.mjs, or commit this on a task branch`
   } catch {

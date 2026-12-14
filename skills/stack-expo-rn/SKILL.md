@@ -1,59 +1,59 @@
 ---
 name: stack-expo-rn
-description: Comprobaciones de apps móviles Expo y React Native. Úsala cuando el AGENTS.md del proyecto declare cuadrilla:stack-expo-rn en «Stack de cuadrilla», o al trabajar en una app Expo o React Native dentro de un proyecto con cuadrilla.
+description: Checks for Expo and React Native mobile apps. Use it when the project's AGENTS.md declares cuadrilla:stack-expo-rn under "Cuadrilla stack", or when working on an Expo or React Native app inside a project that uses cuadrilla.
 ---
 
-# Stack Expo / React Native
+# Expo / React Native stack
 
-La doctrina de arquitectura (navegación nativa, `@expo/ui`, NativeWind y CVA, feature vs shared) está en la skill de
-usuario **`arquitectura-rn`**: se invoca al arrancar la app, crear una pantalla o un componente y no se duplica
-aquí. Si no está instalada, se avisa al jefe y no se improvisa la doctrina. Esta skill añade solo la comprobación y
-el control que exige cuadrilla. Lo de diseño de interfaz (`impeccable`, `DESIGN.md`) está en
-`method/design.md` de la skill `cuadrilla`.
+The architecture doctrine (native navigation, `@expo/ui`, NativeWind and CVA, feature vs shared) lives in the user
+skill **`arquitectura-rn`**: it is invoked when starting the app, creating a screen or a component and is not duplicated
+here. If it is not installed, the lead is told and the doctrine is not improvised. This skill adds only the check and
+the control that cuadrilla demands. Interface design (`impeccable`, `DESIGN.md`) is in
+`method/design.md` of the `cuadrilla` skill.
 
-## Comprobación en simulador (obligatoria en toda tarea de UI)
-Simulador iOS **y** emulador Android, en claro **y** oscuro, con capturas a fichero (nunca árboles de accesibilidad
-en el contexto). Capturas a una ruta absoluta fuera del repo (el scratchpad de la sesión), como pide `method/design.md`.
+## Simulator check (required in every UI task)
+iOS simulator **and** Android emulator, in light **and** dark, with screenshots to a file (never accessibility trees
+in the context). Screenshots to an absolute path outside the repo (the session's scratchpad), as `method/design.md` asks.
 
 ```
-xcrun simctl ui booted appearance dark        # o light
-xcrun simctl io booted screenshot /ruta/absoluta/scratchpad/ios-dark.png
-adb shell "cmd uimode night yes"              # o no
-adb exec-out screencap -p > /ruta/absoluta/scratchpad/android-dark.png
+xcrun simctl ui booted appearance dark        # or light
+xcrun simctl io booted screenshot /absolute/path/scratchpad/ios-dark.png
+adb shell "cmd uimode night yes"              # or no
+adb exec-out screencap -p > /absolute/path/scratchpad/android-dark.png
 ```
 
-- Cuatro capturas por pantalla nueva o rehecha: iOS y Android × claro y oscuro, y una captura más por cada estado
-  vacío, de carga y de error.
-- Probar también con texto del sistema grande y con lector de pantalla cuando la pantalla tenga controles propios.
-- Si el simulador no arranca (pasa tras actualizar Xcode o Expo), se diagnostica y se apunta en `pendientes.md`;
-  no se da la comprobación por hecha con solo los tests.
+- Four screenshots per new or redone screen: iOS and Android x light and dark, and one more for each empty,
+  loading and error state.
+- Also test with large system text and with a screen reader when the screen has its own controls.
+- If the simulator does not start (it happens after updating Xcode or Expo), it is diagnosed and noted in `pendientes.md`;
+  the check is not considered done with only the tests.
 
-## Trampas reales de @expo/ui
-- Un hijo condicional dentro de un `Host` (o de un contenedor de formulario nativo) se monta **dentro de un
-  contenedor fijo**, nunca como hermano que aparece: en Android, Fabric saca y vuelve a meter los hermanos de
-  detrás y Compose los recompone desde cero (parpadeo de iconos, pérdida de estado).
-- Una vista de React Native dentro de un formulario nativo va en el hueco que ofrezca el componente para vistas
-  alojadas, no suelta dentro de un `ScrollView` (puede colapsar a altura cero).
-- Lo que se ve bien en un SO puede fallar en el otro: toda pantalla se comprueba en los dos antes del merge.
+## Real traps of @expo/ui
+- A conditional child inside a `Host` (or a native form container) is mounted **inside a fixed container**, never as
+  a sibling that appears: on Android, Fabric takes out and puts back the siblings behind it and Compose
+  recomposes them from scratch (icon flicker, lost state).
+- A React Native view inside a native form goes in the slot the component offers for hosted views, not loose inside
+  a `ScrollView` (it can collapse to zero height).
+- What looks right on one OS can fail on the other: every screen is checked on both before the merge.
 
-## Deprecados
-- `@typescript-eslint/no-deprecated` activo (con `parserOptions` de proyecto) y en el check; también para las APIs
-  de Expo, React Native y expo-router. Si el SDK solo ofrece la versión deprecada, se explica en un comentario.
+## Deprecated APIs
+- `@typescript-eslint/no-deprecated` active (with project `parserOptions`) and in the check; also for the Expo,
+  React Native and expo-router APIs. If the SDK only offers the deprecated version, a comment explains it.
 
-## Dependencias
-- Las versiones de librerías nativas las fija el SDK de Expo: se añaden con `npx expo install <paquete>`, nunca con
-  `npm install` a ciegas, y `npx expo install --check` debe salir limpio.
-- `npx expo-doctor` limpio antes de cerrar un hito.
-- Código muerto y dependencias sin uso: `npx knip` en el check. Cada librería nativa nueva exige
-  medir antes la huella (tamaño del binario, módulos nativos, si requiere nuevo build de desarrollo).
-- Herramientas de desarrollo en `devDependencies`.
+## Dependencies
+- Native library versions are pinned by the Expo SDK: they are added with `npx expo install <package>`, never with a
+  blind `npm install`, and `npx expo install --check` must come out clean.
+- A clean `npx expo-doctor` before closing a milestone.
+- Dead code and unused dependencies: `npx knip` in the check. Each new native library requires measuring
+  the footprint first (binary size, native modules, whether it needs a new development build).
+- Development tools in `devDependencies`.
 
 ## Tests
-- Componentes y hooks con la librería de testing del proyecto, por comportamiento visible (roles, textos por i18n).
-- La lógica pura (cálculos, formateo, estado) en paquetes o módulos sin dependencia de React Native, probados con
-  el ejecutor del proyecto; lo nativo se verifica en simulador.
-- e2e móvil (Maestro, Detox…) solo si el proyecto lo declara; se ejecuta al cerrar hito.
+- Components and hooks with the project's testing library, by visible behavior (roles, texts through i18n).
+- Pure logic (calculations, formatting, state) in packages or modules with no React Native dependency, tested with
+  the project's runner; what is native is verified in the simulator.
+- Mobile e2e (Maestro, Detox...) only if the project declares it; it runs when closing a milestone.
 
-## Antes de dar por hecho
-Check único en verde, `npx expo install --check` limpio y las capturas de arriba revisadas; el resto (i18n, revisión
-de diseño independiente) está en `method/design.md`.
+## Before calling it done
+Single check green, a clean `npx expo install --check` and the screenshots above reviewed; the rest (i18n, independent
+design review) is in `method/design.md`.

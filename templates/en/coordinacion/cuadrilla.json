@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "cuadrillaVersion": "",
+  "areas": ["APP"],
+  "baseBranch": "main",
+  "keepBranches": [],
+  "language": "en",
+  "commands": { "check": "npm run check", "quietCheck": null, "cleanCheck": null, "e2e": null, "e2eTask": null, "stress": null },
+  "e2eTriggers": [],
+  "closing": {
+    "minGreenRuns": 30,
+    "stressSuites": 1,
+    "repeatTimes": 50,
+    "maxRepeatIds": 10,
+    "notRunExitCodes": [129, 130, 143],
+    "seedPattern": null,
+    "forbiddenEnv": [],
+    "recordEnv": [],
+    "envFiles": [".env"],
+    "versions": { "node": "node --version", "git": "git --version" },
+    "quietPatterns": [],
+    "repeatLoad": null,
+    "adverseClock": null
+  },
+  "repeat": { "go": null, "js": null, "node": null, "playwright": null },
+  "tests": { "expectedSkips": {} },
+  "heartbeat": { "everyMinutes": 10, "staleMinutes": 20, "repeatMinutes": 30 },
+  "limits": { "reviewRounds": 3, "attempts": 2 },
+  "executors": { "allowed": null, "prefer": {} }
+}

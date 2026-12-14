@@ -8,6 +8,7 @@
 //   2. copies `templates/hooks/*` to `.coordinacion/hooks/` and links them (D6): into the project's own hooks with one
 //      marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops (`--skip-hooks` skips this step);
 //   3. adds the machine-state files to `.gitignore`;
+//      (a new setup takes `--language es|en`, default es: it copies `templates/coordinacion/` or `templates/en/coordinacion/`)
 //   4. adds only the missing keys to `cuadrilla.json` and sets `cuadrillaVersion` (a new setup copies
 //      `templates/coordinacion/` without filling its gaps);
 //   5. if the project has an `AGENTS.md`, adds the method block in the language of `cuadrilla.json` (`agents-md.mjs`);
@@ -21,7 +22,7 @@
 // A file edited by hand (its hash differs from the previous lock, or from HASHES_0_6_0 without a lock) is kept and
 // reported, and the exit code is 1. Nothing is committed. `--dry-run` prints the plan and writes nothing.
 //
-// Usage: node scripts/install.mjs --project <dir> [--update] [--dry-run] [--json] [--skip-hooks] [--opencode [--ui]]
+// Usage: node scripts/install.mjs --project <dir> [--update] [--dry-run] [--json] [--skip-hooks] [--opencode [--ui]] [--language es|en]
 // Exit codes: 0 done, 1 done but some files were kept (edited by hand, or an opencode file it cannot edit), 2 refused
 // or usage error.
 import { spawnSync } from 'node:child_process'
@@ -52,7 +53,7 @@ import {
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
 const PLUGIN = path.dirname(SCRIPTS)
 const TEMPLATES = path.join(PLUGIN, 'templates')
-const USAGE = 'usage: install.mjs --project <dir> [--update] [--dry-run] [--json] [--skip-hooks] [--opencode [--ui]]'
+const USAGE = 'usage: install.mjs --project <dir> [--update] [--dry-run] [--json] [--skip-hooks] [--opencode [--ui]] [--language es|en]'
 const OWN_GUARDS = /merge-(?:lock|check)-guard/
 
 class Refusal extends Error {
@@ -75,7 +76,7 @@ function gitOrFail(cwd, ...args) {
 export const pluginVersion = () => JSON.parse(fs.readFileSync(path.join(PLUGIN, 'package.json'), 'utf8')).version
 
 function parseArgs(argv) {
-  const opts = { project: null, update: false, dryRun: false, json: false, skipHooks: false, opencode: false, ui: false }
+  const opts = { project: null, update: false, dryRun: false, json: false, skipHooks: false, opencode: false, ui: false, language: null }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--project') {
@@ -87,9 +88,14 @@ function parseArgs(argv) {
     else if (arg === '--skip-hooks') opts.skipHooks = true
     else if (arg === '--opencode') opts.opencode = true
     else if (arg === '--ui') opts.ui = true
+    else if (arg === '--language') {
+      opts.language = argv[++i]
+      if (!Object.hasOwn(METHOD_TEXT, opts.language)) throw new Refusal(`--language must be ${Object.keys(METHOD_TEXT).join(' or ')}`, USAGE)
+    }
     else throw new Refusal(`unknown argument ${arg}`, USAGE)
   }
   if (!opts.project) throw new Refusal('--project is required', USAGE)
+  if (opts.update && opts.language !== null) throw new Refusal('--language only applies to a new setup', 'the language comes from .coordinacion/cuadrilla.json')
   if (opts.ui && !opts.opencode) throw new Refusal('--ui needs --opencode (it adds the Playwright MCP server to opencode.json)', USAGE)
   return opts
 }
@@ -128,7 +134,7 @@ function gates(opts, version) {
     if (compareVersions(from, version) > 0) throw new Refusal(`the project has cuadrilla ${from}, newer than this ${version}`, 'update the cuadrilla plugin first')
     let entries
     try {
-      entries = statusEntries(linesAfterMarker(fs.readFileSync(path.join(main, ESTADO), 'utf8')), config.areas)
+      entries = statusEntries(linesAfterMarker(fs.readFileSync(path.join(main, ESTADO), 'utf8'), config.language), config.areas)
     } catch (error) {
       throw new Refusal(`cannot read the milestones of ${ESTADO} in the main tree: ${error.message}`, `fix ${ESTADO} and rerun`)
     }
@@ -240,11 +246,13 @@ export function plan(opts) {
   const actions = []
   const warnings = []
 
-  // A new setup: `.coordinacion/` from the templates, only the files that are missing.
+  // A new setup: `.coordinacion/` from the templates of the chosen language, only the files that are missing.
+  const language = opts.language ?? 'es'
   if (!opts.update) {
     const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]))
-    for (const file of walk(path.join(TEMPLATES, 'coordinacion')).sort()) {
-      const rel = path.join('.coordinacion', path.relative(path.join(TEMPLATES, 'coordinacion'), file))
+    const source = path.join(TEMPLATES, ...(language === 'en' ? ['en'] : []), 'coordinacion')
+    for (const file of walk(source).sort()) {
+      const rel = path.join('.coordinacion', path.relative(source, file))
       if (rel === CONFIG_FILE || fs.existsSync(path.join(top, rel))) continue
       actions.push({ kind: 'add', path: rel, content: fs.readFileSync(file), template: true })
     }
@@ -271,7 +279,7 @@ export function plan(opts) {
 
   // cuadrilla.json: the existing file (update) or the template (new setup).
   const configFile = path.join(top, CONFIG_FILE)
-  const configSource = opts.update ? readJson(configFile) : readJson(path.join(TEMPLATES, 'coordinacion', 'cuadrilla.json'))
+  const configSource = opts.update ? readJson(configFile) : readJson(path.join(TEMPLATES, ...(language === 'en' ? ['en'] : []), 'coordinacion', 'cuadrilla.json'))
   const keys = addMissingKeys(configSource, version)
   if (keys.changed || !opts.update) {
     actions.push({ kind: opts.update ? 'update' : 'add', path: CONFIG_FILE, content: `${JSON.stringify(keys.config, null, 2)}\n`, detail: [keys.added.length ? `add ${keys.added.join(', ')}` : null, `cuadrillaVersion ${from ?? 'new'} -> ${version}`].filter(Boolean).join('; ') })
@@ -284,9 +292,9 @@ export function plan(opts) {
   // AGENTS.md points to the method, in the project's language; the installer never creates it.
   const agentsText = readText(path.join(top, 'AGENTS.md'))
   if (agentsText !== null) {
-    const language = Object.hasOwn(METHOD_TEXT, keys.config.language) ? keys.config.language : 'es'
-    const agents = ensureMethodBlock(agentsText, methodBlock(language))
-    if (agents.changed) actions.push({ kind: 'update', path: 'AGENTS.md', content: agents.text, detail: `add the method block (${language})` })
+    const blockLanguage = Object.hasOwn(METHOD_TEXT, keys.config.language) ? keys.config.language : 'es'
+    const agents = ensureMethodBlock(agentsText, methodBlock(blockLanguage))
+    if (agents.changed) actions.push({ kind: 'update', path: 'AGENTS.md', content: agents.text, detail: `add the method block (${blockLanguage})` })
   }
   if (opts.opencode) actions.push(...opencodeActions(top, opts.ui))
 

@@ -1,72 +1,72 @@
 ---
 name: stack-nestjs
-description: Buenas prácticas de NestJS. Úsala cuando el AGENTS.md del proyecto declare cuadrilla:stack-nestjs en «Stack de cuadrilla», o al trabajar en una API NestJS dentro de un proyecto con cuadrilla.
+description: NestJS best practices. Use it when the project's AGENTS.md declares cuadrilla:stack-nestjs under "Cuadrilla stack", or when working on a NestJS API inside a project that uses cuadrilla.
 ---
 
-# Stack NestJS
+# NestJS stack
 
-Consultado el 2026-11-16 en docs.nestjs.com para **NestJS 12** (`npm view @nestjs/core version` → 12.5.0).
-Antes de aplicar nada, comprueba la versión instalada y, si difiere, relee la doc de esa versión (context7 o
-docs.nestjs.com). Sin detalles de ORM, base de datos ni auth: los fija el `AGENTS.md` del proyecto. Lo transversal
-(deprecados, dependencias, TDD, secretos, check único) está en
-`method/work.md` de la skill `cuadrilla`.
+Consulted on 2026-11-16 in docs.nestjs.com for **NestJS 12** (`npm view @nestjs/core version` → 12.5.0).
+Before applying anything, check the installed version and, if it differs, reread the docs for that version (context7 or
+docs.nestjs.com). No details about ORM, database or auth: the project's `AGENTS.md` sets them. What cuts across stacks
+(deprecated APIs, dependencies, TDD, secrets, single check) is in
+`method/work.md` of the `cuadrilla` skill.
 
-## Módulos e inyección de dependencias
-- Un módulo por dominio (controladores + proveedores juntos), importado en el módulo raíz. Un módulo usa a otro solo
-  por lo que este **exporta**; exporta lo mínimo y el resto queda encapsulado.
-- Importar el módulo que exporta un proveedor, no volver a registrarlo en otro: dos registros son dos instancias.
-- `@Global()` con cuentagotas y una sola vez (configuración, logging); mejor imports explícitos, que dejan visibles
-  las dependencias.
-- Módulos dinámicos: `forRoot()`/`forRootAsync()` se llama en un único sitio; para compartirlo se reexporta la clase
-  del módulo sin volver a llamar a `forRoot()`.
-- Inyección por constructor. Para interfaces se usa un token `Symbol` (en un fichero de constantes) o una clase
-  abstracta; las interfaces no existen en ejecución. Las dependencias circulares se rompen rediseñando; si no se
-  puede, `forwardRef` en ambos lados o `ModuleRef`, con el motivo en un comentario.
-- Ámbito por defecto `SINGLETON`. `REQUEST` sube por la cadena de inyección (coste por petición): solo con motivo
-  medido. `TRANSIENT` da una instancia por consumidor y no se propaga.
+## Modules and dependency injection
+- One module per domain (controllers + providers together), imported in the root module. A module uses another only
+  through what the latter **exports**; it exports the minimum and the rest stays encapsulated.
+- Import the module that exports a provider, do not register it again in another: two registrations are two instances.
+- `@Global()` sparingly and once (configuration, logging); explicit imports are better, they keep the
+  dependencies visible.
+- Dynamic modules: `forRoot()`/`forRootAsync()` is called in a single place; to share it, the module class is
+  re-exported without calling `forRoot()` again.
+- Constructor injection. For interfaces use a `Symbol` token (in a constants file) or an abstract class;
+  interfaces do not exist at runtime. Circular dependencies are broken by redesigning; if that is not
+  possible, `forwardRef` on both sides or `ModuleRef`, with the reason in a comment.
+- Default scope `SINGLETON`. `REQUEST` bubbles up the injection chain (per-request cost): only with a measured
+  reason. `TRANSIENT` gives one instance per consumer and does not propagate.
 
-## DTO y validación
-- `ValidationPipe` **global** con `whitelist: true`, `forbidNonWhitelisted: true` y `transform: true`;
-  `disableErrorMessages` en producción si no se quiere exponer el detalle.
-- DTO como **clases** con decoradores de `class-validator` (las interfaces no tienen metadatos); importar la clase,
-  no con `import type`. Alternativa: `StandardSchemaValidationPipe` con Zod, Valibot o ArkType. Arrays validados
-  con `ParseArrayPipe` o `@ValidateNested({ each: true })`.
-- Derivar DTO de actualización con `PartialType`/`PickType`/`OmitType` (de `@nestjs/swagger` si se usa Swagger,
-  si no de `@nestjs/mapped-types`), sin duplicar decoradores.
-- Parámetros de ruta con pipes (`ParseUUIDPipe`, `ParseIntPipe`). Las respuestas se modelan con DTO de salida, nunca
-  se devuelve la entidad de datos tal cual.
+## DTOs and validation
+- **Global** `ValidationPipe` with `whitelist: true`, `forbidNonWhitelisted: true` and `transform: true`;
+  `disableErrorMessages` in production if the detail should not be exposed.
+- DTOs as **classes** with `class-validator` decorators (interfaces have no metadata); import the class,
+  not with `import type`. Alternative: `StandardSchemaValidationPipe` with Zod, Valibot or ArkType. Arrays validated
+  with `ParseArrayPipe` or `@ValidateNested({ each: true })`.
+- Derive update DTOs with `PartialType`/`PickType`/`OmitType` (from `@nestjs/swagger` if Swagger is used,
+  otherwise from `@nestjs/mapped-types`), without duplicating decorators.
+- Route parameters with pipes (`ParseUUIDPipe`, `ParseIntPipe`). Responses are modeled with output DTOs, the data
+  entity is never returned as it is.
 
-## Guards, interceptores y filtros
-- Orden: middleware → guards → interceptores → pipes → handler → interceptores → filtros de excepciones.
-- Autenticación (quién es) y autorización (qué puede) en guards separados; la autorización lee metadatos con
-  `Reflector` (decorador propio `@Roles()`/`@Permissions()`) y comprueba también la propiedad del recurso.
-- Guards globales con el token `APP_GUARD` en un módulo (así reciben dependencias); `app.useGlobalGuards()` no
-  inyecta. Una ruta pública se marca de forma explícita, la opción por defecto es protegida.
-- Un filtro de excepciones global da un formato de error único y no filtra trazas ni secretos al cliente.
-- Interceptores para transversales (logging, tiempos, transformación de respuesta); no para reglas de negocio.
+## Guards, interceptors and filters
+- Order: middleware → guards → interceptors → pipes → handler → interceptors → exception filters.
+- Authentication (who you are) and authorization (what you may do) in separate guards; authorization reads metadata with
+  `Reflector` (own `@Roles()`/`@Permissions()` decorator) and also checks ownership of the resource.
+- Global guards with the `APP_GUARD` token in a module (so they receive dependencies); `app.useGlobalGuards()` does not
+  inject. A public route is marked explicitly, the default is protected.
+- A global exception filter gives a single error format and does not leak traces or secrets to the client.
+- Interceptors for cross-cutting concerns (logging, timing, response transformation); not for business rules.
 
-## Configuración y secretos
-- `ConfigModule.forRoot({ isGlobal: true })` con **validación del entorno al arrancar** (esquema Zod o `validate()`):
-  si falta una variable el proceso no arranca. Coerción y valores por defecto en el esquema; lo obligatorio, sin
-  defecto; `getOrThrow()` en vez de `get()`.
-- Configuración tipada con `registerAs()` y `ConfigType`, no cadenas sueltas. Ningún `process.env` fuera de la config.
-- Secretos: ver `method/work.md` (núcleo); `.env.example` sin valores reales.
+## Configuration and secrets
+- `ConfigModule.forRoot({ isGlobal: true })` with **environment validation at startup** (Zod schema or `validate()`):
+  if a variable is missing the process does not start. Coercion and defaults in the schema; what is required, with no
+  default; `getOrThrow()` instead of `get()`.
+- Typed configuration with `registerAs()` and `ConfigType`, not loose strings. No `process.env` outside the config.
+- Secrets: see `method/work.md` (core); `.env.example` without real values.
 
 ## Tests
-- Unitarios junto a la clase (`*.spec.ts`) con `Test.createTestingModule()`; dependencias externas sustituidas con
-  `overrideProvider` (`useValue`/`useFactory`), no con mocks que repitan la implementación.
-- e2e en `test/` (`*.e2e-spec.ts`) con **supertest** sobre `app.getHttpServer()`: `createNestApplication()`, **las
-  mismas pipes/filtros globales que `main.ts`** (se extrae una función `configureApp`), `app.init()` y `app.close()`
-  en `afterAll`.
-- Se prueba sin sesión, con sesión sin permiso y con la de otro usuario en cada endpoint protegido, y la validación
-  con cuerpos inválidos y propiedades de más.
+- Unit tests next to the class (`*.spec.ts`) with `Test.createTestingModule()`; external dependencies replaced with
+  `overrideProvider` (`useValue`/`useFactory`), not with mocks that repeat the implementation.
+- e2e in `test/` (`*.e2e-spec.ts`) with **supertest** on `app.getHttpServer()`: `createNestApplication()`, **the
+  same global pipes/filters as `main.ts`** (a `configureApp` function is extracted), `app.init()` and `app.close()`
+  in `afterAll`.
+- Each protected endpoint is tested without a session, with a session without permission and with another user's one, and validation
+  with invalid bodies and extra properties.
 
-## Lint y deprecados
-- ESLint con `typescript-eslint` y `@typescript-eslint/no-deprecated` activo (lint con tipos:
-  `parserOptions.projectService: true`), `tsc --noEmit` y los tests en el check.
-- APIs deprecadas de `@nestjs/*` se sustituyen al subir de versión (leer la guía de migración); si no hay
-  alternativa, se explica en un comentario.
+## Lint and deprecated APIs
+- ESLint with `typescript-eslint` and `@typescript-eslint/no-deprecated` active (type-aware lint:
+  `parserOptions.projectService: true`), `tsc --noEmit` and the tests in the check.
+- Deprecated `@nestjs/*` APIs are replaced when upgrading (read the migration guide); if there is no
+  alternative, a comment explains it.
 
-## Comprobación
-Check único en verde; arrancar la API real (`nest start`) y llamar con `curl` a un caso feliz y a uno de validación
-y de permiso; los logs sin secretos.
+## Check
+Single check green; start the real API (`nest start`) and call it with `curl` for a happy case and for a validation
+and a permission case; logs without secrets.

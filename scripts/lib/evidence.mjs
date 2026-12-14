@@ -1,5 +1,6 @@
 // Utilidades compartidas por close-milestone, task-done, open-milestone, reopen-milestone y evidence-check: análisis de la salida de Playwright, hora real de la máquina, formato de las líneas de estado.md (DONE, CERRADO, ABIERTO y REABIERTO) y asunto de los commits del script.
 import { execFileSync } from 'node:child_process'
+import { LANGUAGES, markers } from './markers.mjs'
 
 // Rutas de primer nivel que no son código: la frontera que comparten evidence-check y la memoria de ejecuciones.
 export const CODE_EXEMPT = ['.coordinacion/', 'docs/']
@@ -33,17 +34,23 @@ export const parsePorcelain = output => porcelainPaths(output, { old: false })
 
 export const ESTADO = '.coordinacion/estado.md'
 
-// Marcador de estado.md: las líneas DONE/CERRADO/ABIERTO/REABIERTO de debajo exigen evidencia versionada.
-export const MARKER = '<!-- evidencia obligatoria desde aquí -->'
+// Marcador de estado.md: las líneas DONE/CERRADO/ABIERTO/REABIERTO de debajo exigen evidencia versionada. Su texto
+// depende del idioma del proyecto (`lib/markers.mjs`); sin `language` vale el de cualquier idioma conocido.
+export const MARKER = markers('es').evidenceMarker
+const evidenceMarkers = language => (language ? [markers(language).evidenceMarker] : LANGUAGES.map(l => markers(l).evidenceMarker))
+
+// ¿Es esta línea el marcador de estado.md?
+export const isMarkerLine = (line, language) => evidenceMarkers(language).includes(line.trim())
 
 // Líneas de estado.md que hay debajo del marcador. Sin marcador, o con el marcador más de una vez, es un error: la
 // guarda no puede quedar apagada ni dejar líneas de estado fuera de su vista.
-export function linesAfterMarker(markdown) {
+export function linesAfterMarker(markdown, language) {
   const lines = markdown.split('\n')
-  const markers = lines.flatMap((l, i) => (l.trim() === MARKER ? [i] : []))
-  if (markers.length === 0) throw new Error(`${ESTADO} no contiene el marcador ${MARKER}`)
-  if (markers.length > 1) throw new Error(`${ESTADO}: el marcador ${MARKER} aparece ${markers.length} veces; debe aparecer una sola`)
-  return lines.slice(markers[0] + 1)
+  const found = lines.flatMap((l, i) => (isMarkerLine(l, language) ? [i] : []))
+  const shown = evidenceMarkers(language).join(' o ')
+  if (found.length === 0) throw new Error(`${ESTADO} no contiene el marcador ${shown}`)
+  if (found.length > 1) throw new Error(`${ESTADO}: el marcador ${shown} aparece ${found.length} veces; debe aparecer una sola`)
+  return lines.slice(found[0] + 1)
 }
 
 // ¿Alguna ruta cambiada empieza por un prefijo de e2eTriggers?
@@ -238,11 +245,12 @@ export function instant(recordedAt, offset) {
   return new Date(local.getTime() - sign * minutes * 60_000)
 }
 
-// Inserta `line` justo después de la última línea no vacía anterior a «## Por dónde continuar».
-export function insertStatusLine(markdown, line) {
+// Inserta `line` justo después de la última línea no vacía anterior al título «Por dónde continuar» (o «Where to continue»).
+export function insertStatusLine(markdown, line, language) {
   const lines = markdown.split('\n')
-  const heading = lines.findIndex(l => l.startsWith('## Por dónde continuar'))
-  if (heading === -1) throw new Error('estado.md no tiene el título «## Por dónde continuar»')
+  const headings = (language ? [language] : LANGUAGES).map(l => markers(l).continueHeading)
+  const heading = lines.findIndex(l => headings.some(h => l.startsWith(h)))
+  if (heading === -1) throw new Error(`estado.md no tiene el título «${headings.join('» o «')}»`)
   let last = heading - 1
   while (last >= 0 && lines[last].trim() === '') last--
   lines.splice(last + 1, 0, line)
@@ -273,8 +281,8 @@ export function mergeNamesTask(subject, task) {
 // The task merges of `log` (subjects shaped `merge: <h> <area> task|hotfix <id> <title>`) whose task has no DONE line
 // among the valid status lines below the marker of `estado` (covered-by lines count): each as
 // `merge: <h> <area> task <id>`. Prose and malformed lines never count. The caller scopes `log` to the milestone.
-export function tasksWithoutDone(estado, log, areas) {
-  const done = new Set(statusEntries(linesAfterMarker(estado), areas).filter(e => e.kind === 'DONE').map(e => e.label.toLowerCase()))
+export function tasksWithoutDone(estado, log, areas, language) {
+  const done = new Set(statusEntries(linesAfterMarker(estado, language), areas).filter(e => e.kind === 'DONE').map(e => e.label.toLowerCase()))
   const missing = []
   for (const subject of log) {
     const m = new RegExp(`^(merge: h\\d+[a-z]?) ([a-z0-9-]+ (?:task|hotfix) [a-z0-9-]+)(?:\\s|$)`).exec(subject)

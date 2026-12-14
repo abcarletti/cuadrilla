@@ -97,7 +97,7 @@ async function main() {
   }
   let entries
   try {
-    entries = statusEntries(linesAfterMarker(fs.readFileSync(path.join(main, ESTADO), 'utf8')), config.areas)
+    entries = statusEntries(linesAfterMarker(fs.readFileSync(path.join(main, ESTADO), 'utf8'), config.language), config.areas)
   } catch (error) {
     fail(2, error.code === 'ENOENT' ? `missing ${ESTADO}` : error.message, `check ${ESTADO}`)
   }
