@@ -418,13 +418,20 @@ test('--seed is refused with --pending', t => {
 })
 
 // --- closing.repeatLoad (1.0b task 1) ---
+// Is the process group led by `pid` still there? (the group, not just its leader)
 const alive = pid => {
   try {
-    process.kill(pid, 0)
+    process.kill(-pid, 0)
     return true
   } catch (error) {
     return error.code !== 'ESRCH'
   }
+}
+const waitFor = async (file, ms = 20000) => {
+  for (const deadline = Date.now() + ms; Date.now() < deadline; await new Promise(resolve => setTimeout(resolve, 25))) {
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() !== '') return
+  }
+  throw new Error(`timed out waiting for ${file}`)
 }
 const loadRepo = (t, repeatLoad, template = 'true') => {
   const r = repo(t, { repeat: { js: template, go: 'true', node: 'true {file}' }, closing: { repeatTimes: 2, repeatLoad } })
@@ -484,7 +491,7 @@ test('a load that exits 127 is an environment fault; one that ends at once exits
 })
 
 test('a load that ends before the last lap records loadEnded, settles nothing and exits 1', t => {
-  const { dir, git } = loadRepo(t, 'sleep 3', 'sleep 2')
+  const { dir, git } = loadRepo(t, 'sleep 3', 'sleep 1')
   writeRed(dir, git, 'js-red', ['js:web:a.test.ts'])
   const run = repeatIn(dir, ['--id', 'js:web:a.test.ts', '--times', '2'])
   assert.equal(run.status, 1, run.stdout + run.stderr)
@@ -495,13 +502,15 @@ test('a load that ends before the last lap records loadEnded, settles nothing an
 
 test('SIGINT in the middle of a lap exits 130 and kills the load group', async t => {
   const { dir } = loadRepo(t, 'x', 'sleep 30')
+  const marker = `${dir}.lap`
+  t.after(() => fs.rmSync(marker, { force: true }))
   const load = pidLoad(dir)
-  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, repeat: { js: 'sleep 30' }, closing: { repeatTimes: 2, repeatLoad: load } }))
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, repeat: { js: `touch '${marker}'; echo up >> '${marker}'; sleep 30` }, closing: { repeatTimes: 2, repeatLoad: load } }))
   execFileSync('git', ['-C', dir, 'commit', '-qam', 'chore: load'], { env: gitEnv })
   const { spawn } = await import('node:child_process')
   const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/repeat.mjs'), '--id', 'js:web:a.test.ts'], { cwd: dir, env: gitEnv, stdio: 'ignore' })
   const exited = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal })))
-  await new Promise(resolve => setTimeout(resolve, 3500))
+  await waitFor(marker)
   child.kill('SIGINT')
   const result = await exited
   assert.equal(result.code, 130)
@@ -515,9 +524,26 @@ test('SIGINT while waiting for the load to settle also exits 130 and kills it', 
   const { spawn } = await import('node:child_process')
   const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/repeat.mjs'), '--id', 'js:web:a.test.ts'], { cwd: dir, env: gitEnv, stdio: 'ignore' })
   const exited = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal })))
-  await new Promise(resolve => setTimeout(resolve, 800))
+  await waitFor(`${dir}.load.pid`)
   child.kill('SIGINT')
   const result = await exited
   assert.equal(result.code, 130)
+  assert.equal(alive(Number(fs.readFileSync(`${dir}.load.pid`, 'utf8'))), false)
+})
+
+test('a signal between two laps exits 130 and kills the load', async t => {
+  const { dir } = loadRepo(t, 'x')
+  const marker = `${dir}.lap`
+  t.after(() => fs.rmSync(marker, { force: true }))
+  // lap 1 ends at once; lap 2 would only start if the signal were ignored
+  const template = `if [ -e '${marker}' ]; then sleep 30; else echo up > '${marker}'; sleep 1; fi`
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, repeat: { js: template }, closing: { repeatTimes: 2, repeatLoad: pidLoad(dir) } }))
+  execFileSync('git', ['-C', dir, 'commit', '-qam', 'chore: load'], { env: gitEnv })
+  const { spawn } = await import('node:child_process')
+  const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/repeat.mjs'), '--id', 'js:web:a.test.ts'], { cwd: dir, env: gitEnv, stdio: 'ignore' })
+  const exited = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal })))
+  await waitFor(marker)
+  child.kill('SIGINT')
+  assert.equal((await exited).code, 130)
   assert.equal(alive(Number(fs.readFileSync(`${dir}.load.pid`, 'utf8'))), false)
 })

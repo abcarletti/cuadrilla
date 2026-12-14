@@ -124,7 +124,7 @@ export async function withLoad(load, fn) {
   for (const signal of signals) process.on(signal, onSignal)
   const stopLoad = async () => {
     killGroup('SIGTERM')
-    for (let waited = 0; groupAlive() && waited < LOAD_KILL_MS; waited += 50) await sleep(50)
+    for (const deadline = Date.now() + LOAD_KILL_MS; groupAlive() && Date.now() < deadline;) await sleep(50)
     if (groupAlive()) killGroup('SIGKILL')
   }
   try {
@@ -135,13 +135,13 @@ export async function withLoad(load, fn) {
     child.on('exit', (code, signal) => {
       exitedWith ??= code ?? 128 + (os.constants.signals[signal] ?? 0)
     })
-    for (let waited = 0; waited < LOAD_SETTLE_MS && signalled === null && exitedWith === null; waited += 50) await sleep(50)
+    for (const deadline = Date.now() + LOAD_SETTLE_MS; Date.now() < deadline && signalled === null && exitedWith === null;) await sleep(50)
     if (signalled !== null) return { exitCode: 128 + (os.constants.signals[signalled] ?? 0), record: null }
     if (exitedWith !== null) {
       if (ENV_FAULT_CODES.includes(exitedWith)) return { exitCode: exitedWith, record: null, envFault: true }
       return { exitCode: 2, record: null, loadFault: true }
     }
-    return await fn({ ended: () => exitedWith !== null })
+    return await fn({ ended: () => exitedWith !== null, signalled: () => signalled })
   } finally {
     await stopLoad()
     for (const signal of signals) process.off(signal, onSignal)
@@ -149,9 +149,9 @@ export async function withLoad(load, fn) {
 }
 
 // Exits 2 with the `next:` line when the load ended at once; returns otherwise.
-export function exitOnLoadFault(result) {
+export function exitOnLoadFault(result, name = 'repeat') {
   if (!result.loadFault) return
-  console.error('repeat: closing.repeatLoad ended at once')
+  console.error(`${name}: closing.repeatLoad ended at once`)
   console.error('next: closing.repeatLoad ended at once; it must keep the machine busy until it is stopped')
   process.exit(2)
 }
@@ -173,6 +173,9 @@ async function runLaps({ id, command, loops, times, cwd, closing, seed, load, ha
   let exitCode = 0
   let failedOutput = null
   for (let lap = 0; lap < loops; lap++) {
+    // A signal between two laps (no runShell running) stops the repetition too.
+    const caught = handle?.signalled() ?? null
+    if (caught !== null) return { exitCode: 128 + (os.constants.signals[caught] ?? 0), record: null }
     const result = await runShell(command, { cwd, env: cleanEnv() })
     // An environment fault (126/127) is not a verdict: nothing is recorded and the caller exits 3.
     if (!result.interrupted && ENV_FAULT_CODES.includes(result.exitCode)) return { exitCode: result.exitCode, record: null, envFault: true }

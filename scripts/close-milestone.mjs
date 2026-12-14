@@ -111,7 +111,7 @@ function gate(label, program, args, cwd, env, next, exit2 = null) {
 // Sale con ese código sin escribir nada si la ejecución se interrumpió o no llegó a ejecutarse.
 function stopIfNotRun(label, result) {
   exitOnEnvFault(result)
-  exitOnLoadFault(result)
+  exitOnLoadFault(result, NAME)
   const { exitCode, record } = result
   if (record !== null) return
   console.error(`${NAME}: «${label}» interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra ni se escribe nada`)
