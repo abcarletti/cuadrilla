@@ -304,3 +304,49 @@ for (const file of ['.coordinacion/scripts/x.mjs', '.coordinacion/hooks/pre-comm
     assert.match(r.stderr, /merge refused: no green check/)
   })
 }
+
+// A branch that changes `commands.check` (the first task of the next milestone after an update, for example) is judged
+// with the check command of the merged tree, the one `run.mjs` recorded in the worktree, not with the old one of the base.
+const NEW_CHECK = 'node .coordinacion/scripts/run-with-deadline.mjs 600 -- npm run check'
+function withCheckChange(t, config = JSON.stringify({ ...CONFIG, commands: { ...CONFIG.commands, check: NEW_CHECK } })) {
+  const dir = withRepo(t)
+  git(dir, 'checkout', '-q', 'feat/x')
+  write(dir, '.coordinacion/cuadrilla.json', config)
+  commit(dir, 'chore: point the check at run-with-deadline')
+  git(dir, 'checkout', '-q', 'develop')
+  return dir
+}
+
+test('--branch: a branch that changes commands.check is judged with the check command of the merged tree', t => {
+  const dir = withCheckChange(t)
+  const code = mergedCode(dir)
+  record(dir, { code })
+  const old = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(old.status, 1, old.stdout)
+  assert.match(old.stderr, /no green check/)
+  record(dir, { code, command: NEW_CHECK })
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 0, r.stderr)
+})
+
+test('--branch: a merged tree with an invalid cuadrilla.json falls back to the check command of the base', t => {
+  const dir = withCheckChange(t, '{ not json')
+  const code = mergedCode(dir)
+  record(dir, { code, command: NEW_CHECK })
+  assert.equal(guardRun(dir, '--branch', 'feat/x').status, 1)
+  record(dir, { code })
+  assert.equal(guardRun(dir, '--branch', 'feat/x').status, 0)
+})
+
+test('--index: a merge that changes commands.check is judged with the check command of the index', t => {
+  const dir = withCheckChange(t)
+  stageMerge(dir)
+  // The working file is put back to the old command: the index, not the working tree, decides.
+  write(dir, '.coordinacion/cuadrilla.json', JSON.stringify(CONFIG))
+  const code = codeHash(git(dir, 'write-tree'), dir)
+  record(dir, { code })
+  assert.equal(guardRun(dir, '--index').status, 1)
+  record(dir, { code, command: NEW_CHECK })
+  const r = guardRun(dir, '--index')
+  assert.equal(r.status, 0, r.stderr)
+})

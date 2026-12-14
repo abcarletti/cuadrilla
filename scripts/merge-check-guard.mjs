@@ -5,10 +5,12 @@
 // with `codeHash` (the tree without `.coordinacion` and `docs`). If another task entered the base after the check, the
 // code no longer matches and the guard refuses: integrate the base again, run the check and close again. The record
 // rule is the one of `greenCount`: `kind: 'check'`, `ok`, not `dirty`, same `code` and same `command` as
-// `commands.check` of `cuadrilla.json`. If the merged code is the code of the base (the merge only brings
-// `.coordinacion/` or `docs/`), no check is needed: there is nothing new to check. Except when it changes what
-// decides what a check is (`GUARDED_PATHS`: the guards, the hooks and the check command): that needs a green check
-// like code does.
+// `commands.check` of the `cuadrilla.json` of the judged tree (the merge result; the main tree's file if that one has
+// none or an invalid one), so a task that changes the check command closes with the check it recorded and
+// `task-close` and the `pre-merge-commit` hook ask for the same check. If the merged code is the code of the base (the
+// merge only brings `.coordinacion/` or `docs/`), no check is needed: there is nothing new to check. Except when it
+// changes what decides what a check is (`GUARDED_PATHS`: the guards, the hooks and the check command): that needs a
+// green check like code does. A branch that changes them sets its own bar, so its independent review is the defence.
 //
 // `--branch <branch>`: run by `task-close.mjs` inside the `merge` lock, so the base cannot move between guard and merge.
 // `--index`: run by the `pre-merge-commit` hook (`git merge --no-ff`) and by `pre-commit` when there is a `MERGE_HEAD`
@@ -23,7 +25,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadConfig } from './lib/config.mjs'
+import { CONFIG_FILE, loadConfig, validateConfig } from './lib/config.mjs'
 import { codeHash, readRuns, runsFile } from './lib/runs.mjs'
 
 const USAGE = 'usage: merge-check-guard.mjs --branch <branch> | --index'
@@ -62,9 +64,22 @@ const gitOut = (cwd, ...args) => {
   return r.stdout.trim()
 }
 
-function greenRecord(code, top) {
-  const config = loadConfig(top)
-  return greenCheckFor({ code, records: readRuns(runsFile(top)).records, checkCommand: config.commands.check })
+// `commands.check` of the tree being judged: the merge result, whose code is the one checked, and whose command is the
+// one `run.mjs` recorded in the task worktree. If that tree has no valid cuadrilla.json, the one of the main tree.
+export function checkCommandOf(tree, top) {
+  const r = spawnSync('git', ['show', `${tree}:${CONFIG_FILE}`], { cwd: top, encoding: 'utf8' })
+  if (r.status === 0) {
+    try {
+      return validateConfig(JSON.parse(r.stdout)).commands.check
+    } catch {
+      // Invalid in the merged tree: fall back to the main tree.
+    }
+  }
+  return loadConfig(top).commands.check
+}
+
+function greenRecord(code, top, checkCommand = loadConfig(top).commands.check) {
+  return greenCheckFor({ code, records: readRuns(runsFile(top)).records, checkCommand })
 }
 
 // Is there a green check of `code` in the run memory of the repository of `cwd`?
@@ -87,7 +102,7 @@ export function checkBranch(branch, cwd = process.cwd()) {
     if (merged.conflict) return refusal(1, `${branch} does not merge cleanly into ${base}`, `integrate ${base} into the branch, run the check in its worktree and close again`)
     const code = codeHash(merged.tree, top)
     if (code === codeHash(base, top) && !touchesGuards(top, base, merged.tree)) return result(0, `merge-check-guard: ok (merging ${branch} leaves the same code as ${base}; no check needed)\n`)
-    const green = greenRecord(code, top)
+    const green = greenRecord(code, top, checkCommandOf(merged.tree, top))
     if (!green) {
       return refusal(
         1,
@@ -113,10 +128,11 @@ export function checkIndex(cwd = process.cwd()) {
     if (head.status !== 0) return result(0)
     const base = loadConfig(top).baseBranch
     if (head.stdout.trim() !== base) return result(0)
-    const code = codeHash(gitOut(top, 'write-tree'), top)
+    const tree = gitOut(top, 'write-tree')
+    const code = codeHash(tree, top)
     const headCode = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: top }).status === 0 ? codeHash('HEAD', top) : null
     if (code === headCode && !touchesGuards(top, '--cached', 'HEAD')) return result(0, `merge-check-guard: ok (this merge leaves the same code as ${base}; no check needed)\n`)
-    const green = greenRecord(code, top)
+    const green = greenRecord(code, top, checkCommandOf(tree, top))
     if (!green) {
       return refusal(
         1,

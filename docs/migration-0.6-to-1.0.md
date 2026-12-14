@@ -56,6 +56,11 @@ anything else counts as code after the close and blocks the next opening (`evide
 2. **Refresh `tests.expectedSkips`.** Run `node .coordinacion/scripts/skip-check.mjs --print` and put its output in
    `tests.expectedSkips` of `cuadrilla.json`; the new skip check compares against it.
 3. **Decide `commands.e2eTask`** (new, `null` by default): the e2e of what a task touched (below, in the example).
+4. **Point `commands.*` and `repeat.*` at the new `run-with-deadline`.** If the project had its own
+   `run-with-deadline`, every use of it in `cuadrilla.json` becomes `node .coordinacion/scripts/run-with-deadline.mjs`
+   (installed by this same branch). It is a `.coordinacion/` edit, so it belongs here, not in a task. Until the first
+   task of the next milestone moves the rest, run checks through `run.mjs`, not through the old Makefile targets: the
+   new locks do not exclude the old ones.
 
 Then commit the update branch, run `node .coordinacion/scripts/run.mjs check` in the worktree, merge with your
 go-ahead and run `doctor` again. Sessions cannot push (the denied list): the owner or the lead pushes by hand.
@@ -65,17 +70,18 @@ go-ahead and run `doctor` again. Sessions cannot push (the denied list): the own
 These change code (hooks, Makefile, CI, own scripts), so they go in a task of the next milestone, after
 `open-milestone`, reviewed and merged with `task-close` like any other:
 
-1. **One `run-with-deadline`, all at once.** If the project had its own `run-with-deadline`, point every use of it to
-   `node .coordinacion/scripts/run-with-deadline.mjs` in one commit: `commands.*` and `repeat.*` in
-   `cuadrilla.json`, the Makefile, CI and the hooks. The new locks are per repository and do not exclude the old ones,
-   so a mix lets two checks run at once.
+1. **The rest of `run-with-deadline`, all at once.** Point the Makefile, CI and the hooks to
+   `node .coordinacion/scripts/run-with-deadline.mjs` in one commit and delete the own `run-with-deadline`. The new
+   locks are per repository and do not exclude the old ones, so a mix lets two checks run at once.
 2. **Remove the guards 1.0 replaces.** Take out of your own hooks the calls to guards the cuadrilla hook now runs
    (the installer warns when a hook calls `merge-lock-guard` or `merge-check-guard`), and delete those scripts.
 3. **`task-merge.mjs` is deprecated.** Use `task-close.mjs` with the same arguments; update `AGENTS.md`, the briefs
    and any script that calls it.
 
-Changing `commands.check` invalidates the earlier greens (a green counts only with the same command): the merge of
-that task asks for a fresh `run.mjs check`.
+Changing `commands.check` invalidates the earlier greens (a green counts only with the same command). The merge
+guard judges a merge with the `commands.check` of the merged tree, the one `run.mjs` used in the worktree: the merge
+of the update branch asks for a fresh `run.mjs check` with the new command, the one `init` runs there, and the old
+command never needs to run again. A branch that changes `commands.check` sets its own bar, so its review checks it.
 
 ## Example: Tavertti (a real project, as an illustration only)
 
@@ -92,9 +98,9 @@ that task asks for a fresh `run.mjs check`.
   `{files}` the changed paths in single quotes). From 1.0 a merge that touches `e2eTriggers` runs that command and no
   longer the full `e2e`; with `null` it runs nothing. The full `e2e` runs once per milestone, at the close, which
   reuses a green clean run on the exact code of the close (for example one made on an integration branch). `DONE`
-  lines written before keep their rules.
-- First task of H11: point `commands.check`, `commands.e2e`, `repeat.playwright` and the Makefile to
-  `node .coordinacion/scripts/run-with-deadline.mjs` in one commit; remove the calls to the old guards from
-  `.githooks/*`; delete `scripts/merge-check-guard.mjs`, `scripts/merge-lock-guard.mjs`,
+  lines written before keep their rules. Point `commands.check`, `commands.e2e` and `repeat.playwright` to
+  `node .coordinacion/scripts/run-with-deadline.mjs` in the same branch.
+- First task of H11: point the Makefile to `node .coordinacion/scripts/run-with-deadline.mjs`; remove the calls to
+  the old guards from `.githooks/*`; delete `scripts/merge-check-guard.mjs`, `scripts/merge-lock-guard.mjs`,
   `scripts/pendientes-check.mjs`, `scripts/quiet-check.mjs`, `scripts/run-with-deadline.mjs` and
   `scripts/task-close.sh`, with their tests and Makefile targets.
