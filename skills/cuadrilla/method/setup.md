@@ -87,5 +87,6 @@ without evidence stay above the marker `<!-- evidencia obligatoria desde aquí -
 project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. From 0.6 to 1.0, follow
 `docs/migration-0.6-to-1.0.md` of the cuadrilla repository. The update branch holds only the installer's changes and
 edits under `.coordinacion/` and `docs/` (plans' models to levels, `tests.expectedSkips` from `skip-check.mjs
---print`); anything else would be code after the close. Own `run-with-deadline` and guards the new ones replace go in
-the first task of the next milestone.
+--print`, `commands.*` pointed at `.coordinacion/scripts/run-with-deadline.mjs`); anything else would be code after
+the close. Code edits (Makefile, CI, own hooks, own `run-with-deadline` and guards the new ones replace) go in the
+first task of the next milestone.
