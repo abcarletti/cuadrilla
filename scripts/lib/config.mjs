@@ -164,6 +164,16 @@ function validateRepeat(repeat) {
   return merged
 }
 
+// A non-empty string that compiles as a regular expression.
+function checkRegex(source, where) {
+  if (typeof source !== 'string' || source === '') throw invalid(`${where} must be a regular expression as a non-empty string`)
+  try {
+    new RegExp(source, 'g')
+  } catch (error) {
+    throw invalid(`${where} is not a valid regular expression: ${error.message}`)
+  }
+}
+
 // Completa y valida `tests`: `expectedSkips` es un objeto de ruta relativa a número entero mayor o igual que 1.
 function validateTests(tests) {
   if (tests !== undefined && !isPlainObject(tests)) throw invalid('tests debe ser un objeto')
@@ -174,7 +184,21 @@ function validateTests(tests) {
   for (const [file, count] of Object.entries(expectedSkips)) {
     if (!isPositiveInt(count)) throw invalid(`tests.expectedSkips["${file}"] debe ser un entero mayor o igual que 1`)
   }
-  return { ...tests, expectedSkips }
+  const skipPatterns = tests?.skipPatterns === undefined ? [] : tests.skipPatterns
+  if (!Array.isArray(skipPatterns)) throw invalid('tests.skipPatterns must be an array of { files, skip, only? }')
+  skipPatterns.forEach((p, i) => {
+    const where = `tests.skipPatterns[${i}]`
+    if (!isPlainObject(p)) throw invalid(`${where} must be an object { files, skip, only? }`)
+    for (const key of Object.keys(p)) {
+      if (!['files', 'skip', 'only'].includes(key)) throw invalid(`${where}.${key} does not exist (only files, skip, only)`)
+    }
+    checkRegex(p.files, `${where}.files`)
+    if (!Array.isArray(p.skip) || p.skip.length === 0) throw invalid(`${where}.skip must be a non-empty array of regular expressions`)
+    p.skip.forEach((s, j) => checkRegex(s, `${where}.skip[${j}]`))
+    if (p.only !== undefined && !Array.isArray(p.only)) throw invalid(`${where}.only must be an array of regular expressions`)
+    ;(p.only ?? []).forEach((s, j) => checkRegex(s, `${where}.only[${j}]`))
+  })
+  return { ...tests, expectedSkips, skipPatterns }
 }
 
 // Devuelve la configuración validada de un objeto ya leído, con `baseBranch` ("main"), `keepBranches` ([]),

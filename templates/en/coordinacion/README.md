@@ -68,6 +68,8 @@ guards) is in the cuadrilla method; only what is specific to the project lives h
   and the command is launched once, without it `repeat.mjs` launches it N times. node:test is launched from the root.
 - `tests.expectedSkips`: path of a test file to number of expected skips (`{}`); printed by
   `skip-check.mjs --print`. Any `.only` fails and so does a skip that is not here.
+- `tests.skipPatterns`: for tests that are not JS/TS, Go or Rust, `[{ files, skip, only? }]` as regular expressions
+  (the files, what skips a test, what runs only one); they go before the built-in kinds.
 - `heartbeat`: `everyMinutes` (10), `staleMinutes` (20, deadline of any wait) and `repeatMinutes` (30) of the heartbeat.
 - `cuadrillaVersion`: the cuadrilla version `scripts/` was copied with; written by the installer (empty until
   then) and `/cuadrilla:init` compares it to propose updates.

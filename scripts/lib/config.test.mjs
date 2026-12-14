@@ -39,7 +39,7 @@ const closingDefaults = {
   adverseClock: null,
 }
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
-const testsDefaults = { expectedSkips: {} }
+const testsDefaults = { expectedSkips: {}, skipPatterns: [] }
 const heartbeatDefaults = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
 const withQuiet = commands => ({ ...commands, quietCheck: null, cleanCheck: null, e2eTask: null })
 const limitsDefaults = { reviewRounds: 3, attempts: 2 }
@@ -152,10 +152,10 @@ test('loadConfig accepts string commands for e2e and stress', t => {
 })
 
 test('loadConfig defaults tests.expectedSkips and rejects a non-positive count', t => {
-  assert.deepEqual(loadConfig(root(t, valid)).tests, { expectedSkips: {} })
+  assert.deepEqual(loadConfig(root(t, valid)).tests, testsDefaults)
   const kept = { ...valid, tests: { expectedSkips: { 'a.test.js': 2 } } }
-  assert.deepEqual(loadConfig(root(t, kept)).tests, { expectedSkips: { 'a.test.js': 2 } })
-  assert.deepEqual(loadConfig(root(t, { ...valid, tests: {} })).tests, { expectedSkips: {} })
+  assert.deepEqual(loadConfig(root(t, kept)).tests, { ...testsDefaults, expectedSkips: { 'a.test.js': 2 } })
+  assert.deepEqual(loadConfig(root(t, { ...valid, tests: {} })).tests, testsDefaults)
   const bad = [
     { ...valid, tests: [] },
     { ...valid, tests: null },
@@ -167,6 +167,25 @@ test('loadConfig defaults tests.expectedSkips and rejects a non-positive count',
     { ...valid, tests: { expectedSkips: { 'a.test.js': '1' } } },
   ]
   for (const config of bad) assert.throws(() => loadConfig(root(t, config)), /tests/, JSON.stringify(config))
+})
+
+test('loadConfig keeps valid tests.skipPatterns and rejects malformed ones', t => {
+  const skipPatterns = [{ files: '_test\\.py$', skip: ['@pytest\\.mark\\.skip'], only: ['@only'] }]
+  assert.deepEqual(loadConfig(root(t, { ...valid, tests: { skipPatterns } })).tests, { ...testsDefaults, skipPatterns })
+  const bad = [
+    {},
+    [null],
+    [{ skip: ['x'] }],
+    [{ files: '', skip: ['x'] }],
+    [{ files: '(', skip: ['x'] }],
+    [{ files: 'a' }],
+    [{ files: 'a', skip: [] }],
+    [{ files: 'a', skip: ['['] }],
+    [{ files: 'a', skip: ['x'], only: 'y' }],
+    [{ files: 'a', skip: ['x'], only: [')'] }],
+    [{ files: 'a', skip: ['x'], skips: ['y'] }],
+  ]
+  for (const p of bad) assert.throws(() => loadConfig(root(t, { ...valid, tests: { skipPatterns: p } })), /tests\.skipPatterns/, JSON.stringify(p))
 })
 
 test('loadConfig rejects an unknown closing key instead of silently ignoring a typo', t => {

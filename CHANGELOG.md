@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+### What changes for you
+
+- **`skip-check` knows Rust and any other language.** It counts `#[ignore]` (also `#[ignore = "…"]` and behind
+  `cfg_attr`) in every `.rs`. `tests.skipPatterns` in `cuadrilla.json` (`[{ files, skip, only? }]`, regular
+  expressions) teaches it the tests of any other language. Before, a Rust project listed no test file and passed
+  without watching anything; now, when it recognizes no test file, it says so on every run.
+- **`evidence-check` refuses a shallow clone** with exit 2 and how to fix it (`git fetch --unshallow`, or
+  `fetch-depth: 0` in `actions/checkout`), instead of failing on missing history. The setup now asks for it in CI.
+
 ## 1.1.0
 
 ### What changes for you

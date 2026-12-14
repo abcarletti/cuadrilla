@@ -3,6 +3,9 @@
 // el texto.
 //  - Cualquier `.only` falla, esté o no listado.
 //  - Los saltos por fichero se comparan con `tests.expectedSkips` de `.coordinacion/cuadrilla.json`.
+//  - It knows JS/TS, Go and Rust; `tests.skipPatterns` of `cuadrilla.json` teaches it any other language (and its
+//    kinds go before the built-in ones). When it recognizes no test file it says so on every run (a guard that
+//    watches nothing is off), without failing: a new project may have no tests yet.
 //  - Una configuración de Vitest o Playwright con reintentos activados falla: Vitest no imprime sus reintentos, así
 //    que un intermitente que pasa al segundo intento saldría idéntico a un verde. También fallan los reintentos por
 //    prueba o por `describe` en los ficheros de prueba JS/TS (`test.describe.configure({ retries: N })`,
@@ -27,6 +30,22 @@ const JS_ONLY = [/\.\s*only\s*(?:\(|\.\s*each\b)/g, /(?<![.\w$])f(?:it|describe)
 // `.Skip(` de código de producción (`decoder.Skip(n)`) contaría como salto: se resuelve listando ese fichero en
 // `tests.expectedSkips`.
 const GO_SKIPS = [/\.Skip(?:f|Now)?\s*\(/g]
+// In Rust every `.rs` is scanned: unit tests live next to the code. `#[ignore]`, `#[ignore = "reason"]` and
+// `#[cfg_attr(cond, ignore)]`.
+const RUST_SKIPS = [/#\s*\[\s*ignore\b/g, /#\s*\[\s*cfg_attr\s*\([^\]]*\bignore\b/g]
+
+const BUILT_IN = [
+  { name: 'go', files: /\.go$/, skip: GO_SKIPS, only: [] },
+  { name: 'rust', files: /\.rs$/, skip: RUST_SKIPS, only: [] },
+  { name: 'js', files: /\.(?:test|spec)\.[cm]?[jt]sx?$|(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/, skip: JS_SKIPS, only: JS_ONLY },
+]
+const flags = source => new RegExp(source, 'g')
+
+// → the kinds of test file, the project's own (`tests.skipPatterns`, named `custom:<index>`) first.
+export function testKinds(skipPatterns = []) {
+  const custom = skipPatterns.map((p, i) => ({ name: `custom:${i}`, files: new RegExp(p.files), skip: p.skip.map(flags), only: (p.only ?? []).map(flags) }))
+  return [...custom, ...BUILT_IN]
+}
 
 const RUNNER_CONFIG = /^(?:vitest|vite|playwright)\.config\.[cm]?[jt]s$/
 const RETRIES = /\bretr(?:y|ies)\s*:\s*(?!0\b)\S/
@@ -40,18 +59,17 @@ const CLOSERS = { '(': ')', '[': ']', '{': '}' }
 
 const count = (text, patterns) => patterns.reduce((n, re) => n + (text.match(re)?.length ?? 0), 0)
 
-// → 'js' | 'go' | null. Lo que está bajo `.coordinacion/scripts/` (las guardas copiadas) no es un fichero de prueba.
-export function testKind(file) {
+// → the name of the first kind whose `files` matches, or null. What is under `.coordinacion/scripts/` (the copied
+// guards) is not a test file.
+export function testKind(file, kinds = BUILT_IN) {
   if (file.startsWith('.coordinacion/scripts/')) return null
-  if (file.endsWith('.go')) return 'go'
-  if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) || /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(file)) return 'js'
-  return null
+  return kinds.find(k => k.files.test(file))?.name ?? null
 }
 
 // → { skips, only }: cuántos saltos y cuántos `.only` hay en `text`.
-export function scanText(text, kind) {
-  if (kind === 'go') return { skips: count(text, GO_SKIPS), only: 0 }
-  return { skips: count(text, JS_SKIPS), only: count(text, JS_ONLY) }
+export function scanText(text, kind, kinds = BUILT_IN) {
+  const k = kinds.find(x => x.name === kind)
+  return { skips: count(text, k.skip), only: count(text, k.only) }
 }
 
 // → string[] con una línea por diferencia entre los saltos encontrados y los esperados; vacío si cuadran.
@@ -186,28 +204,35 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
     const listed = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
     const files = [...new Set(listed.split('\0').filter(Boolean))].sort()
 
+    const { tests } = loadConfig(root)
+    const kinds = testKinds(tests.skipPatterns)
     const found = {}
     const problems = []
+    let watched = 0
     for (const f of files) {
-      const kind = testKind(f)
+      const kind = testKind(f, kinds)
       const isRunnerConfig = RUNNER_CONFIG.test(path.basename(f))
       if (kind === null && !isRunnerConfig) continue
       const text = readIfFile(path.join(root, f))
       if (text === null) continue
       problems.push(...retryProblems(f, text))
       if (kind === null) continue
-      const { skips, only } = scanText(text, kind)
+      watched++
+      const { skips, only } = scanText(text, kind, kinds)
       if (only > 0) problems.push(`${f}: ${only} .only (prohibido)`)
       if (skips > 0) found[f] = skips
     }
 
+    if (watched === 0) {
+      console.error('skip-check: warning: no test file recognized (built in: JS/TS, Go, Rust), so this guard watches nothing; if the project has tests, add their files and their skip and only patterns in tests.skipPatterns of .coordinacion/cuadrilla.json')
+    }
     let failed = problems.length > 0
     // Con `--print` la salida estándar es solo el JSON: los problemas van a la salida de errores.
     if (failed) (print ? console.error : console.log)(problems.join('\n'))
     if (print) {
       console.log(JSON.stringify(found, null, 2))
     } else {
-      const diffs = compareSkips(found, loadConfig(root).tests.expectedSkips)
+      const diffs = compareSkips(found, tests.expectedSkips)
       if (diffs.length > 0) {
         console.log(diffs.join('\n'))
         console.log('si el salto es intencionado, actualiza tests.expectedSkips de .coordinacion/cuadrilla.json en el mismo commit')
