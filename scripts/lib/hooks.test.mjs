@@ -7,6 +7,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { HOOK_LINE, ensureHookLine } from './hooks.mjs'
+import './test-git-env.mjs'
 
 const templates = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'templates', 'hooks')
 

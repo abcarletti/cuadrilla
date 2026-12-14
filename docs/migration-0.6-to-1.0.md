@@ -36,6 +36,8 @@ Run `/cuadrilla:init --update`. It runs `doctor`, reports a «Versions» section
   tells you the line to add, then you rerun with `--skip-hooks`;
 - adds the missing keys to `cuadrilla.json` without changing any value, and writes `cuadrilla-lock.json`;
 - adds `asignaciones.jsonl`, `ATENCION.md` and `encargos/` of `.coordinacion/` to `.gitignore`;
+- adds the cuadrilla method block to `AGENTS.md` (between its markers; `--update` adds it). It is installer output and
+  exempt like the hook lines;
 - writes no `.claude/settings.json` (the denied list is in the executors' launch command), and sets
   `branch.<base>.mergeoptions = --no-ff`, so every merge into the base passes through `pre-merge-commit`. From then on,
   update the base from a remote with `git pull --ff-only` (or `--rebase`): a plain `git pull` that cannot
@@ -51,8 +53,8 @@ need a green check on the base's code.)
 **The rule: anything that needs a code change outside `.coordinacion/` and `docs/` goes in the first task of the next
 milestone.** The update branch holds only the installer's output plus edits under `.coordinacion/` and `docs/` that
 need no code change to stay green. After a close, any other path counts as code after the close and blocks the next
-opening (`evidence-check`, `open-milestone`): the installer's own changes (the hook lines, the `.gitignore` entries)
-are recognised line by line and exempt, nothing else is. Those edits may go in the installer's commit itself (they are
+opening (`evidence-check`, `open-milestone`): the installer's own output (the hook lines, the `.gitignore` entries and
+the `AGENTS.md` method block) is recognised line by line and exempt, nothing else is. Those edits may go in the installer's commit itself (they are
 not code), as long as that commit touches no other code path; one project file in it makes the whole commit code.
 
 0. **Projects with `language: "en"`.** Change `estado.md`: the marker `<!-- evidencia obligatoria desde aquí -->` becomes
@@ -80,7 +82,8 @@ not code), as long as that commit touches no other code path; one project file i
 `install.mjs --update` with 1.0.0-alpha.3, then redo only the edits above.
 
 Then commit the update branch, run `node .coordinacion/scripts/run.mjs check` in the worktree, merge with your
-go-ahead and run `doctor` again. Sessions cannot push (the denied list): the owner or the lead pushes by hand.
+go-ahead and run `doctor` again. Jumping straight from 0.6 also means the items under "From 1.0.0-alpha.1" below
+(the `closing` keys, `redRules: 3`, the opencode and Codex adapters) apply to you. Sessions should not push (the denied list is best effort, not a sandbox): the owner or the lead pushes by hand.
 
 ## First task of the next milestone, once it is open
 

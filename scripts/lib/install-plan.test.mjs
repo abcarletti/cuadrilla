@@ -33,6 +33,7 @@ test('installableScripts lists every script and lib minus tests and INSTALL_ONLY
   assert.ok(files.includes('lib/agents-md.mjs'))
   assert.ok(files.includes('lib/opencode.mjs'))
   for (const file of INSTALL_ONLY) assert.ok(!files.includes(file), file)
+  assert.ok(!files.includes('lib/test-git-env.mjs'))
   assert.ok(files.every(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs')))
   assert.deepEqual(files, [...files].sort())
 })

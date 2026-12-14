@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { codeHash } from './lib/runs.mjs'
 import { branchExists, checkGreenFor, greenCheckFor, mergeTree } from './merge-check-guard.mjs'
+import './lib/test-git-env.mjs'
 
 const guard = path.join(path.dirname(fileURLToPath(import.meta.url)), 'merge-check-guard.mjs')
 const CHECK = 'npm run check'

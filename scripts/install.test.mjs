@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { METHOD_BEGIN, METHOD_END, METHOD_TEXT, ensureMethodBlock } from './lib/agents-md.mjs'
 import { HOOK_LINE } from './lib/hooks.mjs'
 import { GITIGNORE_ENTRIES, HASHES_0_6_0, installableScripts, sha256 } from './lib/install-plan.mjs'
+import './lib/test-git-env.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const root = path.dirname(scriptsDir)

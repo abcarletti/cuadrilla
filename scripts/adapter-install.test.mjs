@@ -222,7 +222,7 @@ test('a broken link that never pointed at a cuadrilla or impeccable path is kept
   fs.writeFileSync(path.join(m.home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'impeccable@x': [{ scope: 'user', installPath: plugin }] } }))
   fs.mkdirSync(m.skills, { recursive: true })
   const drive = path.join(m.base, 'unmounted-drive')
-  const links = { 'stack-go': path.join(drive, 'my-stack'), cuadrilla: path.join(drive, 'notes', 'cuadrilla'), impeccable: path.join(drive, 'skills', 'impeccable') }
+  const links = { 'stack-go': path.join(drive, 'my-stack'), cuadrilla: path.join(drive, 'notes', 'cuadrilla') }
   for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(m.skills, name))
   const r = m.run('--tool', 'opencode')
   assert.equal(r.status, 1, r.stdout)
@@ -230,6 +230,20 @@ test('a broken link that never pointed at a cuadrilla or impeccable path is kept
     assert.ok(r.stdout.includes(`! kept (not written by cuadrilla): ${path.join(m.skills, name)}\n`), name)
     assert.equal(fs.readlinkSync(path.join(m.skills, name)), target)
   }
+})
+
+test('the owner\'s own impeccable link is a note, not a failure', t => {
+  const m = machine(t)
+  const plugin = path.join(m.home, '.claude', 'plugins', 'cache', 'impeccable', 'impeccable', '4.9.0')
+  fs.mkdirSync(path.join(plugin, 'skills', 'impeccable'), { recursive: true })
+  fs.writeFileSync(path.join(m.home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'impeccable@x': [{ scope: 'user', installPath: plugin }] } }))
+  fs.mkdirSync(m.skills, { recursive: true })
+  const mine = path.join(m.base, 'unmounted-drive', 'skills', 'impeccable')
+  fs.symlinkSync(mine, path.join(m.skills, 'impeccable'))
+  const r = m.run('--tool', 'opencode')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.ok(r.stdout.includes(`note: kept your own (optional link, not counted): ${path.join(m.skills, 'impeccable')}\n`), r.stdout)
+  assert.equal(fs.readlinkSync(path.join(m.skills, 'impeccable')), mine)
 })
 
 test('adapterPaths ignores a CODEX_HOME or XDG_CONFIG_HOME that is not absolute', () => {

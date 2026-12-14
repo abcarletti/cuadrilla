@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import './lib/test-git-env.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const guard = path.join(here, 'merge-lock-guard.mjs')

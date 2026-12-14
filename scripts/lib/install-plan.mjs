@@ -45,11 +45,11 @@ export const HASHES_0_6_0 = {
 
 export const sha256 = content => crypto.createHash('sha256').update(content).digest('hex')
 
-// The scripts to copy, relative to `scriptsDir`: every `*.mjs` of it and of `lib/`, minus tests and INSTALL_ONLY.
+// The scripts to copy, relative to `scriptsDir`: every `*.mjs` of it and of `lib/`, minus tests, test helpers (`test-*.mjs`) and INSTALL_ONLY.
 export function installableScripts(scriptsDir) {
   const list = dir => (fs.existsSync(path.join(scriptsDir, dir)) ? fs.readdirSync(path.join(scriptsDir, dir)) : []).map(f => (dir ? `${dir}/${f}` : f))
   return [...list(''), ...list('lib')]
-    .filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && !INSTALL_ONLY.includes(f))
+    .filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && !path.basename(f).startsWith('test-') && !INSTALL_ONLY.includes(f))
     .sort()
 }
 

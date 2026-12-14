@@ -124,7 +124,7 @@ How each tool enforces them:
   user layer, so they also block the owner's own `git push` in every Codex session.
 
 The lists match command prefixes: best effort, not a sandbox (a shell script can get past them).
-The real backstop is that workers have no push credentials, branch protection on the remote, and the merge guards.
+Workers run as the owner, with his keys: he should keep push credentials away from worker sessions where possible and protect the base branch on the remote; the merge guards cover the rest.
 Executors marked `experimental` are not picked unless `executors.allowed` names them;
 `doctor.mjs` warns about a `claude` template that lacks the list and an opencode one without its worker prefix, which
 `pick` never chooses and `command` refuses.

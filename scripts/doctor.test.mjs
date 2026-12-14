@@ -8,6 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { OPENCODE_STATUS, OPENCODE_WORKER_PREFIX, claudeTemplate } from './lib/executors-known.mjs'
+import './lib/test-git-env.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const INSTALL = path.join(scriptsDir, 'install.mjs')
@@ -279,7 +280,7 @@ test('adapter: only with opencode or codex on PATH; warn with the adapter-instal
     const before = doctor(env, dir).by('adapter')
     assert.equal(before.status, 'warn', tool)
     assert.match(before.message, new RegExp(tool))
-    assert.equal(before.next, `node ${path.dirname(scriptsDir)}/scripts/adapter-install.mjs --tool ${tool}`)
+    assert.equal(before.next, `from your git clone of cuadrilla: node <clone>/scripts/adapter-install.mjs --tool ${tool}`)
     const r = spawnSync(process.execPath, [ADAPTER, '--tool', tool], { env, encoding: 'utf8' })
     assert.equal(r.status, 0, r.stdout + r.stderr)
     assert.equal(doctor(env, dir).by('adapter').status, 'ok', tool)
@@ -309,5 +310,5 @@ test('adapter: a real cuadrilla folder of the owner or a broken link is not the 
   const broken = doctor(env, dir).by('adapter')
   assert.equal(broken.status, 'warn')
   assert.match(broken.message, /broken/)
-  assert.match(broken.next, /adapter-install\.mjs --tool opencode$/)
+  assert.match(broken.next, /<clone>\/scripts\/adapter-install\.mjs --tool opencode$/)
 })
