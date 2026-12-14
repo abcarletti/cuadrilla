@@ -41,7 +41,7 @@ const closingDefaults = {
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
 const testsDefaults = { expectedSkips: {}, skipPatterns: [] }
 const heartbeatDefaults = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
-const withQuiet = commands => ({ ...commands, quietCheck: null, cleanCheck: null, e2eTask: null })
+const withQuiet = commands => ({ ...commands, notApplicable: [], quietCheck: null, cleanCheck: null, e2eTask: null })
 const limitsDefaults = { reviewRounds: 3, attempts: 2 }
 const executorsDefaults = { allowed: null, prefer: {} }
 const defaults = {
@@ -57,7 +57,7 @@ const defaults = {
 }
 
 test('loadConfig reads a valid file and defaults baseBranch to main and keepBranches to []', t => {
-  assert.deepEqual(loadConfig(root(t, valid)), { ...valid, commands: { ...valid.commands, quietCheck: null, cleanCheck: null, e2eTask: null }, ...defaults })
+  assert.deepEqual(loadConfig(root(t, valid)), { ...valid, commands: withQuiet(valid.commands), ...defaults })
 })
 
 test('loadConfig fills closing and repeat defaults', t => {
@@ -167,6 +167,18 @@ test('loadConfig defaults tests.expectedSkips and rejects a non-positive count',
     { ...valid, tests: { expectedSkips: { 'a.test.js': '1' } } },
   ]
   for (const config of bad) assert.throws(() => loadConfig(root(t, config)), /tests/, JSON.stringify(config))
+})
+
+test('loadConfig reads false for e2e or stress as «does not apply»: null plus commands.notApplicable', t => {
+  assert.deepEqual(loadConfig(root(t, valid)).commands.notApplicable, [])
+  const both = loadConfig(root(t, { ...valid, commands: { ...valid.commands, e2e: false, stress: false } })).commands
+  assert.equal(both.e2e, null)
+  assert.equal(both.stress, null)
+  assert.deepEqual(both.notApplicable, ['e2e', 'stress'])
+  assert.deepEqual(loadConfig(root(t, { ...valid, commands: { ...valid.commands, stress: false } })).commands.notApplicable, ['stress'])
+  assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, e2e: false, e2eTask: 'x {files}' } })), /e2eTask/)
+  assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, stress: true } })), /stress/)
+  assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, notApplicable: ['e2e'] } })), /notApplicable/)
 })
 
 test('loadConfig keeps valid tests.skipPatterns and rejects malformed ones', t => {

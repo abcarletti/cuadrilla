@@ -63,7 +63,7 @@ node .coordinacion/scripts/close-milestone.mjs --milestone <H>
 ```
 
 Closes a milestone: runs the closing gates and checks in order (clean, skipped tests, check, full e2e, stress up to
-`closing.minGreenRuns` greens, repetitions of pending tests, `closing.adverseClock`, quiet check), records each run,
+`closing.minGreenRuns` greens (without stress, the check again up to that minimum), repetitions of pending tests, `closing.adverseClock`, quiet check), records each run,
 and only if everything passes commits the v2 evidence and the `CERRADO` line of `estado.md`. Run it in the main tree,
 clean and on the base branch, with the milestone open.
 

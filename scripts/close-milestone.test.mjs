@@ -49,7 +49,8 @@ function repo(t, commands = {}, extra = {}, branch = 'main') {
       if (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) fs.copyFileSync(path.join(scriptsDir, sub, f), path.join(coord, 'scripts', sub, f))
     }
   }
-  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra, commands: { ...config.commands, ...commands } }))
+  // minGreenRuns 1 unless a test sets it: without stress every green is a run of the check.
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra, closing: { minGreenRuns: 1, ...extra.closing }, commands: { ...config.commands, ...commands } }))
   fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
   const estadoText = '## H1\nprevio\n| H1 | x | **Hecho** | — |\n| H1B | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n| H3 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n'
   const english = (extra.language ?? config.language) === 'en'
@@ -141,6 +142,45 @@ test('with e2e and stress null it records pending H0 and the status line says so
   assert.equal(git('status', '--porcelain').trim(), '')
   const check = evidenceCheck(dir)
   assert.equal(check.status, 0, check.stderr)
+})
+
+test('e2e and stress false do not apply: no note, notApplicable evidence, and the check repeats up to minGreenRuns', t => {
+  const { dir, git } = repo(t, { e2e: false, stress: false }, { closing: { minGreenRuns: 3 } })
+  open(dir)
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const sha = git('rev-parse', 'HEAD~1').trim().slice(0, 7)
+  assert.match(estado(dir), new RegExp(`^H1 CERRADO \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} ${sha}$`, 'm'))
+  const evidence = closeEvidenceOf(dir, git)
+  assert.deepEqual(evidence.e2e, { notApplicable: true })
+  assert.deepEqual(evidence.stress, { notApplicable: true })
+  assert.equal(evidence.greenRules, 2)
+  assert.equal(evidence.runs.green, 3)
+  assert.equal(evidence.checkRuns.length, 2)
+  assert.equal(records(dir).filter(r => r.kind === 'check' && r.ok).length, 3)
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('with stress pending of H0 the close still reaches minGreenRuns with the check', t => {
+  const { dir, git } = repo(t, {}, { closing: { minGreenRuns: 4 } })
+  open(dir)
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(estado(dir), /^H1 CERRADO \(pendiente de H0: e2e, stress\) /m)
+  const evidence = closeEvidenceOf(dir, git)
+  assert.equal(evidence.runs.green, 4)
+  assert.equal(records(dir).filter(r => r.kind === 'check' && r.ok).length, 4)
+  assert.equal(evidenceCheck(dir).status, 0)
+})
+
+test('a red repeated check stops the close and writes nothing', t => {
+  const { dir, git } = repo(t, { check: 'node -e "const f=require(\'fs\'),p=\'.git/n\';const n=f.existsSync(p)?+f.readFileSync(p,\'utf8\'):0;f.writeFileSync(p,String(n+1));process.exit(n>=1?1:0)"' }, { closing: { minGreenRuns: 3 } })
+  open(dir)
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.equal(git('rev-parse', 'HEAD'), head)
 })
 
 test('refuses with exit code 2 a milestone that already has a CERRADO line, writing nothing', t => {
@@ -334,18 +374,6 @@ test('counts the greens that are already in the memory and still runs stress onc
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.equal(closeEvidenceOf(dir, git).stress.runs, 1)
   assert.equal(closeEvidenceOf(dir, git).runs.green, 5)
-})
-
-test('with stress null it does not ask for green runs and the line says so', t => {
-  const { dir, git } = repo(t)
-  open(dir)
-  const result = runIn(dir, '--milestone', 'H1')
-  assert.equal(result.status, 0, result.stdout + result.stderr)
-  const evidence = closeEvidenceOf(dir, git)
-  assert.deepEqual(evidence.stress, { pending: 'H0' })
-  assert.equal(evidence.runs.green, 1)
-  assert.match(estado(dir), /^H1 CERRADO \(pendiente de H0: e2e, stress\) /m)
-  assert.equal(evidenceCheck(dir).status, 0)
 })
 
 test('a red stress run stops the close and writes nothing', t => {

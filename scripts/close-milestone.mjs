@@ -2,7 +2,9 @@
 // (`<git common dir>/cuadrilla/runs.jsonl`) y, solo si todas salen bien, versiona la evidencia v2 y la línea
 // `<HITO> CERRADO …` de estado.md en un commit propio. Los comandos salen de `.coordinacion/cuadrilla.json`; un `e2e` o
 // `stress` a null queda como `{pending: "H0"}` y la línea dice `CERRADO (pendiente de H0: e2e, stress)` (solo lo
-// pendiente), y con `stress` a null no se exige el mínimo de verdes.
+// pendiente). One set to false in the file does not apply: `{ notApplicable: true }` and no note. Without stress
+// (pending or not applicable) the check runs again until `closing.minGreenRuns` greens on the code of the close
+// (`greenRules: 2`, `checkRuns`).
 //
 // Uso: node .coordinacion/scripts/close-milestone.mjs --milestone <HITO>
 //
@@ -121,6 +123,10 @@ function stopIfNotRun(label, result) {
 // Ejecuta un comando de la configuración y lo registra; null → pendiente de H0.
 async function runCommand(kind, { top, config, env }) {
   const command = config.commands[kind]
+  if (command === null && config.commands.notApplicable.includes(kind)) {
+    console.log(`\n== ${NAME}: commands.${kind} does not apply to this project (false)`)
+    return null
+  }
   if (command === null) {
     console.log(`\n== ${NAME}: commands.${kind} es null; queda pendiente de H0`)
     return null
@@ -262,7 +268,16 @@ async function main() {
       stress.seconds += result.seconds
     }
   } else {
-    console.log(`\n== ${NAME}: commands.stress es null; queda pendiente de H0`)
+    await runCommand('stress', { top, config, env })
+  }
+  // Without stress the greens come from the check: it runs again until the minimum, counting the greens already there.
+  const checkRuns = []
+  if (commands.stress === null) {
+    const missingGreens = closing.minGreenRuns - greenCount(readMemory(), { code, stressSuites: closing.stressSuites, commands })
+    for (let i = 0; i < missingGreens; i++) {
+      console.log(`\n== ${NAME}: check ${i + 1} of ${missingGreens} more, for closing.minGreenRuns (${closing.minGreenRuns})`)
+      checkRuns.push((await runCommand('check', { top, config, env })).record.id)
+    }
   }
 
   // Las roturas en bloque se saldan con el `check` de este cierre, así que solo se miran ahora.
@@ -304,21 +319,22 @@ async function main() {
 
   // Releer la memoria: lo que el cierre va a afirmar tiene que cumplirse con lo que hay ahora. `closedAt` es hasta dónde
   // la lee (`appendRun` pone `at` al escribir: lo que tenga `at` menor ya estaba en el fichero); `evidence-check` lo usa de corte.
+  // Nada de lo ejecutado debe haber movido HEAD ni ensuciado el árbol: la evidencia es de `sha` y el commit lleva solo
+  // dos ficheros. Before counting greens: runs on a dirty tree are not greens, and the dirty tree is the cause.
+  if (git('rev-parse', 'HEAD') !== sha) fail(1, `${NAME}: HEAD cambió durante el cierre; no se escribe nada`)
+  if (git('status', '--porcelain') !== '') fail(1, `${NAME}: el árbol quedó sucio tras las comprobaciones; no se escribe nada`)
+
   const closedAt = new Date().toISOString()
   const memory = readMemory()
   const missing = []
   const greens = greenCount(memory, { code, stressSuites: closing.stressSuites, commands })
-  if (commands.stress !== null && greens < closing.minGreenRuns) missing.push(`verdes sobre el código del cierre: ${greens} de ${closing.minGreenRuns}`)
+  if (greens < closing.minGreenRuns) missing.push(`verdes sobre el código del cierre: ${greens} de ${closing.minGreenRuns}`)
   for (const r of unexplainedReds(memory, code)) missing.push(`rojo sin explicar sobre el código del cierre: ${r.id} (${r.kind})`)
   for (const { run, missing: ids, block, flaky } of unresolvedReds(memory, opts())) {
     missing.push(block ? `rotura en bloque sin saldar: ${run.id}` : flaky ? `intermitente sin explicar: ${run.id}` : `pruebas sin repetir (${run.id}): ${ids.join(', ')}`)
   }
   if (missing.length > 0) fail(1, `${NAME}: no se puede cerrar; no se escribe nada:\n  ${missing.join('\n  ')}`)
 
-  // Nada de lo ejecutado debe haber movido HEAD ni ensuciado el árbol: la evidencia es de `sha` y el commit lleva solo
-  // dos ficheros.
-  if (git('rev-parse', 'HEAD') !== sha) fail(1, `${NAME}: HEAD cambió durante el cierre; no se escribe nada`)
-  if (git('status', '--porcelain') !== '') fail(1, `${NAME}: el árbol quedó sucio tras las comprobaciones; no se escribe nada`)
 
   const explained = memory.flatMap(r => {
     if (!RESULT_KINDS.includes(r.kind) || r.ok !== false || r.dirty || r.code !== code) return []
@@ -333,7 +349,8 @@ async function main() {
   const versions = versionsOf(top, config, env)
   // Solo Playwright da recuentos; otros runners guardan únicamente exitCode y seconds.
   const e2eSummary = e2e ? parseE2E(e2e.output) : {}
-  const pending = ['e2e', 'stress'].filter(key => commands[key] === null)
+  const pending = ['e2e', 'stress'].filter(key => commands[key] === null && !commands.notApplicable.includes(key))
+  const skipped = key => (commands.notApplicable.includes(key) ? { notApplicable: true } : { pending: 'H0' })
   writeMilestoneLine({
     name: NAME,
     top,
@@ -346,6 +363,7 @@ async function main() {
     evidenceOf: ({ recordedAt, offset }) => ({
       v: 2,
       redRules: 3,
+      greenRules: 2,
       repeatLoad: closing.repeatLoad,
       kind: 'milestone',
       milestone,
@@ -356,8 +374,9 @@ async function main() {
       offset,
       closedAt,
       check: { exitCode: check.exitCode, seconds: check.seconds, runId: check.record.id },
-      e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, runId: e2e.record.id, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : { pending: 'H0' },
-      stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: stress.runs } : { pending: 'H0' },
+      ...(checkRuns.length > 0 ? { checkRuns } : {}),
+      e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, runId: e2e.record.id, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : skipped('e2e'),
+      stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: stress.runs } : skipped('stress'),
       ...(closing.adverseClock === null ? {} : { clocks: clockRuns }),
       runs: { green: greens, minGreen: closing.minGreenRuns, explained, repeats },
       env: recorded,

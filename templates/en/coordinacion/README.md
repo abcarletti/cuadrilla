@@ -47,8 +47,10 @@ guards) is in the cuadrilla method; only what is specific to the project lives h
   ending in `*` (`release/*`); `[]` if there are none.
 - `commands.check`: the project's single check (lint, typecheck, test, `evidence-check` and, with a web UI, the
   impeccable detector). Required.
-- `commands.e2e` and `commands.stress`: a string or `null`. `null` = infrastructure pending from H0: the closing is
-  "pending from H0", never green. Configuring the command later does not invalidate pending items already written.
+- `commands.e2e` and `commands.stress`: a string, `null` or `false`. `null` = infrastructure pending from H0: the closing
+  is "pending from H0", never green. Configuring the command later does not invalidate pending items already written.
+  `false` = it does not apply to this project (the reason, in `decisiones.md`): it does not run and is not noted as
+  pending. Without stress, the closing repeats the check up to `closing.minGreenRuns` greens.
 - `commands.e2eTask`: a string or `null` (default): the command of the e2e for what a task touches, with the slots `{base}` (first parent of the merge) and `{files}` (changed paths, in single quotes for `sh`); no other slots are allowed. Example: `npx playwright test --only-changed={base}`. The full e2e (`commands.e2e`) is not run per task: it runs once per milestone, at the closing.
 - `e2eTriggers`: path prefixes; if a merge touches them, `task-done` first runs `commands.e2eTask` (if it is `null`, nothing runs and the evidence leaves the e2e for the closing).
 - `closing`: what the closing demands and what trims the tests; everything has a default value, and a `cuadrilla.json`

@@ -166,8 +166,8 @@ async function main() {
   if (args.coveredBy !== undefined) {
     e2e = { coveredBy: args.coveredBy, redRun: redRun.id }
   } else if (screens && config.commands.e2eTask === null && config.commands.e2e === null) {
-    // Sin comando de e2e configurado la tarea no falla: queda pendiente hasta que H0 lo defina.
-    e2e = { pending: 'H0' }
+    // Sin comando de e2e configurado la tarea no falla: queda pendiente hasta que H0 lo defina, o no aplica (false).
+    e2e = config.commands.notApplicable.includes('e2e') ? { notApplicable: true } : { pending: 'H0' }
   } else if (screens && config.commands.e2eTask === null) {
     // D14: the full e2e runs once per milestone, at the close; with no per-task command nothing runs here.
     e2e = { scope: 'milestone' }

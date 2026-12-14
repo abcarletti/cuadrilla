@@ -47,8 +47,10 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
   terminado en `*` (`release/*`); `[]` si no hay.
 - `commands.check`: el check único del proyecto (lint, typecheck, test, `evidence-check` y, si hay UI web, el detector
   de impeccable). Obligatorio.
-- `commands.e2e` y `commands.stress`: cadena o `null`. `null` = infraestructura pendiente del H0: el cierre queda
-  «pendiente de H0», nunca en verde. Configurar el comando después no invalida los pendientes ya escritos.
+- `commands.e2e` y `commands.stress`: cadena, `null` o `false`. `null` = infraestructura pendiente del H0: el cierre
+  queda «pendiente de H0», nunca en verde. Configurar el comando después no invalida los pendientes ya escritos.
+  `false` = no aplica a este proyecto (el porqué, en `decisiones.md`): no se ejecuta ni se anota como pendiente. Sin
+  stress, el cierre repite el check hasta `closing.minGreenRuns` verdes.
 - `commands.e2eTask`: cadena o `null` (por defecto): la orden de las e2e de lo que toca una tarea, con los huecos `{base}` (primer padre del merge) y `{files}` (rutas cambiadas, entre comillas simples para `sh`); no admite otros huecos. Ejemplo: `npx playwright test --only-changed={base}`. El e2e completo (`commands.e2e`) no se pasa por tarea: se pasa una vez por hito, en el cierre.
 - `e2eTriggers`: prefijos de ruta; si un merge los toca, `task-done` corre antes `commands.e2eTask` (si es `null`, no corre nada y la evidencia deja el e2e para el cierre).
 - `closing`: lo que exige el cierre y qué recorta las pruebas; todo con valor por defecto, y un `cuadrilla.json`

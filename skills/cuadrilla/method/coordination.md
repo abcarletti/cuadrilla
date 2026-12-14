@@ -52,7 +52,8 @@ adds them to `.gitignore`) and live only in the main worktree.
   merge. `keepBranches`: the owner's branches that the clean checks do not count (exact names or a prefix with `*`).
 - `language`: `es` or `en`, the language of `.coordinacion/` and of the markers the guards look for.
 - `commands`: `check` (the one check: lint, types, tests, `evidence-check`, `skip-check`, the UI detector); `e2e` and
-  `stress` (a command or `null`, which means pending H0, never green); `quietCheck` (replaces the built-in
+  `stress` (a command; `null`, pending H0, never green; or `false`, does not apply, with its reason in `decisiones.md`;
+  without stress the close repeats the check up to `closing.minGreenRuns`); `quietCheck` (replaces the built-in
   `quiet-check` if set); `cleanCheck` (an extra clean check run at close); `e2eTask` (a command or `null`: the e2e of
   what a task touched, with `{base}`, the first parent of the merge, and `{files}`, the changed paths that still exist,
   each in single quotes and with `./` before one that starts with `-`; any other `{` is shell text, and `${base}` is

@@ -104,10 +104,17 @@ export function pendingKeys(evidence) {
   return ['e2e', 'stress'].filter(key => typeof evidence[key]?.pending === 'string')
 }
 
+// The results of an evidence the project declared not applicable (`{ notApplicable: true }`): not pending, so the line
+// carries no note for them, but they are judged with the config of their commit, like a pending one.
+export function notApplicableKeys(evidence) {
+  return ['e2e', 'stress'].filter(key => evidence[key]?.notApplicable === true)
+}
+
 // El resultado `key` de la evidencia: «pending» solo vale si el comando está a null en la configuración (se salda en
 // H0); con un comando configurado hace falta una ejecución real en verde. Con `config` a null (no se sabe cuál regía)
 // el pendiente vale.
 function runOrPending(evidence, config, key) {
+  if (notApplicableKeys(evidence).includes(key)) return config === null || (config.commands[key] === null && config.commands.notApplicable?.includes(key) === true)
   // A DONE under e2eRules 2 with a per-task command configured cannot be pending: that command had to run.
   if (pendingKeys(evidence).includes(key)) {
     const perTask = key === 'e2e' && evidence.kind === 'task' && evidence.e2eRules === 2 && Boolean(config?.commands.e2eTask)
@@ -141,7 +148,8 @@ function v2Problems(evidence) {
   if (runs === null || typeof runs !== 'object' || typeof runs.green !== 'number' || typeof runs.minGreen !== 'number' || !Array.isArray(runs.repeats)) {
     problems.push('la evidencia v2 necesita runs con green, minGreen y repeats')
   } else {
-    if (!pendingKeys(evidence).includes('stress') && runs.green < runs.minGreen) problems.push(`runs.green (${runs.green}) es menor que runs.minGreen (${runs.minGreen})`)
+    // Since greenRules 2 (cuadrilla 1.3.0) the minimum holds without stress too; before, a pending stress waived it.
+    if ((evidence.greenRules === 2 || !pendingKeys(evidence).includes('stress')) && runs.green < runs.minGreen) problems.push(`runs.green (${runs.green}) es menor que runs.minGreen (${runs.minGreen})`)
     for (const r of runs.repeats) {
       if (!Number.isInteger(r?.times) || r.times < 1 || r.passes !== r.times) problems.push(`la repetición de ${r?.id} no se completó (${r?.passes} de ${r?.times})`)
     }
