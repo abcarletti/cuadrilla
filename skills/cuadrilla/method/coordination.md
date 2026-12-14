@@ -103,5 +103,7 @@ outside the tree and shared by all worktrees. The guards are friction and tracea
 can be edited by hand, and review watches for that. Limits: a merge changing only the guards (`scripts/`, `hooks/`,
 `cuadrilla.json`) passes on a green check of the base's code, and the merge check always uses the `commands.check` of
 the merged tree: if the merge changes it, the green must be of the new command (the guard prints both), so the branch
-sets its own bar and review is the defence; no guard sees `--no-verify`,
+sets its own bar and review is the defence; the installer's exemption (`installer-commit.mjs`, with the block texts of
+`agents-md.mjs`) runs from the project's copy, so a commit that edits it can widen it, and review of guard changes is
+the defence; no guard sees `--no-verify`,
 `cherry-pick`, `update-ref` or a push; base merges are `--no-ff`, so pull the base with `git pull --ff-only`.

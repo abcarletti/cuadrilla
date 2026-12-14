@@ -90,3 +90,27 @@ export function writeWorkerConfig(main, { home }) {
   }
   return file
 }
+
+// --- The project's opencode.json (task 5 of 1.0b) ---
+// `install.mjs --opencode [--ui]` writes it for the sessions of the lead and the owner; a worker never loads it (D17).
+
+export const OPENCODE_SCHEMA = 'https://opencode.ai/config.json'
+
+// Adds `$schema` and, with `ui`, `mcp.playwright = PLAYWRIGHT_MCP` when they are missing; never touches `permission`
+// or any other key, and does not mutate `config` (null for a project without the file). Returns { config, added }.
+export function projectPatch(config, { ui = false } = {}) {
+  let out = config === null ? {} : structuredClone(config)
+  const added = []
+  if (!Object.hasOwn(out, '$schema')) {
+    out = { $schema: OPENCODE_SCHEMA, ...out }
+    added.push('$schema')
+  }
+  if (ui) {
+    const mcp = out.mcp ?? {}
+    if (mcp !== null && typeof mcp === 'object' && !Array.isArray(mcp) && !Object.hasOwn(mcp, 'playwright')) {
+      out.mcp = { ...mcp, playwright: structuredClone(PLAYWRIGHT_MCP) }
+      added.push('mcp.playwright')
+    }
+  }
+  return { config: out, added }
+}

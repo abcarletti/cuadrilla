@@ -7,8 +7,8 @@
 //   base branch, it refuses a commit that changes code (paths outside `.coordinacion/` and `docs/`, the rule of
 //   `codeHash`, except markdown at the repository root such as README.md) while no milestone is open (the last
 //   milestone line of estado.md is neither ABIERTO nor REABIERTO), unless it is the installer's own commit: it changes
-//   `.coordinacion/cuadrilla-lock.json` and, besides, only the installer's lines in `.gitignore` and the own hooks (D11,
-//   `lib/installer-commit.mjs`).
+//   `.coordinacion/cuadrilla-lock.json` and, besides, only the installer's lines in `.gitignore` and the own hooks, the
+//   method block of `AGENTS.md` and the installer's `opencode.json` (D11, `lib/installer-commit.mjs`).
 // Without `.coordinacion/cuadrilla.json` it exits 0. Anything it cannot judge in the milestone rule lets the commit
 // through: the hook is a help, not the boundary.
 //
@@ -61,7 +61,9 @@ export function milestoneRefusal(cwd = process.cwd()) {
     // The installer's own commit (D11): the lock, and exactly its lines in `.gitignore` and the own hooks.
     const hooksDir = hooksDirOf(top, git(top, 'config', '--get', 'core.hooksPath')?.trim())
     const diffOf = p => git(top, 'diff', '--cached', '--no-renames', '-U0', '--', p)
-    if (paths.includes(LOCK_FILE) && installerChange({ paths, hooksDir, diffOf, isCode: isMilestoneCode })) return null
+    // The content being committed is the index's, not the working tree's.
+    const contentOf = p => ({ before: git(top, 'show', `HEAD:${p}`), after: git(top, 'show', `:${p}`) })
+    if (paths.includes(LOCK_FILE) && installerChange({ paths, hooksDir, diffOf, contentOf, isCode: isMilestoneCode })) return null
     // estado.md as it will be committed; the working copy if it is not in the index.
     const estado = git(top, 'show', `:${ESTADO}`) ?? fs.readFileSync(path.join(top, ESTADO), 'utf8')
     if (openMilestones(statusEntries(linesAfterMarker(estado), config.areas)).length > 0) return null

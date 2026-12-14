@@ -1,7 +1,15 @@
 # AGENTS.md — reglas para cualquier agente que trabaje en <<nombre del proyecto>>
 
-Léelo entero antes de tocar nada. Se aplica a todo agente que trabaje aquí, con la herramienta que sea y en cualquier
-sesión.
+<!-- cuadrilla:method -->
+## Método
+
+Este proyecto trabaja con cuadrilla. Su método es la skill `cuadrilla`: en opencode y Codex,
+`~/.agents/skills/cuadrilla/SKILL.md`; en Claude Code, el plugin `cuadrilla`. Léelo antes de trabajar aquí como jefe
+o como trabajador.
+<!-- /cuadrilla:method -->
+
+Lee este fichero entero antes de tocar nada. Se aplica a todo agente que trabaje aquí, con la herramienta que sea y
+en cualquier sesión.
 
 ## Qué es <<nombre del proyecto>>
 <<Una o dos frases: qué es y para quién.>> Diseño aprobado en <<ruta de la spec>>. Los planes del hito en curso están
