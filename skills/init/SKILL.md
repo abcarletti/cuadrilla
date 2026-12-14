@@ -90,4 +90,5 @@ run `doctor` again: no `fail`. The next step is H0, if any, with `/cuadrilla:sig
 | «No e2e: I'll put `npm run e2e`» | `null` and an H0 task; never a command that does not exist. |
 | «A guard was edited: I'll overwrite it» | `install.mjs` keeps it on purpose; report it. |
 | «A milestone is open, I'll update anyway» | The installer refuses; close the milestone first. |
+| «The update needs a test, Makefile or linter change» | Not in the update branch: it would be code after the close. It goes in the first task of the next milestone (`setup.md`, «Updating»). |
 | «He answered the questions: I'll set up and merge» | Setting up and merging each need their own explicit go-ahead. |

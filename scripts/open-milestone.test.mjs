@@ -389,15 +389,35 @@ test('after a strict close, only the installer commit is not code: fixed paths w
     assert.match(r.stderr, pattern)
   }
 
-  // The real installer commit on a branch, merged with --no-ff: neither the commit nor the merge is code.
+  // The edits of the update branch under `.coordinacion/` and `docs/` (cuadrilla.json, a plan): not code.
+  const guideEdits = dir => {
+    const file = path.join(dir, '.coordinacion/cuadrilla.json')
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), tests: { expectedSkips: {} }, commands: { ...config.commands, e2eTask: null } }))
+    fs.mkdirSync(path.join(dir, 'docs/planes'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'docs/planes/h2.md'), '# H2\n\nLevel: medium.\n')
+  }
+
+  // The real installer commit on a branch, with the guide's `.coordinacion/` and `docs/` edits in the same commit,
+  // merged with --no-ff: neither the commit nor the merge is code.
   const ok = closedRepo()
   ok.git('switch', '-q', '-c', 'chore/cuadrilla-update')
+  guideEdits(ok.dir)
   lockCommit(ok.dir, ok.git, real, managed)
   ok.git('switch', '-q', 'main')
   ok.git('merge', '-q', '--no-ff', '--no-verify', '-m', 'merge: chore/cuadrilla-update', 'chore/cuadrilla-update')
   assert.equal(evidenceCheck(ok.dir).status, 0, evidenceCheck(ok.dir).stderr)
   const opened = openIn(ok.dir, '--milestone', 'H2')
   assert.equal(opened.status, 0, opened.stdout + opened.stderr)
+
+  // The same commit with a project test file adapted in it: that is code after the close, named; it goes in the first
+  // task of the next milestone (reported on 1.0.0-alpha.2).
+  const withTest = closedRepo()
+  guideEdits(withTest.dir)
+  lockCommit(withTest.dir, withTest.git, { ...real, 'scripts/e2e-lock.test.mjs': 'export {}\n' }, managed)
+  const checked = evidenceCheck(withTest.dir)
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr)
+  assert.match(checked.stderr, /hay código posterior al cierre: .*scripts\/e2e-lock\.test\.mjs$/m)
+  refused(withTest.dir, /scripts\/e2e-lock\.test\.mjs/)
 
   // Attack 1: code the lock claims to manage.
   const evil = closedRepo()

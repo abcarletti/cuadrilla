@@ -198,11 +198,15 @@ test('an invalid wait or retry setting exits 2 before taking the lock or merging
 
 // Reported on 1.0.0-alpha.1: the first task of the next milestone points `commands.check` at run-with-deadline. Its
 // check is recorded by run.mjs with the new command; the main tree still has the old one, which may no longer run.
-test('a task that changes commands.check closes with a green check of the new command, not of the old one', t => {
+// Reported on 1.0.0-alpha.2: the project test that checks those commands changes in the same task (it cannot go in the
+// update branch, where it would be code after the close).
+test('a task that changes commands.check and a project test closes with a green check of the new command, not of the old one', t => {
   const NEW_CHECK = 'node .coordinacion/scripts/run-with-deadline.mjs 600 -- npm run check'
   const s = sandbox(t, { green: false })
   const file = path.join(s.wt, '.coordinacion', 'cuadrilla.json')
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), commands: { check: NEW_CHECK, e2e: null, stress: null } }))
+  fs.mkdirSync(path.join(s.wt, 'scripts'), { recursive: true })
+  fs.writeFileSync(path.join(s.wt, 'scripts', 'e2e-lock.test.mjs'), "// checks commands.check runs through run-with-deadline\nexport {}\n")
   s.git(s.wt, 'add', '-A')
   s.git(s.wt, 'commit', '-q', '-m', 'chore: point the check at run-with-deadline')
   const code = codeHash(mergeTree('main', 'feat/h1-side', s.main).tree, s.main)
@@ -220,6 +224,8 @@ test('a task that changes commands.check closes with a green check of the new co
   const r = s.run()
   assert.equal(r.status, 0, r.stderr + r.stdout)
   assert.match(r.stdout, /merge-check-guard: ok \(check new /)
+  assert.match(r.stderr, /changes commands\.check from "npm run check" to "node \.coordinacion\/scripts\/run-with-deadline\.mjs 600 -- npm run check"/)
+  assert.equal(s.git(s.main, 'show', 'HEAD:scripts/e2e-lock.test.mjs').length > 0, true)
   assert.equal(s.merges(), '1')
   assert.deepEqual(s.doneCalls(), [`--task ${TASK}`])
 })
