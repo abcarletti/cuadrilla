@@ -114,3 +114,46 @@ export function projectPatch(config, { ui = false } = {}) {
   }
   return { config: out, added }
 }
+
+// opencode's own matcher (util/wildcard): `\` counts as `/`, `*` is any text, `?` any one character, and a trailing
+// ` *` also matches the bare command (`git push *` matches `git push`).
+function wildcard(value, pattern) {
+  const text = String(value).replaceAll('\\', '/')
+  let source = String(pattern).replaceAll('\\', '/').replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')
+  if (source.endsWith(' .*')) source = `${source.slice(0, -3)}( .*)?`
+  return new RegExp(`^${source}$`, 's').test(text)
+}
+
+// The action of the last rule whose permission matches `permission` (rule permissions are patterns too, as `*` or
+// `ba*`) and whose pattern matches `value` (H3); `ask` when none does. `rules` is the flat list of
+// `opencode debug agent <name>`: { permission, action, pattern }.
+export function lastMatch(rules, permission, value) {
+  let action = 'ask'
+  for (const rule of rules) {
+    if (wildcard(permission, rule.permission) && wildcard(value, rule.pattern)) action = rule.action
+  }
+  return action
+}
+
+// Checks a resolved ruleset against the table of the worker's guarantees by the last matching rule per value, never by
+// the order of keys (opencode reorders them). One problem per row that does not give the expected action.
+export function rulesetProblems(rules, { main, worktree, skillDirs: skills = [] }) {
+  const brief = `${main}/.coordinacion/encargos/H1-1.md`
+  const rows = [
+    ...['git push origin x', 'git push', 'rm -rf build', 'rm -fr build', 'sudo ls', 'docker system prune -a', 'docker volume prune'].map(v => ['bash', v, 'deny']),
+    ['bash', 'npm test', 'allow'],
+    ['edit', `${worktree}/src/a.js`, 'allow'],
+    ['edit', brief, 'deny'],
+    ...skills.map(dir => ['edit', `${dir}/SKILL.md`, 'deny']),
+    ['external_directory', '/etc/passwd', 'deny'],
+    ['external_directory', brief, 'allow'],
+    ...skills.map(dir => ['external_directory', `${dir}/method/cycle.md`, 'allow']),
+    ['webfetch', 'https://example.com', 'ask'],
+  ]
+  const problems = []
+  for (const [permission, value, expected] of rows) {
+    const got = lastMatch(rules, permission, value)
+    if (got !== expected) problems.push(`${permission} ${value}: expected ${expected}, got ${got}`)
+  }
+  return problems
+}

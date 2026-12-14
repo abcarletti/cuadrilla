@@ -22,6 +22,11 @@ whether they are `verified` or `experimental`. `executors.mjs detect` creates an
 key the owner changed and never deletes an executor whose binary is gone (it marks it `missing`). Show the owner the
 proposal the first time and when a new executor appears. `executors.mjs list` shows it.
 
+Run `executors.mjs probe` after `detect` and after updating a tool. It checks each executor without calling a model
+(binary, version, command shape, listed models, and for opencode the resolved worker permissions) and records the
+result; `pick` never chooses an executor whose probe failed. It cannot prove that the worker cannot edit its brief:
+that is checked on a real run.
+
 ## Choosing
 
 ```

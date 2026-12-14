@@ -165,6 +165,9 @@ export function pick(registry, request, history = [], projectConfig = {}) {
   entries = entries.filter(([id]) => !experimental.includes(id))
   const unprefixed = entries.filter(([id, e]) => lacksWorkerPrefix(id, e)).map(([id]) => id)
   entries = entries.filter(([id]) => !unprefixed.includes(id))
+  // An executor that `executors.mjs probe` found faulty is not chosen.
+  const unprobed = entries.filter(([, e]) => e.probed?.ok === false).map(([id]) => id)
+  entries = entries.filter(([id]) => !unprobed.includes(id))
   if (type === 'diseno' && (role === 'implementer' || role === 'design-reviewer')) {
     entries = entries.filter(([, e]) => (e.features ?? []).includes('design'))
   }
@@ -176,6 +179,7 @@ export function pick(registry, request, history = [], projectConfig = {}) {
   if (candidates.length === 0) {
     const left = (experimental.length ? ` (left out as experimental: ${experimental.join(', ')}; name them in executors.allowed of cuadrilla.json to use them)` : '')
       + (unprefixed.length ? ` (left out without the worker prefix: ${unprefixed.join(', ')}; run executors.mjs detect)` : '')
+      + (unprobed.length ? ` (left out as failing or stale probe: ${unprobed.join(', ')}; run executors.mjs probe and fix what it reports)` : '')
     return { error: 'no-candidates', next: `no executor has level ${level ?? 'any'} for ${role}/${type}; run executors.mjs detect or relax the level${left}` }
   }
 

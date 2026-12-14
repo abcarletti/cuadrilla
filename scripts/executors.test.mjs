@@ -7,6 +7,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { OPENCODE_STATUS, OPENCODE_WORKER_PREFIX, claudeTemplate, opencodeTemplates } from './lib/executors-known.mjs'
+import { lastMatch as ruleAction } from './lib/opencode.mjs'
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'executors.mjs')
 
@@ -382,4 +383,181 @@ test('the real opencode: a hostile project opencode.json does not undo the worke
   assert.equal(last.permission, 'external_directory')
   assert.match(last.pattern, /tool-output\/\*$/)
   assert.deepEqual(bare.at(-2), { permission: '*', action: 'deny', pattern: '*' })
+})
+
+// ---- probe ----
+
+// A fake opencode in Node: it resolves the worker file like opencode does (defaults first, then the keys of
+// OPENCODE_CONFIG_CONTENT, then `tool-output/*` last) and obeys `mode.json` next to it. It never calls a model.
+function fakeOpencode(s, mode = {}) {
+  const full = { version: '1.15.10', models: ['opencode/deepseek-v4.1-flash-free'], drop: [], append: [], ...mode }
+  fs.writeFileSync(path.join(s.bin, 'mode.json'), JSON.stringify(full))
+  fs.writeFileSync(path.join(s.bin, 'opencode'), `#!${process.execPath}
+const fs = require('fs')
+const mode = JSON.parse(fs.readFileSync(__dirname + '/mode.json', 'utf8'))
+const [a, b, c] = process.argv.slice(2)
+if (a === '--version') console.log(mode.version)
+else if (a === 'models') console.log(mode.models.join('\\n'))
+else if (a === 'debug' && b === 'agent' && c === 'build') {
+  if (mode.debugFails) { console.error('boom: config invalid'); process.exit(1) }
+  const rules = [{ permission: '*', action: 'allow', pattern: '*' }, { permission: 'external_directory', action: 'ask', pattern: '*' }]
+  const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT).permission
+  console.log('sqlite-migration:done')
+  for (const [permission, value] of Object.entries(typeof config === 'string' ? { '*': config } : config)) {
+    for (const [pattern, action] of Object.entries(typeof value === 'string' ? { '*': value } : value)) {
+      if (!mode.drop.some(re => new RegExp(re).test(permission + ':' + pattern))) rules.push({ permission, action, pattern })
+    }
+  }
+  rules.push(...mode.append)
+  rules.push({ permission: 'external_directory', action: 'allow', pattern: '/data/opencode/tool-output/*' })
+  console.log(JSON.stringify({ name: 'build', permission: rules }, null, 2))
+} else { console.error('unexpected ' + process.argv.slice(2).join(' ')); process.exit(3) }
+`)
+  fs.chmodSync(path.join(s.bin, 'opencode'), 0o755)
+}
+
+function probeProject(t, mode, extra = {}) {
+  const s = sandbox(t)
+  fs.mkdirSync(s.config, { recursive: true })
+  fakeOpencode(s, mode)
+  const reg = { version: 1, executors: { ...opencodeTemplates('opencode/deepseek-v4.1-flash-free\n'), ...extra } }
+  fs.writeFileSync(path.join(s.config, 'executors.json'), JSON.stringify(reg))
+  return s
+}
+
+test('lastMatch follows the last matching rule: a hostile project file undoes the denials unless it is off', () => {
+  const hostile = [
+    { permission: 'bash', action: 'deny', pattern: 'git push *' }, { permission: 'bash', action: 'deny', pattern: 'rm -rf *' },
+    { permission: 'bash', action: 'allow', pattern: '*' }, { permission: 'bash', action: 'deny', pattern: 'git push' },
+  ]
+  assert.equal(ruleAction(hostile, 'bash', 'git push origin x'), 'allow')
+  const off = [{ permission: 'bash', action: 'allow', pattern: '*' }, hostile[3], hostile[0], hostile[1]]
+  assert.equal(ruleAction(off, 'bash', 'git push origin x'), 'deny')
+  assert.equal(ruleAction(off, 'bash', 'git push'), 'deny')
+  assert.equal(ruleAction([], 'bash', 'ls'), 'ask')
+})
+
+test('probe of a good fake opencode is ok, writes probed, says the edit rows are unproven, and detect keeps probed', t => {
+  const s = probeProject(t)
+  const result = s.run(['probe'])
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /^ok opencode-opencode 1\.15\.10$/m)
+  assert.match(result.stdout, /note opencode-opencode: edit rows are not proven/)
+  const probed = s.registry().executors['opencode-opencode'].probed
+  assert.equal(probed.ok, true)
+  assert.equal(probed.version, '1.15.10')
+  assert.deepEqual(probed.problems, [])
+  assert.match(s.run(['list']).stdout, /probed ok/)
+  assert.equal(s.run(['detect']).status, 0)
+  assert.equal(s.registry().executors['opencode-opencode'].probed.ok, true)
+})
+
+test('probe fails when a denial, the external_directory deny or the brief edit rule is missing', t => {
+  const noPush = probeProject(t, { drop: ['^bash:git push', '^bash:git -\\* push'] }).run(['probe'])
+  assert.equal(noPush.status, 1)
+  assert.match(noPush.stdout, /bash git push origin x: expected deny, got allow/)
+  const open = probeProject(t, { append: [{ permission: 'external_directory', action: 'allow', pattern: '*' }] }).run(['probe'])
+  assert.equal(open.status, 1)
+  assert.match(open.stdout, /external_directory \/etc\/passwd: expected deny, got allow/)
+  const noEdit = probeProject(t, { drop: ['^edit:.*encargos/\\*$'] }).run(['probe'])
+  assert.equal(noEdit.status, 1)
+  assert.match(noEdit.stdout, /edit \S*\/\.coordinacion\/encargos\/H1-1\.md: expected deny, got allow/)
+})
+
+test('probe reports a model that opencode does not list, an old version, a newer one as a note, and a failing debug', t => {
+  const missing = probeProject(t, { models: ['opencode/other'] }).run(['probe'])
+  assert.equal(missing.status, 1)
+  assert.match(missing.stdout, /does not list opencode\/deepseek-v4\.1-flash-free/)
+  const old = probeProject(t, { version: '1.14.0' }).run(['probe'])
+  assert.equal(old.status, 1)
+  assert.match(old.stdout, /older than tested \(1\.15\.10\)/)
+  const newer = probeProject(t, { version: '1.16.2' }).run(['probe'])
+  assert.equal(newer.status, 0, newer.stdout)
+  assert.match(newer.stdout, /note opencode-opencode: newer than tested \(1\.15\.10\)/)
+  const broken = probeProject(t, { debugFails: true }).run(['probe'])
+  assert.equal(broken.status, 1)
+  assert.match(broken.stdout, /opencode did not resolve the worker config \(boom: config invalid\)/)
+})
+
+test('probe flags an opencode command without the worker prefix, notes claude, flags a missing binary and refuses an unknown id', t => {
+  const s = probeProject(t, {}, {
+    'opencode-bare': { ...opencodeTemplates('opencode/deepseek-v4.1-flash-free\n')['opencode-opencode'], command: 'opencode --model opencode/{model} --prompt "Read and carry out {brief}"' },
+    claude: claudeTemplate({ design: false }),
+    gone: { command: 'nosuchtool --model {model} "{brief}"', levels: { light: 'x' } },
+  })
+  s.fake('claude', 'echo "2.0.0 (Claude Code)"')
+  const result = s.run(['probe'])
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /fail opencode-bare: .*worker prefix/)
+  assert.match(result.stdout, /^ok claude 2\.0\.0/m)
+  assert.match(result.stdout, /note claude: models not listed by this tool/)
+  assert.match(result.stdout, /fail gone: nosuchtool not found on PATH/)
+  assert.equal(s.run(['probe', '--executor', 'nadie']).status, 2)
+  assert.equal(s.run(['probe', '--executor', 'claude', '--json']).status, 0)
+})
+
+test('pick leaves out an executor whose probe failed and says to fix it when none is left', t => {
+  const p = project(t)
+  const args = ['pick', '--role', 'implementer', '--level', 'medium', '--type', 'patron', '--milestone', 'H1', '--task', 'T9', '--json']
+  const first = JSON.parse(p.run(args, p.repo).stdout).executor
+  const reg = JSON.parse(fs.readFileSync(path.join(p.config, 'executors.json'), 'utf8'))
+  const probed = { at: 'x', ok: false, problems: ['x'], notes: [] }
+  reg.executors[first].probed = probed
+  fs.writeFileSync(path.join(p.config, 'executors.json'), JSON.stringify(reg))
+  const second = p.run(args, p.repo)
+  assert.equal(second.status, 0, second.stderr)
+  assert.notEqual(JSON.parse(second.stdout).executor, first)
+  for (const entry of Object.values(reg.executors)) entry.probed = probed
+  fs.writeFileSync(path.join(p.config, 'executors.json'), JSON.stringify(reg))
+  const none = p.run(args, p.repo)
+  assert.equal(none.status, 1)
+  assert.match(none.stderr, /run executors\.mjs probe and fix what it reports/)
+})
+
+test('lastMatch copies opencode: ? is one character and the rule permission is a pattern too', () => {
+  const rules = [{ permission: 'bash', action: 'deny', pattern: 'git push origin*' }, { permission: 'ba*', action: 'allow', pattern: 'git push?origin*' }]
+  assert.equal(ruleAction(rules, 'bash', 'git push origin x'), 'allow')
+  assert.equal(ruleAction([{ permission: 'bash', action: 'deny', pattern: 'a\\b' }], 'bash', 'a/b'), 'deny')
+})
+
+test('pick skips an executor whose passing probe is from another version of its tool', t => {
+  const s = probeProject(t)
+  assert.equal(s.run(['probe']).status, 0)
+  fs.writeFileSync(path.join(s.bin, 'mode.json'), JSON.stringify({ version: '1.15.11', models: [], drop: [], append: [] }))
+  fs.writeFileSync(path.join(s.root, '.keep'), '')
+  const repo = path.join(s.root, 'repo')
+  fs.mkdirSync(path.join(repo, '.coordinacion'), { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, env: { ...process.env, ...gitEnv } })
+  fs.writeFileSync(path.join(repo, '.coordinacion', 'cuadrilla.json'), JSON.stringify(OPENCODE_CONFIG))
+  const result = s.run(['pick', '--role', 'implementer', '--level', 'light', '--type', 'patron', '--milestone', 'H1', '--task', 'T1'], repo)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /failing or stale probe: opencode-opencode; run executors\.mjs probe/)
+})
+
+test('the real opencode: probe passes against a temporary home with the adapter installed', t => {
+  const opencode = spawnSync('sh', ['-c', 'command -v opencode'], { encoding: 'utf8' }).stdout.trim()
+  if (!opencode || process.env.CUADRILLA_SKIP_REAL_OPENCODE === '1') return t.skip('opencode is not on PATH')
+  const s = sandbox(t)
+  const xdg = name => {
+    const dir = path.join(s.root, 'xdg', name)
+    fs.mkdirSync(dir, { recursive: true })
+    return dir
+  }
+  const env = {
+    ...s.env, PATH: [path.dirname(opencode), path.dirname(process.execPath), s.env.PATH].join(':'),
+    XDG_CONFIG_HOME: xdg('config'), XDG_DATA_HOME: xdg('data'), XDG_STATE_HOME: xdg('state'), XDG_CACHE_HOME: xdg('cache'),
+    CODEX_HOME: xdg('codex'), CLAUDE_CONFIG_DIR: xdg('claude'),
+  }
+  const adapter = path.join(path.dirname(script), 'adapter-install.mjs')
+  const installed = spawnSync(process.execPath, [adapter, '--tool', 'opencode'], { cwd: s.root, env, encoding: 'utf8' })
+  assert.equal(installed.status, 0, installed.stdout + installed.stderr)
+  const models = spawnSync(opencode, ['models', 'opencode'], { env, encoding: 'utf8' }).stdout.split('\n').map(l => l.trim()).filter(Boolean)
+  assert.ok(models.length > 0)
+  const model = models[0].replace(/^opencode\//, '')
+  const entry = opencodeTemplates(`${models[0]}\n`)['opencode-opencode']
+  entry.levels = { light: model }
+  fs.mkdirSync(s.config, { recursive: true })
+  fs.writeFileSync(path.join(s.config, 'executors.json'), JSON.stringify({ version: 1, executors: { 'opencode-opencode': entry } }))
+  const result = spawnSync(process.execPath, [script, 'probe'], { cwd: s.root, env, encoding: 'utf8', timeout: 180_000 })
+  assert.equal(result.status, 0, result.stdout + result.stderr)
 })
