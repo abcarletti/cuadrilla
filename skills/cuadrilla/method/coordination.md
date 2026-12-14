@@ -73,6 +73,8 @@ adds them to `.gitignore`) and live only in the main worktree.
 - `repeat`: per runner (`go`, `js`, `node`, `playwright`), the command that repeats one test, with `{pkg}`, `{test}`,
   `{file}`, `{project}`, `{times}` and `{seed}`.
 - `tests.expectedSkips`: test file to number of expected skips (`skip-check.mjs --print` prints it).
+- `tests.skipPatterns`: for tests that are not JS/TS, Go or Rust, `[{ files, skip, only? }]` as regular expressions
+  (the files, what skips a test, what runs only one); they go before the built-in kinds.
 - `heartbeat`: `everyMinutes` (10), `staleMinutes` (20, also the deadline of every wait), `repeatMinutes` (30).
 - `limits`: `reviewRounds` (3) and `attempts` (2) per task.
 - `executors`: `allowed` (null or a list of executor ids) and `prefer` (type or role to executor id), see

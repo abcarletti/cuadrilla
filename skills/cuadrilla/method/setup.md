@@ -72,7 +72,10 @@ recommendation, or «none». Then stop until he gives the go-ahead.
    and passes today, run here before fixing it; otherwise the closest real command, and H0 turns it into the one
    check; never an invented command), `e2e` and `stress` (real or `null`), `e2eTriggers`, `closing` (list every env
    file the project uses in `envFiles`, the variables that trim tests in `forbiddenEnv`, the stress seed in
-   `seedPattern`), `repeat`, `tests.expectedSkips` (from `skip-check.mjs --print`).
+   `seedPattern`), `repeat`, `tests.expectedSkips` (from `skip-check.mjs --print`), and `tests.skipPatterns` when
+   the tests are not JS/TS, Go or Rust (their files and their skip and only patterns: `skip-check` warns while it
+   recognizes no test file). A CI that runs the check checks out the whole history (`fetch-depth: 0` in GitHub
+   Actions): `evidence-check` refuses a shallow clone.
 4. If there is no executor registry: `executors.mjs detect` and show the owner the proposal.
 5. If the project uses an unused-export detector (knip or similar): ignore exports in `.coordinacion/scripts/lib/` and
    add `.coordinacion/scripts/*.mjs` as entries, keeping its default entries. The guards' tests are not copied.

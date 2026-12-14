@@ -96,9 +96,11 @@ node .coordinacion/scripts/evidence-check.mjs
 
 Rejects a `DONE`, `CERRADO`, `ABIERTO` or `REABIERTO` line of `estado.md` without versioned evidence and the commit of
 the script that writes it, code after a closing, and a red run on the code of a current closing. It is hooked into the
-project's check. It prints `evidencias: N líneas comprobadas` when it passes.
+project's check. It prints `evidencias: N líneas comprobadas` when it passes. It needs the whole history: in CI, check
+out with `fetch-depth: 0`.
 
-Exit codes: 0 ok, 1 an error per line (also an invalid configuration, or a marker missing or repeated).
+Exit codes: 0 ok, 1 an error per line (also an invalid configuration, or a marker missing or repeated), 2 a shallow
+clone.
 
 Installed: `.coordinacion/scripts/`.
 
@@ -349,7 +351,8 @@ node .coordinacion/scripts/skip-check.mjs [--print]
 ```
 
 A static scan of the test files: any `.only` fails, skips are compared with `tests.expectedSkips`, and retries enabled
-in a Vitest or Playwright configuration or per test fail. With `--print` it prints the current map (path to skips) as
+in a Vitest or Playwright configuration or per test fail. It knows JS/TS, Go (`t.Skip`) and Rust (`#[ignore]`);
+`tests.skipPatterns` adds any other language. When it recognizes no test file it warns on stderr and does not fail. With `--print` it prints the current map (path to skips) as
 JSON, ready for `tests.expectedSkips`. It changes nothing.
 
 Exit codes: 0 everything matches, 1 a check failed, 2 usage or wrong state.

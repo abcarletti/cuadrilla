@@ -68,6 +68,8 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
   y la orden se lanza una vez, sin él `repeat.mjs` la lanza N veces. node:test se lanza desde la raíz.
 - `tests.expectedSkips`: ruta de fichero de prueba a número de saltos esperados (`{}`); lo imprime
   `skip-check.mjs --print`. Cualquier `.only` falla y un salto que no esté aquí también.
+- `tests.skipPatterns`: para pruebas que no sean JS/TS, Go ni Rust, `[{ files, skip, only? }]` como expresiones
+  regulares (los ficheros, lo que salta una prueba y lo que ejecuta solo una); van antes que los tipos de serie.
 - `heartbeat`: `everyMinutes` (10), `staleMinutes` (20, plazo de toda espera) y `repeatMinutes` (30) del latido.
 - `cuadrillaVersion`: la versión de cuadrilla con la que se copiaron `scripts/`; la escribe el instalador (vacía hasta
   entonces) y `/cuadrilla:init` la compara para proponer actualizaciones.

@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { compareSkips, retryProblems, scanText, testKind } from './skip-check.mjs'
+import { compareSkips, retryProblems, scanText, testKind, testKinds } from './skip-check.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const gitEnv = {
@@ -90,6 +90,20 @@ test('scanText ignores look-alike methods and data', () => {
 
 test('scanText counts Go skips', () => {
   assert.deepEqual(scanText('t.Skip("x")\nt.Skipf("%s", m)\ntb.SkipNow()', 'go'), { skips: 3, only: 0 })
+})
+
+test('scanText counts Rust ignores, plain, with a reason and behind cfg_attr', () => {
+  const text = '#[test]\n#[ignore]\nfn a() {}\n#[ignore = "slow"]\nfn b() {}\n# [ ignore ]\nfn c() {}\n#[cfg_attr(windows, ignore)]\nfn d() {}\nlet ignore = 1;\n'
+  assert.deepEqual(scanText(text, 'rust'), { skips: 4, only: 0 })
+})
+
+test('testKind finds Rust files and the project\'s own kinds, which come first', () => {
+  assert.equal(testKind('crates/core/src/scan.rs'), 'rust')
+  const kinds = testKinds([{ files: '_test\\.py$', skip: ['@pytest\\.mark\\.skip'], only: ['@only'] }, { files: '\\.rs$', skip: ['SKIPME'] }])
+  assert.equal(testKind('pkg/a_test.py', kinds), 'custom:0')
+  assert.equal(testKind('src/lib.rs', kinds), 'custom:1')
+  assert.deepEqual(scanText('@pytest.mark.skip\n@only\n', 'custom:0', kinds), { skips: 1, only: 1 })
+  assert.deepEqual(scanText('#[ignore]\nSKIPME\n', 'custom:1', kinds), { skips: 1, only: 0 })
 })
 
 test('testKind classifies test files and ignores the copied guards', () => {
@@ -280,6 +294,37 @@ test('a clean runner config and a test file without skips pass', t => {
   const r = runIn(dir)
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.match(r.stdout, /saltos: 0 en 0 fichero/)
+})
+
+test('a Rust #[ignore] fails until it is listed', t => {
+  const { dir } = repo(t, { 'crates/core/src/scan.rs': '#[test]\n#[ignore]\nfn slow() {}\n' })
+  const r = runIn(dir)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /crates\/core\/src\/scan\.rs/)
+})
+
+test('a repository with no test file it recognizes warns on every run, without failing', t => {
+  const { dir } = repo(t, { 'main.py': 'print(1)\n' })
+  const r = runIn(dir)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stderr, /warning: no test file recognized/)
+  assert.match(r.stderr, /tests\.skipPatterns/)
+  const printed = runIn(dir, '--print')
+  assert.equal(printed.status, 0)
+  assert.deepEqual(JSON.parse(printed.stdout), {})
+  assert.match(printed.stderr, /no test file recognized/)
+  const watched = runIn(repo(t, { 'a.test.js': "it('x', () => {})\n" }).dir)
+  assert.doesNotMatch(watched.stderr, /no test file recognized/)
+})
+
+test('tests.skipPatterns teaches it another language', t => {
+  const skipPatterns = [{ files: '(^|/)test_[^/]*\\.py$', skip: ['@pytest\\.mark\\.skip'] }]
+  const { dir } = repo(t, { 'tests/test_a.py': '@pytest.mark.skip\ndef test_a(): pass\n' }, { tests: { skipPatterns } })
+  const r = runIn(dir)
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /tests\/test_a\.py: 1 saltos/)
+  const listed = repo(t, { 'tests/test_a.py': '@pytest.mark.skip\ndef test_a(): pass\n' }, { tests: { skipPatterns, expectedSkips: { 'tests/test_a.py': 1 } } })
+  assert.equal(runIn(listed.dir).status, 0)
 })
 
 test('skip-check fails on an unlisted it.fails', t => {

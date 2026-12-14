@@ -691,6 +691,18 @@ test('end to end: a code commit after a close turns the check red until the mile
   assert.equal(green.status, 0, green.stdout + green.stderr)
 })
 
+test('a shallow clone is refused with exit 2 and how to get the whole history', t => {
+  const { dir, git } = repo(t)
+  git('commit', '-q', '--allow-empty', '-m', 'chore: second')
+  const shallow = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-evidence-shallow-')))
+  t.after(() => fs.rmSync(shallow, { recursive: true, force: true }))
+  execFileSync('git', ['clone', '-q', '--depth', '1', `file://${dir}`, shallow], { env: gitEnv })
+  const r = script(shallow, 'evidence-check')
+  assert.equal(r.status, 2, r.stdout + r.stderr)
+  assert.match(r.stderr, /shallow/)
+  assert.match(r.stderr, /fetch-depth: 0/)
+})
+
 // Reglas añadidas en la revisión.
 test('rejects an ABIERTO or REABIERTO line above the marker', () => {
   const lines = [milestoneLine]

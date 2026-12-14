@@ -27,6 +27,8 @@
 //     ejecuciones que cita existen y que lo que afirma (verdes, rojos sin explicar, pruebas sin repetir) cuadra con ella.
 //     Sin registros de antes del cierre solo imprime una nota en stdout.
 //
+// It needs the whole history: in a shallow clone it exits 2 (in CI, check out with `fetch-depth: 0`).
+//
 // Uso: node .coordinacion/scripts/evidence-check.mjs
 // Salida: «evidencias: N líneas comprobadas» y código 0, o un error por línea y código 1 (también si falta o es
 // inválida la configuración, o si el marcador falta o aparece más de una vez: la guarda no puede quedar apagada).
@@ -347,6 +349,10 @@ function evidenceFilesEver() {
 
 function main() {
   const root = git(['rev-parse', '--show-toplevel']).trim()
+  if (git(['rev-parse', '--is-shallow-repository']).trim() === 'true') {
+    console.error('evidence-check: this is a shallow clone, and the evidence is checked against the whole history\nnext: git fetch --unshallow (in GitHub Actions, actions/checkout with fetch-depth: 0)')
+    process.exit(2)
+  }
   const config = loadConfig(root)
   const markdown = fs.readFileSync(path.join(root, ESTADO), 'utf8')
   const lines = linesAfterMarker(markdown, config.language)
