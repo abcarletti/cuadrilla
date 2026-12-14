@@ -32,15 +32,21 @@ export function listEntries(cwd) {
 // Hours always come from `date`, never from the JS clock.
 const now = () => execFileSync('date', ['+%Y-%m-%d %H:%M'], { encoding: 'utf8' }).trim()
 
+// The desktop notifier of each platform: its command and arguments. The command goes through a variable so that a
+// project's linter (knip's "unlisted binaries") does not take these system tools for undeclared dependencies.
+const quote = s => `"${String(s).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+const NOTIFIERS = {
+  darwin: (title, body) => ['osascript', ['-e', `display notification ${quote(body)} with title ${quote(title)}`]],
+  linux: (title, body) => ['notify-send', [title, body]],
+}
+
 function notify(title, body) {
   if (process.env.CUADRILLA_NO_NOTIFY === '1') return
+  const notifier = NOTIFIERS[process.platform]
+  if (!notifier) return
   try {
-    if (process.platform === 'darwin') {
-      const quote = s => `"${String(s).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-      execFileSync('osascript', ['-e', `display notification ${quote(body)} with title ${quote(title)}`], { stdio: 'ignore', timeout: 10_000 })
-    } else if (process.platform === 'linux') {
-      execFileSync('notify-send', [title, body], { stdio: 'ignore', timeout: 10_000 })
-    }
+    const [command, args] = notifier(title, body)
+    execFileSync(command, args, { stdio: 'ignore', timeout: 10_000 })
   } catch {
     // A missing notifier must not lose the entry.
   }

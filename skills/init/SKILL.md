@@ -61,6 +61,8 @@ the questions alone are not a go-ahead to set up.
    Whatever is specific to the project in `CLAUDE.md` moves into `AGENTS.md` first; then `CLAUDE.md` is one line,
    `@AGENTS.md`. `PRODUCT.md` from `${CLAUDE_PLUGIN_ROOT}/templates/PRODUCT.md` only if missing. `DESIGN.md`, if the
    project has UI and lacks it, with the `impeccable` skill, never invented here.
+   On an update, after a close, these root files are code: moving `CLAUDE.md` into `AGENTS.md` goes in the first
+   task of the next milestone, not in the update branch.
 6. Check in the worktree: `node .coordinacion/scripts/evidence-check.mjs` green, `git status` only with what was
    planned, no `<<` left (`grep -rn '<<' .coordinacion AGENTS.md PRODUCT.md`).
 7. Commit `chore: set up cuadrilla <version>` (or `chore: update cuadrilla to <version>`), with no AI attribution.
@@ -90,4 +92,5 @@ run `doctor` again: no `fail`. The next step is H0, if any, with `/cuadrilla:sig
 | «No e2e: I'll put `npm run e2e`» | `null` and an H0 task; never a command that does not exist. |
 | «A guard was edited: I'll overwrite it» | `install.mjs` keeps it on purpose; report it. |
 | «A milestone is open, I'll update anyway» | The installer refuses; close the milestone first. |
+| «The update needs a test, Makefile or linter change» | Not in the update branch: it would be code after the close. It goes in the first task of the next milestone (`setup.md`, «Updating»). |
 | «He answered the questions: I'll set up and merge» | Setting up and merging each need their own explicit go-ahead. |

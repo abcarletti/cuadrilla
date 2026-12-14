@@ -85,8 +85,11 @@ without evidence stay above the marker `<!-- evidencia obligatoria desde aquí -
 
 `init --update` repeats the diagnosis on what is there now, adds a «Versions» section to the report (cuadrilla,
 project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. From 0.6 to 1.0, follow
-`docs/migration-0.6-to-1.0.md` of the cuadrilla repository. The update branch holds only the installer's changes and
-edits under `.coordinacion/` and `docs/` (plans' models to levels, `tests.expectedSkips` from `skip-check.mjs
---print`, `commands.*` pointed at `.coordinacion/scripts/run-with-deadline.mjs`); anything else would be code after
-the close. Code edits (Makefile, CI, own hooks, own `run-with-deadline` and guards the new ones replace) go in the
-first task of the next milestone.
+`docs/migration-0.6-to-1.0.md` of the cuadrilla repository. The rule: anything that needs a code change outside
+`.coordinacion/` and `docs/` goes in the first task of the next milestone, never in the update branch, where it would
+be code after the close. The update branch holds only the installer's output plus edits under `.coordinacion/` and
+`docs/` that need no code change to stay green (plans' models to levels, `tests.expectedSkips` from
+`skip-check.mjs --print`, `commands.e2eTask`); those may share the installer's commit. `commands.*` and `repeat.*`
+stay as they were whenever the project's tests, Makefile, CI or hooks depend on them. The first task points them,
+with that code, at `.coordinacion/scripts/run-with-deadline.mjs`, removes the own `run-with-deadline` and the guards
+the new ones replace, and closes through `task-close`, judged with the merged tree's check command.
