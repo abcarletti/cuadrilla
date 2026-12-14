@@ -211,7 +211,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
     const unexplained = unexplainedReds(before, evidence.code)
     if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)
-    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor, rules: evidence.redRules ?? 1 })
+    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor, rules: evidence.redRules ?? 1, repeatLoad: (evidence.redRules ?? 1) >= 3 ? evidence.repeatLoad ?? null : null })
     for (const { run, missing, block, flaky } of unresolved) {
       if (block) {
         // Un commit podado ya no se puede comparar: es una nota, no un cierre en rojo para siempre.

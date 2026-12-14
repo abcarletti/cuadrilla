@@ -34,6 +34,7 @@ export const CLOSING_DEFAULTS = {
   envFiles: ['.env'],
   versions: { node: 'node --version', git: 'git --version' },
   quietPatterns: [],
+  repeatLoad: null,
 }
 export const HEARTBEAT_DEFAULTS = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
 export const LIMITS_DEFAULTS = { reviewRounds: 3, attempts: 2 }
@@ -79,6 +80,7 @@ function validateClosing(closing) {
   if (!Array.isArray(merged.quietPatterns) || !merged.quietPatterns.every(p => typeof p === 'string')) {
     throw invalid('closing.quietPatterns must be a list of strings')
   }
+  if (merged.repeatLoad !== null && !isCommand(merged.repeatLoad)) throw invalid('closing.repeatLoad must be null or a non-empty command')
   if (!isPlainObject(merged.versions) || !Object.entries(merged.versions).every(([k, v]) => /^[a-z0-9-]+$/.test(k) && isCommand(v))) {
     throw invalid('closing.versions debe ser un objeto de nombres (a-z, 0-9, -) a comandos no vacíos')
   }

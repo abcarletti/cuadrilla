@@ -35,6 +35,7 @@ const closingDefaults = {
   recordEnv: [],
   envFiles: ['.env'],
   versions: { node: 'node --version', git: 'git --version' },
+  repeatLoad: null,
 }
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
 const testsDefaults = { expectedSkips: {} }
@@ -252,6 +253,14 @@ test('loadConfig rejects a bad language, quiet commands and quietPatterns', t =>
   assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, quietCheck: '' } })), /commands\.quietCheck/)
   assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, cleanCheck: 3 } })), /commands\.cleanCheck/)
   assert.throws(() => loadConfig(root(t, { ...valid, closing: { quietPatterns: [1] } })), /closing\.quietPatterns/)
+})
+
+test('closing.repeatLoad defaults to null and must be null or a non-empty command', t => {
+  assert.equal(loadConfig(root(t, valid)).closing.repeatLoad, null)
+  assert.equal(loadConfig(root(t, { ...valid, closing: { repeatLoad: 'sleep 600' } })).closing.repeatLoad, 'sleep 600')
+  for (const bad of ['', 3, '  ']) {
+    assert.throws(() => loadConfig(root(t, { ...valid, closing: { repeatLoad: bad } })), /closing\.repeatLoad must be null or a non-empty command/)
+  }
 })
 
 test('commands.e2eTask defaults to null and accepts a command with {base} and {files}', t => {

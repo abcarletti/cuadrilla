@@ -306,6 +306,25 @@ test('unresolvedReds requires a later green repeat of every failure on the closi
   assert.equal(result[0].flaky, false)
 })
 
+test('unresolvedReds with rules 3 and a repeatLoad: js and playwright reds need a repeat made under that load', () => {
+  const load = 'sleep 600'
+  const o = { ...opts, rules: 3, repeatLoad: load }
+  const missing = (records, extra = {}) => unresolvedReds(records, { ...o, ...extra }).map(r => r.missing)
+  for (const id of ['js:web:a.test.ts', 'playwright:web:chromium:a.spec.ts']) {
+    const red = rec({ id: 'R', ok: false, code: 'X', at: T1, failures: [id] })
+    assert.deepEqual(missing([red, repeat({ target: id })]), [[id]], 'a repeat without load settles nothing')
+    assert.deepEqual(missing([red, repeat({ target: id, load: 'other' })]), [[id]])
+    assert.deepEqual(missing([red, repeat({ target: id, load, loadEnded: true })]), [[id]])
+    assert.deepEqual(missing([red, repeat({ target: id, load })]), [])
+    assert.deepEqual(missing([red, repeat({ target: id })], { rules: 2 }), [], 'rules below 3 do not change')
+    assert.deepEqual(missing([red, repeat({ target: id })], { repeatLoad: null }), [], 'no repeatLoad does not change')
+  }
+  for (const id of ['go:pkg:TestA', 'node:a.test.mjs']) {
+    const red = rec({ id: 'R', ok: false, code: 'X', at: T1, failures: [id] })
+    assert.deepEqual(missing([red, repeat({ target: id })]), [], `${id} is settled as before`)
+  }
+})
+
 test('unresolvedReds skips reds before the opening, explained ones and those on the closing code', () => {
   const before = rec({ id: 'B', ok: false, code: 'X', at: '2026-10-01T00:00:00.000Z', failures: ['a'] })
   const explained = rec({ id: 'E', ok: false, code: 'X', at: T1, failures: ['a'] })

@@ -433,7 +433,10 @@ export function unexplainedReds(records, code) {
 //   2: a red on a dirty tree that identifies tests is debt too (it was never a verdict on committed code), even on the
 //      closing code, and a dirty block failure settles with any later clean green `check` on a descendant commit;
 //      a stress red with a stored seed is settled only by a repeat with that same seed (`seeds`: id -> seeds).
-export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor, rules = 1 }) {
+//   3: as 2, and with a `repeatLoad` (`closing.repeatLoad`) a red of a `js:` or `playwright:` test is settled only by
+//      a repeat made under that same load (`load === repeatLoad`) that did not lose it (`loadEnded`); `go:` and
+//      `node:` ids are unchanged.
+export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor, rules = 1, repeatLoad = null }) {
   const result = []
   for (const run of records) {
     if (!isRun(run) || run.ok !== false) continue
@@ -453,7 +456,8 @@ export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds
       continue
     }
     const seed = rules >= 2 && run.kind === 'stress' && run.seed !== undefined ? String(run.seed) : null
-    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes && (seed === null || String(r.seed) === seed)))
+    const needsLoad = id => rules >= 3 && repeatLoad !== null && /^(?:js|playwright):/.test(id)
+    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes && (seed === null || String(r.seed) === seed) && (!needsLoad(id) || (r.load === repeatLoad && r.loadEnded !== true))))
     if (missing.length > 0) result.push({ run, missing, block: false, flaky: false, seeds: Object.fromEntries(missing.map(id => [id, seed === null ? [] : [seed]])) })
   }
   return result

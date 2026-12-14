@@ -416,3 +416,108 @@ test('--seed is refused with --pending', t => {
   const { dir } = repo(t)
   assert.equal(repeatIn(dir, ['--pending', '--milestone', 'H1', '--seed', '1']).status, 2)
 })
+
+// --- closing.repeatLoad (1.0b task 1) ---
+const alive = pid => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code !== 'ESRCH'
+  }
+}
+const loadRepo = (t, repeatLoad, template = 'true') => {
+  const r = repo(t, { repeat: { js: template, go: 'true', node: 'true {file}' }, closing: { repeatTimes: 2, repeatLoad } })
+  t.after(() => fs.rmSync(`${r.dir}.load.pid`, { force: true }))
+  assert.equal(runScript(r.dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  return r
+}
+const pidLoad = (dir, tail = 'sleep 600') => `echo $$ > '${`${dir}.load.pid`}'; ${tail}`
+
+test('a repeat under repeatLoad records the load and leaves no load process behind', t => {
+  const { dir, git } = repo(t, { repeat: { js: 'true' }, closing: { repeatTimes: 2 } })
+  t.after(() => fs.rmSync(`${dir}.load.pid`, { force: true }))
+  const load = pidLoad(dir)
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, repeat: { js: 'true' }, closing: { repeatTimes: 2, repeatLoad: load } }))
+  git('commit', '-qam', 'chore: load')
+  assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  const run = repeatIn(dir, ['--id', 'js:web:a.test.ts', '--times', '2'])
+  assert.equal(run.status, 0, run.stdout + run.stderr)
+  const last = records(dir).at(-1)
+  assert.equal(last.load, load)
+  assert.notEqual(last.loadEnded, true)
+  assert.equal(alive(Number(fs.readFileSync(`${dir}.load.pid`, 'utf8'))), false)
+})
+
+test('a red js test is settled only by a repeat made under the load', t => {
+  const { dir, git } = repo(t, { repeat: { js: 'true' }, closing: { repeatTimes: 2 } })
+  assert.equal(runScript(dir, 'open-milestone', ['--milestone', 'H1']).status, 0)
+  writeRed(dir, git, 'js-red', ['js:web:a.test.ts'])
+  // a repeat made before the load was configured (no load field)
+  assert.equal(repeatIn(dir, ['--id', 'js:web:a.test.ts']).status, 0)
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, repeat: { js: 'true' }, closing: { repeatTimes: 2, repeatLoad: 'sleep 600' } }))
+  git('commit', '-qam', 'chore: load')
+  assert.match(repeatIn(dir, ['--pending', '--milestone', 'H1', '--list']).stdout, /js:web:a\.test\.ts/)
+  assert.equal(repeatIn(dir, ['--id', 'js:web:a.test.ts']).status, 0)
+  assert.doesNotMatch(repeatIn(dir, ['--pending', '--milestone', 'H1', '--list']).stdout, /js:web:a\.test\.ts/)
+})
+
+test('a go red is settled as before even with a repeatLoad', t => {
+  const { dir, git } = loadRepo(t, 'sleep 600')
+  writeRed(dir, git, 'go-red', ['go:pkg:TestA'])
+  const run = repeatIn(dir, ['--id', 'go:pkg:TestA'])
+  assert.equal(run.status, 0, run.stdout + run.stderr)
+  assert.equal(records(dir).at(-1).load, null)
+  assert.doesNotMatch(repeatIn(dir, ['--pending', '--milestone', 'H1', '--list']).stdout, /go:pkg:TestA/)
+})
+
+test('a load that exits 127 is an environment fault; one that ends at once exits 2 with a next: line', t => {
+  const { dir } = loadRepo(t, 'exit 127')
+  const fault = repeatIn(dir, ['--id', 'js:web:a.test.ts'])
+  assert.equal(fault.status, 3, fault.stdout + fault.stderr)
+  assert.deepEqual(records(dir), [])
+  const { dir: dir2 } = loadRepo(t, 'true')
+  const ended = repeatIn(dir2, ['--id', 'js:web:a.test.ts'])
+  assert.equal(ended.status, 2, ended.stdout + ended.stderr)
+  assert.match(ended.stderr, /next: closing\.repeatLoad ended at once; it must keep the machine busy until it is stopped/)
+  assert.deepEqual(records(dir2), [])
+})
+
+test('a load that ends before the last lap records loadEnded, settles nothing and exits 1', t => {
+  const { dir, git } = loadRepo(t, 'sleep 3', 'sleep 2')
+  writeRed(dir, git, 'js-red', ['js:web:a.test.ts'])
+  const run = repeatIn(dir, ['--id', 'js:web:a.test.ts', '--times', '2'])
+  assert.equal(run.status, 1, run.stdout + run.stderr)
+  assert.match(run.stderr + run.stdout, /next: the load ended before the repetitions; rerun with a load that lasts/)
+  assert.equal(records(dir).at(-1).loadEnded, true)
+  assert.match(repeatIn(dir, ['--pending', '--milestone', 'H1', '--list']).stdout, /js:web:a\.test\.ts/)
+})
+
+test('SIGINT in the middle of a lap exits 130 and kills the load group', async t => {
+  const { dir } = loadRepo(t, 'x', 'sleep 30')
+  const load = pidLoad(dir)
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, repeat: { js: 'sleep 30' }, closing: { repeatTimes: 2, repeatLoad: load } }))
+  execFileSync('git', ['-C', dir, 'commit', '-qam', 'chore: load'], { env: gitEnv })
+  const { spawn } = await import('node:child_process')
+  const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/repeat.mjs'), '--id', 'js:web:a.test.ts'], { cwd: dir, env: gitEnv, stdio: 'ignore' })
+  const exited = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal })))
+  await new Promise(resolve => setTimeout(resolve, 3500))
+  child.kill('SIGINT')
+  const result = await exited
+  assert.equal(result.code, 130)
+  assert.equal(alive(Number(fs.readFileSync(`${dir}.load.pid`, 'utf8'))), false)
+})
+
+test('SIGINT while waiting for the load to settle also exits 130 and kills it', async t => {
+  const { dir } = loadRepo(t, 'x')
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ ...config, repeat: { js: 'true' }, closing: { repeatTimes: 2, repeatLoad: pidLoad(dir) } }))
+  execFileSync('git', ['-C', dir, 'commit', '-qam', 'chore: load'], { env: gitEnv })
+  const { spawn } = await import('node:child_process')
+  const child = spawn(process.execPath, [path.join(dir, '.coordinacion/scripts/repeat.mjs'), '--id', 'js:web:a.test.ts'], { cwd: dir, env: gitEnv, stdio: 'ignore' })
+  const exited = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal })))
+  await new Promise(resolve => setTimeout(resolve, 800))
+  child.kill('SIGINT')
+  const result = await exited
+  assert.equal(result.code, 130)
+  assert.equal(alive(Number(fs.readFileSync(`${dir}.load.pid`, 'utf8'))), false)
+})

@@ -384,14 +384,27 @@ test('repeats the failed ids still owed since the opening and records them', t =
   assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
 })
 
-test('repeats an owed stress red with its seed and writes redRules 2 in the evidence', t => {
+test('repeats an owed stress red with its seed and writes redRules 3 in the evidence', t => {
   const { dir, git, older } = earlierRed(t, { repeat: { node: 'echo [[seed={seed} ]]{file}' }, closing: { repeatTimes: 3 } }, [])
   red(dir, older, { kind: 'stress', command: 's', failures: ['node:t.test.mjs'], seed: '42' })
   const result = runIn(dir, '--milestone', 'H1')
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.match(result.stdout, /seed=42 t\.test\.mjs/)
   assert.equal(records(dir).find(r => r.kind === 'repeat').seed, '42')
-  assert.equal(closeEvidenceOf(dir, git).redRules, 2)
+  assert.equal(closeEvidenceOf(dir, git).redRules, 3)
+  assert.equal(closeEvidenceOf(dir, git).repeatLoad, null)
+})
+
+test('an owed js red is repeated under closing.repeatLoad and the evidence keeps the load', t => {
+  const { dir, git, older } = earlierRed(t, { repeat: { js: 'true' }, closing: { repeatTimes: 2, repeatLoad: 'sleep 600' } }, [])
+  red(dir, older, { failures: ['js:web:a.test.ts'] })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(records(dir).find(r => r.kind === 'repeat').load, 'sleep 600')
+  const evidence = closeEvidenceOf(dir, git)
+  assert.equal(evidence.redRules, 3)
+  assert.equal(evidence.repeatLoad, 'sleep 600')
+  assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
 })
 
 test('ignores earlier reds without identified tests and settles block failures with its own check', t => {

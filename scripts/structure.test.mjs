@@ -46,6 +46,12 @@ for (const [label, max, files] of caps) {
   })
 }
 
+test('method and briefs together stay under 1000 lines', () => {
+  const files = [...walk(path.join(skillsDir, 'cuadrilla', 'method')), ...walk(path.join(skillsDir, 'cuadrilla', 'briefs'))].filter(f => f.endsWith('.md'))
+  const total = files.reduce((sum, f) => sum + lines(f), 0)
+  assert.ok(total < 1000, `method/*.md and briefs/*.md have ${total} lines (max 999)`)
+})
+
 // Claude-specific terms may only live in the adapter files.
 const CLAUDE_TERMS = /\b(opus|sonnet|haiku|fable|CLAUDE_PLUGIN_ROOT|Agent tool|subagents?)\b|--agent\b|\.claude\.json/i
 const ALLOWED = new Set(['scripts/lib/executors-known.mjs', 'scripts/lib/claude-code.mjs'])
