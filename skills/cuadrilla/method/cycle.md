@@ -81,7 +81,8 @@ In this order, because each step relies on the one before:
    with a `next:` line; do that and run it again.
 4. After the close: the lead's own `run.mjs check` on the final HEAD; the close already ran (or reused) the full `e2e`,
    so the lead cites its `runId` and does not repeat it unless code changed; `git worktree list`
-   with nothing left over; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`.
+   with nothing left over; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`, with
+   the summary of `node .coordinacion/scripts/measure.mjs --milestone <H>` (cost, tokens, hours per role).
 5. The auditor (`briefs/audit.md`) on the milestone's changes (`{{range}}`: the commit before its first `ABIERTO`
    `..` the `CERRADO` commit), report in `.coordinacion/auditorias/<date>-<milestone>.md`.
 6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` up to date; stop the

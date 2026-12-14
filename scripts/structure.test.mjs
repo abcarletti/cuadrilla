@@ -54,7 +54,7 @@ test('method and briefs together stay under 1000 lines', () => {
 
 // Claude-specific terms may only live in the adapter files.
 const CLAUDE_TERMS = /\b(opus|sonnet|haiku|fable|CLAUDE_PLUGIN_ROOT|Agent tool|subagents?)\b|--agent\b|\.claude\.json/i
-const ALLOWED = new Set(['scripts/lib/executors-known.mjs', 'scripts/lib/claude-code.mjs'])
+const ALLOWED = new Set(['scripts/lib/executors-known.mjs', 'scripts/lib/claude-code.mjs', 'scripts/lib/usage-claude.mjs'])
 
 const claudeOffenders = files => files
   .filter(f => !f.endsWith('.test.mjs') && !ALLOWED.has(path.relative(root, f)))
