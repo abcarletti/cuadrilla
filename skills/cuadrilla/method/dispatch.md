@@ -96,7 +96,9 @@ hc run --bg --no-notify --outlive-parent --name <milestone>-heartbeat --cwd <mai
 Add one `--hc` per live coordinator; relaunch it when a coordinator is added or handed over. It costs no tokens. For
 every session labelled `cuadrilla.task` it names a state: `working`; `waiting-permission`
 (escalate); `stalled`, with no commits and no turn change for `staleMinutes` (nudge); `zombie`, gone with its branch
-unmerged (escalate). A `LATIDO:` message is handled like an expired deadline. An escalation left unattended for
+unmerged, with no green record in `asignaciones.jsonl` for its task and no live session on the same branch (escalate);
+`awaiting-merge`, the same but with a green record or a live reviewer on the branch: the normal state between DONE
+and `task-close` (no action). A `LATIDO:` message is handled like an expired deadline. An escalation left unattended for
 `repeatMinutes` goes to `ATENCION.md` through `attention.mjs add --kind blocked`, which also notifies the owner's
 desktop. `attention.mjs list` and `clear --index <n>` manage it.
 

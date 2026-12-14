@@ -453,6 +453,40 @@ test('an exited terminal with an unmerged branch is a zombie; with the branch me
   assert.deepEqual(merged.calls(), [])
 })
 
+const seedHistory = (dir, lines) => {
+  fs.writeFileSync(path.join(dir, '.coordinacion', 'asignaciones.jsonl'), lines.map(l => `${JSON.stringify(l)}\n`).join(''))
+}
+
+test('classifyTerminal: an exited session on an unmerged branch is awaiting-merge when done or reviewed', () => {
+  const base = { screen: '', merged: false, lastChange: 0, now: 1, staleMs: 20 * MIN, detail: { state: 'finished' } }
+  assert.equal(classifyTerminal({ ...base, done: true }), 'awaiting-merge')
+  assert.equal(classifyTerminal({ ...base, reviewerLive: true }), 'awaiting-merge')
+  assert.equal(classifyTerminal(base), 'zombie')
+})
+
+test('an exited worker with a green record and an unmerged branch is not a zombie', t => {
+  const terms = { t1: { detail: term({ state: 'finished' }) } }
+  const { run, calls, dir } = repo(t, { branches: { 'feat/x': { minutes: 5 } }, fakeHc: fakeTerminals(terms) })
+  seedHistory(dir, [{ milestone: 'H1', task: 'T1', role: 'implementer', status: 'green' }])
+  run('--hc', 'coord', '--once')
+  assert.deepEqual(calls(), [])
+})
+
+test('an exited worker with a live reviewer on its branch is not a zombie', t => {
+  const terms = { t1: { detail: term({ state: 'finished' }) }, t2: { detail: term({}, { 'cuadrilla.task': 'T1-review' }) } }
+  const { run, calls } = repo(t, { branches: { 'feat/x': { minutes: 5 } }, fakeHc: fakeTerminals(terms) })
+  run('--hc', 'coord', '--once')
+  assert.deepEqual(calls(), [])
+})
+
+test('an exited worker with a red record and no reviewer is still a zombie', t => {
+  const terms = { t1: { detail: term({ state: 'finished' }) } }
+  const { run, calls, dir } = repo(t, { branches: { 'feat/x': { minutes: 5 } }, fakeHc: fakeTerminals(terms) })
+  seedHistory(dir, [{ milestone: 'H1', task: 'T1', role: 'implementer', status: 'red' }])
+  run('--hc', 'coord', '--once')
+  assert.deepEqual(calls(), ['hc send coord LATIDO: T1 (t1, branch feat/x) zombie -> escalate'])
+})
+
 test('a terminal with no commits and no turn change for staleMinutes is stalled (nudge)', t => {
   const terms = { t1: { detail: term(), turn: 5 } }
   const { run, calls, dir } = repo(t, { branches: { 'feat/x': { minutes: 30 } }, fakeHc: fakeTerminals(terms) })
