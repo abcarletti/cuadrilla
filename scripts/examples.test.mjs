@@ -57,6 +57,7 @@ test('minimal-project goes from install to a closed milestone', { timeout: 12000
   const cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'))
   cfg.areas = ['APP']
   cfg.commands.check = 'npm test'
+  cfg.commands.quietCheck = 'true' // other test runs on the machine must not fail this walk
   cfg.closing.minGreenRuns = 1
   fs.writeFileSync(cfgFile, `${JSON.stringify(cfg, null, 2)}\n`)
   git(proj, 'add', '-A')
@@ -76,7 +77,9 @@ test('minimal-project goes from install to a closed milestone', { timeout: 12000
   node(wt, path.join(wt, '.coordinacion', 'scripts', 'run.mjs'), ['check'])
 
   const closed = node(proj, coordScript('task-close.mjs'), ['--task', 'APP TASK 1', '--milestone', 'H1', '--branch', 'feat/h1-double', '--title', 'double'])
-  assert.match(closed, /DONE/)
+  assert.match(closed, /^.*APP TASK 1.*\bDONE\b|^.*\bDONE\b.*APP TASK 1/m)
+  assert.match(fs.readFileSync(path.join(proj, 'src', 'sum.mjs'), 'utf8'), /double/)
+  assert.equal(fs.existsSync(wt), false)
 
   const estado = path.join(proj, '.coordinacion', 'estado.md')
   const text = fs.readFileSync(estado, 'utf8')

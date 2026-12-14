@@ -14,8 +14,10 @@ node <cuadrilla>/scripts/install.mjs --project . --language en
 git add -A && git commit -m "chore: set up cuadrilla"
 node <cuadrilla>/scripts/doctor.mjs --project .
 
-# 3. In .coordinacion/cuadrilla.json set: "areas": ["APP"], "commands.check": "npm test",
-#    "closing.minGreenRuns": 1. Commit it.
+# 3. In .coordinacion/cuadrilla.json set the following, then commit it:
+#      "areas": ["APP"],
+#      "commands": { "check": "npm test" },
+#      "closing": { "minGreenRuns": 1 }
 
 # 4. Open the milestone, work in a worktree on a branch, and check it
 node .coordinacion/scripts/open-milestone.mjs --milestone H1
