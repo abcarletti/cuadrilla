@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CLAUDE_DISALLOWED, CODEX_FORBIDDEN, CODEX_KNOWN_LIMITS, CODEX_PROMPT, KNOWN_BINARIES, OPENCODE_STATUS, OPENCODE_TESTED, OPENCODE_WORKER_PREFIX, claudeTemplate, codexRules, codexTemplate, genericTemplate, impeccableInstalled, opencodeTemplates, proposalsFor } from './executors-known.mjs'
+import { CLAUDE_DISALLOWED, CODEX_FORBIDDEN, CODEX_KNOWN_LIMITS, CODEX_PROMPT, KNOWN_BINARIES, OPENCODE_STATUS, OPENCODE_TESTED, OPENCODE_WORKER_PREFIX, claudeTemplate, codexRules, codexTemplate, genericTemplate, impeccableInstalled, impeccableSkillDir, opencodeTemplates, proposalsFor } from './executors-known.mjs'
 
 test('the known binaries are the five of the design', () => {
   assert.deepEqual(KNOWN_BINARIES, ['claude', 'opencode', 'codex', 'gemini', 'cursor-agent'])
@@ -112,6 +112,35 @@ test('impeccableInstalled reads the installed plugins of a home folder', () => {
     assert.equal(impeccableInstalled(home), true)
     fs.writeFileSync(path.join(dir, 'installed_plugins.json'), '{not json')
     assert.equal(impeccableInstalled(home), false)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('impeccableSkillDir gives the skill folder of the user entry, else of the last one, else null (H12)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-home-'))
+  try {
+    assert.equal(impeccableSkillDir(home), null)
+    const dir = path.join(home, '.claude', 'plugins')
+    fs.mkdirSync(dir, { recursive: true })
+    const install = name => {
+      const skill = path.join(home, 'cache', name, 'skills', 'impeccable')
+      fs.mkdirSync(skill, { recursive: true })
+      fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: impeccable\n---\n')
+      return path.join(home, 'cache', name)
+    }
+    const write = plugins => fs.writeFileSync(path.join(dir, 'installed_plugins.json'), JSON.stringify({ version: 2, plugins }))
+    const [a, b, c] = ['a', 'b', 'c'].map(install)
+    write({ 'impeccable@x': [{ scope: 'project', installPath: a }, { scope: 'user', installPath: b }, { scope: 'project', installPath: c }] })
+    assert.equal(impeccableSkillDir(home), path.join(b, 'skills', 'impeccable'))
+    write({ 'impeccable@x': [{ scope: 'project', installPath: a }, { scope: 'project', installPath: c }] })
+    assert.equal(impeccableSkillDir(home), path.join(c, 'skills', 'impeccable'))
+    write({ 'impeccable@x': [{ scope: 'user', installPath: path.join(home, 'gone') }] })
+    assert.equal(impeccableSkillDir(home), null)
+    write({ 'other@x': [{ scope: 'user', installPath: a }] })
+    assert.equal(impeccableSkillDir(home), null)
+    fs.writeFileSync(path.join(dir, 'installed_plugins.json'), '{not json')
+    assert.equal(impeccableSkillDir(home), null)
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }

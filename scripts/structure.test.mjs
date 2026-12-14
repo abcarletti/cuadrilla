@@ -18,9 +18,12 @@ function walk(dir) {
 }
 const lines = file => fs.readFileSync(file, 'utf8').split('\n').length - (fs.readFileSync(file, 'utf8').endsWith('\n') ? 1 : 0)
 
-test('every skill has a frontmatter name equal to its folder and a description of 1 to 1024 characters', () => {
-  for (const name of fs.readdirSync(skillsDir)) {
-    const file = path.join(skillsDir, name, 'SKILL.md')
+const adapterSkillsDir = path.join(root, 'adapters', 'agents')
+
+// The Agent Skills frontmatter rule: a name equal to the folder and a description of 1 to 1024 characters.
+function checkFrontmatter(dir) {
+  for (const name of fs.readdirSync(dir)) {
+    const file = path.join(dir, name, 'SKILL.md')
     if (!fs.existsSync(file)) continue
     const match = fs.readFileSync(file, 'utf8').match(/^---\n([\s\S]*?)\n---/)
     assert.ok(match, `${name}: missing frontmatter`)
@@ -30,6 +33,20 @@ test('every skill has a frontmatter name equal to its folder and a description o
     assert.match(skillName, /^[a-z0-9-]{1,64}$/)
     const description = (field('description') ?? '').replace(/^(?:[>|][+-]?\d?|["'])\s*/, '').replace(/\s*\n\s*/g, ' ').replace(/["']$/, '').trim()
     assert.ok(description.length >= 1 && description.length <= 1024, `${name}: description length ${description.length}`)
+  }
+}
+
+test('every skill has a frontmatter name equal to its folder and a description of 1 to 1024 characters', () => {
+  checkFrontmatter(skillsDir)
+})
+
+test('the adapter skills follow the frontmatter rule and stay under 200 lines', () => {
+  const names = fs.readdirSync(adapterSkillsDir)
+  assert.deepEqual(names.sort(), ['cuadrilla-init', 'cuadrilla-siguiente'])
+  checkFrontmatter(adapterSkillsDir)
+  for (const name of names) {
+    const file = path.join(adapterSkillsDir, name, 'SKILL.md')
+    assert.ok(lines(file) < 200, `${name} has ${lines(file)} lines (max 199)`)
   }
 })
 
@@ -73,6 +90,12 @@ test('no Claude-specific terms in the stack skills', () => {
   const stacks = fs.readdirSync(skillsDir).filter(n => n.startsWith('stack-'))
   assert.ok(stacks.length > 0)
   assert.deepEqual(claudeOffenders(stacks.flatMap(n => walk(path.join(skillsDir, n)))), [])
+})
+
+test('no Claude-specific terms in the adapters', () => {
+  const files = walk(path.join(root, 'adapters'))
+  assert.ok(files.length > 0)
+  assert.deepEqual(claudeOffenders(files), [])
 })
 
 test('the manifests carry a single version', () => {

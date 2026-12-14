@@ -5,7 +5,8 @@
 // a hook that is not executable without a word); guards edited by hand (against `cuadrilla-lock.json`); the executor
 // registry, present, with no executor marked missing, every opencode executor with this cuadrilla's status and the worker
 // prefix (D17) and every claude executor with its denials in its command (D10);
-// `hc` on PATH (without it, a single executor); the lead tool's folder trust for the project and for its worktrees
+// `hc` on PATH (without it, a single executor); the adapter of opencode and Codex in the home folder, when their binary
+// is on PATH (D18); the lead tool's folder trust for the project and for its worktrees
 // folder; `--no-ff` in `branch.<base>.mergeoptions`.
 //
 // Usage: node scripts/doctor.mjs --project <dir> [--json]
@@ -14,6 +15,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ADAPTER_SKILLS, adapterPaths, hasMarker } from './adapter-install.mjs'
 import { isTrusted } from './lib/claude-code.mjs'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
 import { binaryOf, commandTokens, isOpencodeExecutor } from './lib/dispatch.mjs'
@@ -144,6 +146,36 @@ function registryCheck() {
   }
 }
 
+// What is wrong with one piece of the adapter, or null: the method skill is a live link, a file carries the marker.
+function adapterProblem(file, kind) {
+  let stat
+  try {
+    stat = fs.lstatSync(file)
+  } catch {
+    return `lacks ${file}`
+  }
+  if (kind === 'link') {
+    if (!stat.isSymbolicLink()) return `${file} is not a link (not written by cuadrilla)`
+    return fs.existsSync(file) ? null : `${file} is a broken link`
+  }
+  return stat.isFile() && hasMarker(fs.readFileSync(file, 'utf8')) ? null : `${file} was not written by cuadrilla`
+}
+
+// D18: with opencode on PATH, the method skill linked and the two commands; with codex, its rules file. Null when
+// neither binary is on PATH.
+function adapterCheck() {
+  const where = adapterPaths()
+  const needs = {
+    opencode: [[path.join(where.skills, 'cuadrilla'), 'link'], ...ADAPTER_SKILLS.map(name => [path.join(where.commands, `${name}.md`), 'file'])],
+    codex: [[where.rules, 'file']],
+  }
+  const tools = Object.keys(needs).filter(onPath)
+  if (!tools.length) return null
+  const wrong = tools.map(tool => [tool, needs[tool].map(([file, kind]) => adapterProblem(file, kind)).filter(Boolean)]).filter(([, problems]) => problems.length)
+  if (!wrong.length) return check('adapter', 'ok', `the ${tools.join(' and ')} adapter is installed`)
+  return check('adapter', 'warn', wrong.map(([tool, problems]) => `${tool} adapter: ${problems.join(', ')}`).join('; '), wrong.map(([tool]) => `node ${PLUGIN}/scripts/adapter-install.mjs --tool ${tool}`).join('; '))
+}
+
 function trustChecks(main) {
   const folders = [main, path.join(path.dirname(main), `${path.basename(main)}-worktrees`)]
   return folders.map(folder => {
@@ -200,6 +232,8 @@ export function diagnose(project) {
     }
   }
   checks.push(registryCheck())
+  const adapter = adapterCheck()
+  if (adapter) checks.push(adapter)
   checks.push(onPath('hc') ? check('hc', 'ok', 'hc is on PATH') : check('hc', 'warn', 'hc is not on PATH: single executor mode', 'install Herdr to run several sessions'))
   checks.push(...trustChecks(main))
   return checks

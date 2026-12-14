@@ -160,6 +160,30 @@ export function impeccableInstalled(home) {
   }
 }
 
+// The `skills/impeccable` folder of the installed impeccable plugin (H12), for the adapter installer to link into
+// `~/.agents/skills`: the entry with `scope: "user"` of an `impeccable@…` plugin, else the last entry; null when there is
+// none or its folder does not exist.
+export function impeccableSkillDir(home) {
+  try {
+    const file = path.join(home, '.claude', 'plugins', 'installed_plugins.json')
+    const plugins = JSON.parse(fs.readFileSync(file, 'utf8'))?.plugins ?? {}
+    const entries = Object.entries(plugins).filter(([key]) => key.startsWith('impeccable@')).flatMap(([, list]) => (Array.isArray(list) ? list : []))
+    const entry = entries.find(e => e?.scope === 'user') ?? entries.at(-1)
+    if (typeof entry?.installPath !== 'string') return null
+    const dir = path.join(entry.installPath, 'skills', 'impeccable')
+    return fs.statSync(dir).isDirectory() ? dir : null
+  } catch {
+    return null
+  }
+}
+
+// True when `target` is an impeccable skill folder of an installed plugin version (`…/skills/impeccable` under
+// `~/.claude/plugins/`): the adapter installer may refresh a link to it after an update.
+export function isImpeccableSkillPath(home, target) {
+  const plugins = path.join(home, '.claude', 'plugins') + path.sep
+  return path.resolve(target).startsWith(plugins) && path.basename(target) === 'impeccable' && path.basename(path.dirname(target)) === 'skills'
+}
+
 // Proposals of one known binary found on PATH, as `{ <executor id>: <entry> }`. `home` is the home folder (for the
 // installed plugins); `run(args)` runs the binary and returns `{ status, stdout, stderr, error }` like `spawnSync`.
 // Throws when `opencode models` fails, so that `detect` writes nothing rather than marking its providers missing.

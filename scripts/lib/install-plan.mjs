@@ -6,7 +6,7 @@ import path from 'node:path'
 import { LIMITS_DEFAULTS } from './config.mjs'
 
 // Scripts that only the installer and the plugin's own maintenance use: they are not copied into a project (D3).
-export const INSTALL_ONLY = ['install.mjs', 'doctor.mjs', 'version.mjs', 'lib/install-plan.mjs', 'lib/hooks.mjs', 'lib/claude-code.mjs']
+export const INSTALL_ONLY = ['install.mjs', 'adapter-install.mjs', 'doctor.mjs', 'version.mjs', 'lib/install-plan.mjs', 'lib/hooks.mjs', 'lib/claude-code.mjs']
 
 // Scripts a version stopped shipping, keyed by that version: an update from an older version deletes them from
 // `.coordinacion/scripts/`. Nothing else is ever deleted there.
