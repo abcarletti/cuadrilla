@@ -4,7 +4,8 @@
 `cuadrilla` es un plugin de Claude Code (repo privado en GitHub, licencia MIT) que empaqueta una metodología
 de trabajo con varios agentes de cualquier herramienta: jefe, coordinadores, implementadores y revisores, con guardas
 mecánicas y un cerebro compartido en `.coordinacion/` dentro de cada proyecto. El diseño de la 1.0 está en
-`docs/diseno/2026-12-13-cuadrilla-agnostica.md`; el plan de 1.0a, en `docs/planes/2026-12-13-cuadrilla-1.0a.md`.
+`docs/diseno/2026-12-13-cuadrilla-agnostica.md`; el plan de 1.0a, en `docs/planes/2026-12-13-cuadrilla-1.0a.md`, y el
+de 1.0b, en `docs/planes/2026-12-14-cuadrilla-1.0b.md`.
 
 ## Estructura
 - `.claude-plugin/`: `plugin.json` y `marketplace.json` (el plugin sigue en la raíz, decisión D1).
