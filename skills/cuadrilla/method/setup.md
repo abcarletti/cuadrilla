@@ -53,15 +53,17 @@ recommendation, or «none». Then stop until he gives the go-ahead.
 ## 3. Set up, after the go-ahead
 
 1. A worktree on `chore/cuadrilla-init` from the default branch (or `chore/cuadrilla-update` from `baseBranch`).
-2. `node <cuadrilla>/scripts/install.mjs --project <worktree> [--update] [--dry-run]`. It copies the guards to
-   `.coordinacion/scripts/`, the hooks to `.coordinacion/hooks/` and links them (into an existing hook file with one
-   marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops and says what to add, then
-   `--skip-hooks`), adds the machine-state files to `.gitignore`, adds only missing keys to `cuadrilla.json`, writes
-   `cuadrilla-lock.json` with a hash per file and the files it touched outside `.coordinacion/` as `managed`. It
-   writes no permission list (see `dispatch.md`). It does not commit, does not
-   fill templates, never changes an existing value, and does not overwrite a guard edited by hand (it reports it and
-   exits 1). It refuses, writing nothing, if a milestone is open, the main worktree is off the base branch, or the
-   target is dirty.
+2. `node <cuadrilla>/scripts/install.mjs --project <worktree> [--update] [--dry-run] [--opencode [--ui]]`. It copies
+   the guards to `.coordinacion/scripts/`, the hooks to `.coordinacion/hooks/` and links them (into an existing hook
+   file with one marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops and says what to add,
+   then `--skip-hooks`), adds the machine-state files to `.gitignore`, adds only missing keys to `cuadrilla.json`,
+   writes `cuadrilla-lock.json` with a hash per file and the files it touched outside `.coordinacion/` as `managed`. An
+   existing `AGENTS.md` gets the method block (between `cuadrilla:method` markers, in `language`) that points any tool
+   to this skill. With opencode, `--opencode` adds `$schema` to `opencode.json` and `--ui` the Playwright MCP server,
+   for the lead's and owner's sessions; it leaves `opencode.jsonc` alone and exits 1. It writes no permission list (see
+   `dispatch.md`). It does not commit, does not fill templates, never changes an existing value, and does not overwrite
+   a guard edited by hand (it reports it and exits 1). It refuses, writing nothing, if a milestone is open, the main
+   worktree is off the base branch, or the target is dirty.
 3. Fill the `<<…>>` gaps of the templates and set `cuadrilla.json`: `areas`, `baseBranch` (the default branch),
    `keepBranches` (the open branches found, by exact name), `language`, `commands.check` (the one check if it exists
    and passes today, run here before fixing it; otherwise the closest real command, and H0 turns it into the one

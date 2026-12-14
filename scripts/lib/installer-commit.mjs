@@ -5,10 +5,15 @@
 // An installer change modifies `.coordinacion/cuadrilla-lock.json`, and every other code path it touches is either
 // `.gitignore` with only added lines from GITIGNORE_ENTRIES, or a hook of HOOK_NAMES in the project's hooks folder
 // (`core.hooksPath` inside the project) with only the added HOOK_LINE of that hook, or created with exactly what the
-// installer creates (`#!/bin/sh` and that line, executable). No deletions, no mode changes, no other lines. The merge
-// guard still treats those paths as code.
+// installer creates (`#!/bin/sh` and that line, executable), or `AGENTS.md` at the root with only the method block
+// added (`agents-md.mjs`, in either language), or `opencode.json` at the root whose content is exactly `projectPatch` of
+// what was there (`opencode.mjs`). No deletions, no mode changes, no other lines. The merge guard still treats those
+// paths as code.
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { METHOD_TEXT, ensureMethodBlock } from './agents-md.mjs'
 import { LOCK_FILE, isCodePath } from './evidence.mjs'
+import { projectPatch } from './opencode.mjs'
 
 export { LOCK_FILE }
 
@@ -36,12 +41,42 @@ export function hooksDirOf(top, hooksPath) {
 
 // Is `p` one of the paths the installer may write outside `.coordinacion/`?
 export function isInstallerPath(p, hooksDir) {
-  if (p === '.gitignore') return true
+  if (p === '.gitignore' || CONTENT_PATHS.includes(p)) return true
   return hooksDir !== null && hooksDir !== undefined && path.posix.dirname(p) === hooksDir && HOOK_NAMES.includes(path.posix.basename(p))
 }
 
-// Is `diff` (`git diff --no-renames -U0` of the path `p` alone) exactly what the installer writes there?
-export function installerDiffOk(p, diff) {
+// The installer paths judged on their whole content as well: `{ before, after }`, null where the file does not exist.
+export const CONTENT_PATHS = ['AGENTS.md', 'opencode.json']
+
+const parseJson = text => {
+  try {
+    return { ok: true, value: JSON.parse(text) }
+  } catch {
+    return { ok: false }
+  }
+}
+
+// AGENTS.md: an existing file that gains the method block of one of the languages, and nothing else.
+function agentsMdOk(before, after) {
+  if (typeof before !== 'string' || typeof after !== 'string') return false
+  return Object.values(METHOD_TEXT).some(block => {
+    const r = ensureMethodBlock(before, block)
+    return r.changed && r.text === after
+  })
+}
+
+// opencode.json: valid JSON (or no file) before, and after exactly `projectPatch` of it, with or without ui.
+function opencodeJsonOk(before, after) {
+  if (typeof after !== 'string') return false
+  const old = before === null ? { ok: true, value: null } : parseJson(before)
+  const now = parseJson(after)
+  if (!old.ok || !now.ok) return false
+  return [true, false].some(ui => isDeepStrictEqual(now.value, projectPatch(old.value, { ui }).config))
+}
+
+// Is `diff` (`git diff --no-renames -U0` of the path `p` alone) exactly what the installer writes there? `contents`
+// (`{ before, after }`) is required for CONTENT_PATHS; without it they are never the installer's.
+export function installerDiffOk(p, diff, contents) {
   const header = []
   const added = []
   const removed = []
@@ -66,9 +101,12 @@ export function installerDiffOk(p, diff) {
     removed.pop()
     added.shift()
   }
-  if (removed.length > 0 || added.length === 0) return false
   if (header.some(l => /^(deleted file mode|old mode|new mode|Binary files|similarity|rename|copy)/.test(l))) return false
   const created = header.find(l => l.startsWith('new file mode'))
+  // opencode.json is rewritten whole, so its diff may remove lines: only its content counts.
+  if (p === 'opencode.json') return !(created && created !== 'new file mode 100644') && opencodeJsonOk(contents?.before ?? null, contents?.after)
+  if (removed.length > 0 || added.length === 0) return false
+  if (p === 'AGENTS.md') return !created && agentsMdOk(contents?.before, contents?.after)
   if (p === '.gitignore') return added.every(l => GITIGNORE_ENTRIES.includes(l))
   const name = path.posix.basename(p)
   if (!HOOK_NAMES.includes(name)) return false
@@ -76,9 +114,10 @@ export function installerDiffOk(p, diff) {
   return added.length === 1 && added[0] === HOOK_LINE(name)
 }
 
-// Is a change with these `paths` the installer's own? `diffOf(p)` gives the diff of one path; `isCode` says which
-// paths are code (by default `isCodePath`).
-export function installerChange({ paths, hooksDir, diffOf, isCode = isCodePath }) {
+// Is a change with these `paths` the installer's own? `diffOf(p)` gives the diff of one path and `contentOf(p)` its
+// `{ before, after }` contents (called only for CONTENT_PATHS); `isCode` says which paths are code (by default
+// `isCodePath`).
+export function installerChange({ paths, hooksDir, diffOf, contentOf, isCode = isCodePath }) {
   if (!paths.includes(LOCK_FILE)) return false
-  return paths.filter(isCode).every(p => isInstallerPath(p, hooksDir) && installerDiffOk(p, diffOf(p)))
+  return paths.filter(isCode).every(p => isInstallerPath(p, hooksDir) && installerDiffOk(p, diffOf(p), CONTENT_PATHS.includes(p) ? contentOf?.(p) : undefined))
 }

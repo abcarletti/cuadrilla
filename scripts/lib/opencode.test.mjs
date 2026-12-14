@@ -88,3 +88,24 @@ test('writeWorkerConfig writes into the main tree, takes playwright from opencod
   fs.writeFileSync(path.join(main, 'opencode.json'), '{not json')
   assert.throws(() => writeWorkerConfig(main, { home }), /opencode\.json/)
 })
+
+// --- The project's opencode.json (task 5 of 1.0b): `install.mjs --opencode [--ui]`. ---
+import { OPENCODE_SCHEMA, projectPatch } from './opencode.mjs'
+
+test('projectPatch creates $schema and, with ui, the Playwright MCP server', () => {
+  assert.equal(OPENCODE_SCHEMA, 'https://opencode.ai/config.json')
+  assert.deepEqual(projectPatch(null, { ui: true }), { config: { $schema: OPENCODE_SCHEMA, mcp: { playwright: PLAYWRIGHT_MCP } }, added: ['$schema', 'mcp.playwright'] })
+  assert.deepEqual(projectPatch(null, { ui: false }), { config: { $schema: OPENCODE_SCHEMA }, added: ['$schema'] })
+})
+
+test('projectPatch only adds what is missing and never touches permission or any other key', () => {
+  const own = { permission: { bash: { '*': 'ask' } }, mcp: { other: { type: 'remote', url: 'x' } }, model: 'a/b' }
+  const r = projectPatch(own, { ui: true })
+  assert.deepEqual(r.config, { $schema: OPENCODE_SCHEMA, ...own, mcp: { other: own.mcp.other, playwright: PLAYWRIGHT_MCP } })
+  assert.deepEqual(r.added, ['$schema', 'mcp.playwright'])
+  assert.deepEqual(own.mcp, { other: { type: 'remote', url: 'x' } }, 'the input is not mutated')
+  const mine = { $schema: 'other', mcp: { playwright: { type: 'local', command: ['pw'] } } }
+  assert.deepEqual(projectPatch(mine, { ui: true }), { config: mine, added: [] }, 'an own $schema or playwright entry stays')
+  const done = projectPatch(r.config, { ui: true })
+  assert.deepEqual(done, { config: r.config, added: [] }, 'a second pass adds nothing')
+})

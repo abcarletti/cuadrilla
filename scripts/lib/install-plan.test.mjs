@@ -29,6 +29,9 @@ test('installableScripts lists every script and lib minus tests and INSTALL_ONLY
   assert.ok(files.includes('executors.mjs'))
   assert.ok(files.includes('lib/lock.mjs'))
   assert.ok(files.includes('lib/executors-known.mjs'))
+  // installer-commit.mjs judges AGENTS.md and opencode.json in the project with these two (D11).
+  assert.ok(files.includes('lib/agents-md.mjs'))
+  assert.ok(files.includes('lib/opencode.mjs'))
   for (const file of INSTALL_ONLY) assert.ok(!files.includes(file), file)
   assert.ok(files.every(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs')))
   assert.deepEqual(files, [...files].sort())

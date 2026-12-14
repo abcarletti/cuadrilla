@@ -44,7 +44,8 @@ export function codePathsBetween(from, to) {
     const code = changed.filter(isCodePath)
     if (code.length === 0) continue
     const diffOf = p => gitOrNull('diff', '--no-renames', '-U0', parent, commit, '--', p)
-    if (parent && changed.includes(LOCK_FILE) && installerChange({ paths: changed, hooksDir, diffOf })) continue
+    const contentOf = p => ({ before: gitOrNull('show', `${parent}:${p}`), after: gitOrNull('show', `${commit}:${p}`) })
+    if (parent && changed.includes(LOCK_FILE) && installerChange({ paths: changed, hooksDir, diffOf, contentOf })) continue
     for (const p of code) touched.add(p)
   }
   return paths.filter(p => touched.has(p))
