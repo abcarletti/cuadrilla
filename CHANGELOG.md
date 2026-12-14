@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-alpha.4
+
+### What changes for you
+
+- **A finished worker is no longer called a zombie.** After DONE the coordinator kills the worker's session, so its
+  branch has no session and no merge until `task-close`; the heartbeat escalated that as `zombie`. Now a session that is
+  gone with its branch unmerged is `zombie` only when the task has no green record in `asignaciones.jsonl` and no live
+  session carries the same `cuadrilla.branch` label (a reviewer). Otherwise it reports `awaiting-merge`, with no action.
+
 ## 1.0.0-alpha.3
 
 ### What changes for you
