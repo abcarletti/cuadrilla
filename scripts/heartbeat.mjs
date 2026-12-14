@@ -11,7 +11,7 @@
 // una. Avisa por `hc send`, `herdr agent prompt` o, con `--exit-on-stale`, imprimiendo el mensaje y saliendo con 1 al
 // terminar la pasada. No repite la misma rama y commit al mismo consumidor antes de `heartbeat.repeatMinutes`.
 // Además vigila los terminales de Herdr etiquetados `cuadrilla.task` y `cuadrilla.branch` (vía `hc`, o el ejecutable de
-// `CUADRILLA_HC`): estados working, waiting-permission, stalled y zombie; un `escalate` sin atender tras
+// `CUADRILLA_HC`): estados working, waiting-permission, stalled, zombie y awaiting-merge (sin sesión y sin merge, pero con verde registrado o un revisor vivo en la rama: sin acción); un `escalate` sin atender tras
 // `heartbeat.repeatMinutes` se anota con `attention.mjs add --kind blocked`.
 // Salida: 0 bien (o nada parado), 1 con `--exit-on-stale` y ramas paradas, 2 uso o estado incorrecto.
 import { execFileSync } from 'node:child_process'
@@ -21,6 +21,8 @@ import { fileURLToPath } from 'node:url'
 import { isKept, listWorktrees } from './clean-check.mjs'
 import { addEntry } from './attention.mjs'
 import { loadConfig } from './lib/config.mjs'
+import { readHistory } from './lib/registry.mjs'
+import { HISTORY_FILE } from './executors.mjs'
 import { runsDir } from './lib/runs.mjs'
 
 const MINUTE = 60_000
@@ -104,9 +106,12 @@ const hcJson = args => {
 }
 
 // Pure: state of one terminal. `detail` is `hc get --json`, `screen` the last lines of `hc read`, `lastChange` the ms of
-// the latest commit or turn change. → 'working' | 'waiting-permission' | 'stalled' | 'zombie' | 'ok'.
-export function classifyTerminal({ detail, screen, merged, lastChange, now, staleMs }) {
-  if (detail.state !== 'live') return merged ? 'ok' : 'zombie'
+// the latest commit or turn change. `done`: the task has a green assignment record; `reviewerLive`: another live session
+// carries the same branch label. → 'working' | 'waiting-permission' | 'stalled' | 'zombie' | 'awaiting-merge' | 'ok'.
+// A session that is gone with its branch unmerged is `awaiting-merge` (no action) when the work is recorded green or a
+// reviewer is still on the branch: that is the normal state between DONE and task-close. Otherwise it is a `zombie`.
+export function classifyTerminal({ detail, screen, merged, lastChange, now, staleMs, done = false, reviewerLive = false }) {
+  if (detail.state !== 'live') return merged ? 'ok' : done || reviewerLive ? 'awaiting-merge' : 'zombie'
   if (detail.status?.state === 'working') return 'working'
   if (PERMISSION_PATTERN.test(screen)) return 'waiting-permission'
   if (now - lastChange >= staleMs) return 'stalled'
@@ -125,6 +130,15 @@ function branchFacts(cwd, config, name) {
   return { sha, lastActivity: Math.max(committed, reflogActivity(cwd, name)), merged: isMerged(cwd, sha, config.baseBranch) }
 }
 
+// Tasks with a green record in `asignaciones.jsonl` (reviewer lines excluded). Unreadable history → empty set.
+function greenTasks(cwd) {
+  try {
+    return new Set(readHistory(path.join(cwd, HISTORY_FILE)).filter(l => l.status === 'green' && l.role !== 'reviewer').map(l => l.task))
+  } catch {
+    return new Set()
+  }
+}
+
 // Watch the labelled terminals. `prev` is the `terminals` map of the last pass. → { current, alerts } where `alerts` are
 // { key, address, task, branch, state, action, since, unattended }.
 function watchTerminals(cwd, config, opts, prev, now) {
@@ -135,8 +149,9 @@ function watchTerminals(cwd, config, opts, prev, now) {
   const current = {}
   const staleMs = config.heartbeat.staleMinutes * MINUTE
   const repeatMs = config.heartbeat.repeatMinutes * MINUTE
-  for (const { address, turn } of listing.terminals) {
-    const detail = hcJson(['get', address, '--json'])
+  const greens = greenTasks(cwd)
+  const details = listing.terminals.map(t => ({ ...t, detail: hcJson(['get', t.address, '--json']) }))
+  for (const { address, turn, detail } of details) {
     if (detail === null) {
       if (prev[address]) current[address] = prev[address]
       continue
@@ -150,7 +165,10 @@ function watchTerminals(cwd, config, opts, prev, now) {
     const before = prev[address] ?? {}
     const turnAt = before.turn === turn && before.turnAt !== undefined ? before.turnAt : now
     const screen = detail.state === 'live' && detail.status?.state !== 'working' ? (hc(['read', address]) ?? '').split('\n').slice(-40).join('\n') : ''
+    const reviewerLive = details.some(o => o.address !== address && o.detail?.state === 'live' && o.detail.labels?.['cuadrilla.branch'] === name)
     const state = classifyTerminal({
+      done: greens.has(task),
+      reviewerLive,
       detail,
       screen,
       merged: facts?.merged ?? true,
