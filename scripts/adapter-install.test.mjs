@@ -8,6 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { CODEX_KNOWN_LIMITS, codexRules } from './lib/executors-known.mjs'
+import { adapterPaths } from './adapter-install.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const root = path.dirname(scriptsDir)
@@ -101,14 +102,15 @@ test('a destination cuadrilla did not write is kept, reported, and makes the exi
   fs.mkdirSync(own, { recursive: true })
   fs.writeFileSync(path.join(own, 'SKILL.md'), 'mine\n')
   const other = path.join(m.skills, 'stack-go')
-  fs.symlinkSync(path.join(m.base, 'elsewhere'), other)
+  fs.mkdirSync(path.join(m.base, 'elsewhere', 'skills', 'stack-go'), { recursive: true })
+  fs.symlinkSync(path.join(m.base, 'elsewhere', 'skills', 'stack-go'), other)
   const command = path.join(m.commands, 'cuadrilla-init.md')
   fs.mkdirSync(m.commands, { recursive: true })
   fs.writeFileSync(command, '---\ndescription: mine\n---\nmine\n')
   const r = m.run('--tool', 'opencode')
   assert.equal(r.status, 1, r.stdout + r.stderr)
   assert.equal(fs.readFileSync(path.join(own, 'SKILL.md'), 'utf8'), 'mine\n')
-  assert.equal(fs.readlinkSync(other), path.join(m.base, 'elsewhere'))
+  assert.equal(fs.readlinkSync(other), path.join(m.base, 'elsewhere', 'skills', 'stack-go'), 'a live link outside any cuadrilla copy is not ours')
   assert.equal(fs.readFileSync(command, 'utf8'), '---\ndescription: mine\n---\nmine\n')
   for (const kept of [own, other, command]) assert.ok(r.stdout.includes(`! kept (not written by cuadrilla): ${kept}\n`), kept)
   assert.ok(fs.lstatSync(path.join(m.skills, 'stack-nextjs')).isSymbolicLink())
@@ -164,6 +166,61 @@ test('impeccable is linked from the user entry of the installed plugins, and onl
   const r = m.run('--tool', 'opencode')
   assert.equal(r.status, 0, r.stdout)
   assert.equal(fs.readlinkSync(path.join(m.skills, 'impeccable')), path.join(plugin, 'skills', 'impeccable'))
+})
+
+test('after an impeccable update the stale link is refreshed with ~, whether the old version is gone or not', t => {
+  const m = machine(t)
+  const plugins = path.join(m.home, '.claude', 'plugins')
+  const version = v => {
+    const dir = path.join(plugins, 'cache', 'impeccable', 'impeccable', v)
+    fs.mkdirSync(path.join(dir, 'skills', 'impeccable'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'skills', 'impeccable', 'SKILL.md'), '---\nname: impeccable\ndescription: x\n---\n')
+    fs.writeFileSync(path.join(plugins, 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'impeccable@impeccable': [{ scope: 'user', installPath: dir }] } }))
+    return path.join(dir, 'skills', 'impeccable')
+  }
+  const link = path.join(m.skills, 'impeccable')
+  const old = version('4.8.2')
+  assert.equal(m.run('--tool', 'opencode').status, 0)
+  assert.equal(fs.readlinkSync(link), old)
+  const kept = version('4.8.3')
+  const live = m.run('--tool', 'opencode')
+  assert.equal(live.status, 0, live.stdout)
+  assert.ok(live.stdout.includes(`~ ${link}\n`), live.stdout)
+  assert.equal(fs.readlinkSync(link), kept)
+  const fresh = version('4.9.0')
+  fs.rmSync(path.dirname(path.dirname(kept)), { recursive: true })
+  const broken = m.run('--tool', 'opencode')
+  assert.equal(broken.status, 0, broken.stdout)
+  assert.ok(broken.stdout.includes(`~ ${link}\n`))
+  assert.equal(fs.readlinkSync(link), fresh)
+  assert.deepEqual(fs.readdirSync(m.skills).filter(n => n.includes('tmp')), [], 'no temporary link left')
+})
+
+test('links to another cuadrilla copy, or broken ones, are refreshed with ~ when the clone moves', t => {
+  const m = machine(t)
+  const old = path.join(m.base, 'old-clone')
+  fs.mkdirSync(path.join(old, 'scripts'), { recursive: true })
+  fs.writeFileSync(path.join(old, 'scripts', 'adapter-install.mjs'), '')
+  for (const name of ['cuadrilla', 'stack-go']) fs.mkdirSync(path.join(old, 'skills', name), { recursive: true })
+  fs.mkdirSync(m.skills, { recursive: true })
+  fs.symlinkSync(path.join(old, 'skills', 'cuadrilla'), path.join(m.skills, 'cuadrilla'))
+  fs.symlinkSync('../../../old-clone/skills/stack-go', path.join(m.skills, 'stack-go'))
+  fs.symlinkSync(path.join(m.base, 'gone', 'skills', 'stack-nextjs'), path.join(m.skills, 'stack-nextjs'))
+  const r = m.run('--tool', 'opencode')
+  assert.equal(r.status, 0, r.stdout)
+  for (const name of ['cuadrilla', 'stack-go', 'stack-nextjs']) {
+    const link = path.join(m.skills, name)
+    assert.ok(r.stdout.includes(`~ ${link}\n`), name)
+    assert.equal(fs.readlinkSync(link), path.join(root, 'skills', name))
+  }
+})
+
+test('adapterPaths ignores a CODEX_HOME or XDG_CONFIG_HOME that is not absolute', () => {
+  const home = '/h'
+  assert.deepEqual(adapterPaths({ CODEX_HOME: 'rel/codex', XDG_CONFIG_HOME: 'rel/config' }, home), {
+    skills: '/h/.agents/skills', commands: '/h/.config/opencode/commands', rules: '/h/.codex/rules/cuadrilla.rules',
+  })
+  assert.equal(adapterPaths({ CODEX_HOME: '/c' }, home).rules, '/c/rules/cuadrilla.rules')
 })
 
 test('--tool codex writes cuadrilla.rules and prints the known limits; a foreign rules file is kept', t => {

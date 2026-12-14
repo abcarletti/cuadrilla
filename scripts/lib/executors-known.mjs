@@ -177,6 +177,13 @@ export function impeccableSkillDir(home) {
   }
 }
 
+// True when `target` is an impeccable skill folder of an installed plugin version (`…/skills/impeccable` under
+// `~/.claude/plugins/`): the adapter installer may refresh a link to it after an update.
+export function isImpeccableSkillPath(home, target) {
+  const plugins = path.join(home, '.claude', 'plugins') + path.sep
+  return path.resolve(target).startsWith(plugins) && path.basename(target) === 'impeccable' && path.basename(path.dirname(target)) === 'skills'
+}
+
 // Proposals of one known binary found on PATH, as `{ <executor id>: <entry> }`. `home` is the home folder (for the
 // installed plugins); `run(args)` runs the binary and returns `{ status, stdout, stderr, error }` like `spawnSync`.
 // Throws when `opencode models` fails, so that `detect` writes nothing rather than marking its providers missing.
