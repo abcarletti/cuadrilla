@@ -3,6 +3,8 @@
 // fills its command. Pure: no file, clock or process access (`request.now` gives the time).
 // The hard filters (one strong implementation per milestone, review history, maxParallel) run before the independence
 // tier on purpose: an independent but saturated or excluded executor is never chosen; the tier is picked among the rest.
+import path from 'node:path'
+import { OPENCODE_WORKER_PREFIX } from './executors-known.mjs'
 
 export const LEVELS = ['light', 'medium', 'strong', 'max']
 // The milestone plans write the levels in Spanish; both spellings are accepted.
@@ -41,12 +43,20 @@ export const providerOf = (executor, model) => (!executor?.provider || executor.
 
 const SAFE_MODEL = /^[A-Za-z0-9._:/~@+-]+$/
 const UNSAFE_BRIEF = /["$`\\\n\r]/
+const UNSAFE_MAIN = /['"$`\\\n\r]/
 
 // Fills `{model}`, `{effort}` and, when given, `{brief}` (an absolute path without shell-active characters, since the
-// command runs under `sh -c` with the brief inside double quotes).
-export function fillCommand(template, { model, effort, brief }) {
+// command runs under `sh -c` with the brief inside double quotes) and `{main}` (the absolute path of the main tree,
+// inside single quotes: required when the template has it).
+export function fillCommand(template, { model, effort, brief, main }) {
   if (!SAFE_MODEL.test(model)) throw new Error(`model name ${JSON.stringify(model)} has characters not allowed in a command`)
   let command = template.replaceAll('{model}', model).replaceAll('{effort}', effort)
+  if (command.includes('{main}')) {
+    if (main === undefined || main === null || main === '') throw new Error('the command needs the main tree path ({main}) and none was given')
+    if (!main.startsWith('/')) throw new Error(`the main tree path must be absolute: ${main}`)
+    if (UNSAFE_MAIN.test(main)) throw new Error(`the main tree path has characters not allowed in a command (' " $ \` \\ or a line break): ${main}`)
+    command = command.replaceAll('{main}', main)
+  }
   if (brief !== undefined && brief !== null) {
     if (!brief.startsWith('/')) throw new Error(`--brief must be an absolute path: ${brief}`)
     if (UNSAFE_BRIEF.test(brief)) throw new Error(`the brief path has characters not allowed in a command (" $ \` \\ or a line break): ${brief}`)
@@ -54,6 +64,43 @@ export function fillCommand(template, { model, effort, brief }) {
   }
   return command
 }
+
+// The words of a command line, with '…' and "…" quoting (enough for the registry's templates).
+export function commandTokens(command) {
+  const out = []
+  let current = null
+  let quote = null
+  for (const ch of String(command ?? '')) {
+    if (quote) {
+      if (ch === quote) quote = null
+      else current += ch
+    } else if (ch === "'" || ch === '"') {
+      quote = ch
+      current ??= ''
+    } else if (/\s/.test(ch)) {
+      if (current !== null) out.push(current)
+      current = null
+    } else current = (current ?? '') + ch
+  }
+  if (current !== null) out.push(current)
+  return out
+}
+
+// The program a command runs: the basename of its first word that is neither `env`, an option of it nor a variable
+// assignment.
+export function binaryOf(tokens) {
+  const word = tokens.find(w => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) && w !== 'env' && !w.startsWith('-'))
+  return word ? path.basename(word) : null
+}
+
+// True for an opencode executor: its id starts with `opencode`, its command runs an `opencode` word, or the program of
+// its command is `opencode` (also through an absolute path).
+export const isOpencodeExecutor = (id, executor) => String(id).startsWith('opencode')
+  || /(^|[\s;&|])opencode\s/.test(executor?.command ?? '')
+  || binaryOf(commandTokens(executor?.command)) === 'opencode'
+
+// An opencode executor whose command does not start with the worker prefix would run with the project's permissions.
+const lacksWorkerPrefix = (id, executor) => isOpencodeExecutor(id, executor) && !(executor.command ?? '').startsWith(OPENCODE_WORKER_PREFIX)
 
 // `<id>/<model>` (the model may contain `/`) → { executor, model }; null when absent.
 export function parseImplementedBy(value) {
@@ -90,7 +137,7 @@ const byCost = (a, b) => (BILLING_RANK[a.executor.billing] ?? 3) - (BILLING_RANK
   || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 // Chooses an executor. `request`: { role, level, type, milestone, task?, implementedBy? ("<id>/<model>"), brief?,
-// override?, now? }. `projectConfig`: the validated `cuadrilla.json` (only `executors.allowed` and `executors.prefer` are
+// main? (absolute path of the main tree, for `{main}`), override?, now? }. `projectConfig`: the validated `cuadrilla.json` (only `executors.allowed` and `executors.prefer` are
 // read). Returns { executor, model, provider, level, command, argv, reason }, or { error, next } when the policy refuses
 // (`no-candidates`, `strong-limit`, `excluded`). Throws on a malformed request.
 export function pick(registry, request, history = [], projectConfig = {}) {
@@ -109,13 +156,18 @@ export function pick(registry, request, history = [], projectConfig = {}) {
     reasons.push('seguridad review: level raised to strong')
   }
 
-  // 1. The project allow-list; an experimental executor only when the list names it (D12). 2. Not missing, with the
-  // level, and with `design` for design work.
+  // 1. The project allow-list; an experimental executor only when the list names it (D12). 2. Not missing, an opencode
+  // executor only with the worker prefix (D17), with the level, and with `design` for design work.
   const allowed = Array.isArray(settings.allowed) ? settings.allowed : null
   let entries = Object.entries(registry.executors ?? {}).filter(([, e]) => !e.missing)
   if (allowed) entries = entries.filter(([id]) => allowed.includes(id))
   const experimental = entries.filter(([id, e]) => e.status === 'experimental' && !allowed?.includes(id)).map(([id]) => id)
   entries = entries.filter(([id]) => !experimental.includes(id))
+  const unprefixed = entries.filter(([id, e]) => lacksWorkerPrefix(id, e)).map(([id]) => id)
+  entries = entries.filter(([id]) => !unprefixed.includes(id))
+  // An executor that `executors.mjs probe` found faulty is not chosen.
+  const unprobed = entries.filter(([, e]) => e.probed?.ok === false).map(([id]) => id)
+  entries = entries.filter(([id]) => !unprobed.includes(id))
   if (type === 'diseno' && (role === 'implementer' || role === 'design-reviewer')) {
     entries = entries.filter(([, e]) => (e.features ?? []).includes('design'))
   }
@@ -125,7 +177,9 @@ export function pick(registry, request, history = [], projectConfig = {}) {
     return chosen ? [{ id, executor, level: chosen, model: levels[chosen], provider: providerOf(executor, levels[chosen]) }] : []
   })
   if (candidates.length === 0) {
-    const left = experimental.length ? ` (left out as experimental: ${experimental.join(', ')}; name them in executors.allowed of cuadrilla.json to use them)` : ''
+    const left = (experimental.length ? ` (left out as experimental: ${experimental.join(', ')}; name them in executors.allowed of cuadrilla.json to use them)` : '')
+      + (unprefixed.length ? ` (left out without the worker prefix: ${unprefixed.join(', ')}; run executors.mjs detect)` : '')
+      + (unprobed.length ? ` (left out as failing or stale probe: ${unprobed.join(', ')}; run executors.mjs probe and fix what it reports)` : '')
     return { error: 'no-candidates', next: `no executor has level ${level ?? 'any'} for ${role}/${type}; run executors.mjs detect or relax the level${left}` }
   }
 
@@ -204,7 +258,7 @@ export function pick(registry, request, history = [], projectConfig = {}) {
   // 8. Cost, then verified before experimental, then id.
   const [chosen] = [...candidates].sort(byCost)
   reasons.push(`cost: ${chosen.executor.billing ?? 'unknown'}, ${chosen.executor.status ?? 'unknown'}`)
-  const command = fillCommand(chosen.executor.command ?? '', { model: chosen.model, effort: effortOf(chosen.level), brief: request.brief })
+  const command = fillCommand(chosen.executor.command ?? '', { model: chosen.model, effort: effortOf(chosen.level), brief: request.brief, main: request.main })
   return {
     executor: chosen.id,
     model: chosen.model,

@@ -36,7 +36,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, validateConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
-import { ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
+import { ESTADO, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isMarkerLine, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
 import { changedPaths, codePathsBetween, existingChangedPaths, lineCommit } from './lib/status-commit.mjs'
@@ -136,7 +136,7 @@ export function validateWithNotes({
   for (const f of addedEvidenceFiles) if (!evidenceFiles.includes(f)) errors.push(`evidencia borrada: ${f}`)
   // Las líneas ABIERTO y REABIERTO solo las escriben los scripts y siempre debajo del marcador: encima solo pueden estar
   // si alguien movió el marcador o la línea, y entonces las reglas estrictas se apagarían.
-  const markerAt = Math.max(allLines.findIndex(l => l.trim() === MARKER), 0)
+  const markerAt = Math.max(allLines.findIndex(l => isMarkerLine(l, config.language)), 0)
   const aboveNow = statusEntries(allLines.slice(0, markerAt), config.areas)
   for (const e of aboveNow) {
     if (OPENING.includes(e.kind)) errors.push(`línea ${e.kind} encima del marcador (solo la escriben los scripts, debajo de él): ${e.line}`)
@@ -149,7 +149,7 @@ export function validateWithNotes({
     if (estadoThen === null) {
       errors.push(`no se puede leer ${ESTADO} en el commit de la primera apertura (${firstOpening.line})`)
     } else {
-      const aboveThen = new Set(aboveLines(estadoThen))
+      const aboveThen = new Set(aboveLines(estadoThen, config.language))
       for (const e of aboveNow) {
         if (!aboveThen.has(e.line)) errors.push(`línea de estado añadida encima del marcador después de la primera apertura: ${e.line}`)
       }
@@ -212,7 +212,7 @@ export function validateWithNotes({
     const commit = lineCommit(openingEntry(entries, label).line)
     if (commit === null) continue
     const log = mergesSince(commit).filter(subject => subject.startsWith(`merge: ${label.toLowerCase()} `))
-    for (const merge of tasksWithoutDone(allLines.join('\n'), log, config.areas)) {
+    for (const merge of tasksWithoutDone(allLines.join('\n'), log, config.areas, config.language)) {
       const [, , area, , id] = merge.split(' ')
       errors.push(`${merge} has no DONE line in ${ESTADO}\n  next: node .coordinacion/scripts/task-done.mjs --task "${area.toUpperCase()} TASK ${id.toUpperCase()}" --sha <the merge commit> (HOTFIX instead of TASK for a hotfix)`)
     }
@@ -303,9 +303,9 @@ function e2eRunProblems({ evidence, records, codeOf }) {
 }
 
 // Líneas de estado.md de antes del marcador.
-function aboveLines(markdown) {
+function aboveLines(markdown, language) {
   const lines = markdown.split('\n')
-  const marker = lines.findIndex(l => l.trim() === MARKER)
+  const marker = lines.findIndex(l => isMarkerLine(l, language))
   return marker === -1 ? [] : lines.slice(0, marker)
 }
 
@@ -349,7 +349,7 @@ function main() {
   const root = git(['rev-parse', '--show-toplevel']).trim()
   const config = loadConfig(root)
   const markdown = fs.readFileSync(path.join(root, ESTADO), 'utf8')
-  const lines = linesAfterMarker(markdown)
+  const lines = linesAfterMarker(markdown, config.language)
   const { records, invalid } = readRuns(runsFile())
   const { errors, notes } = validateWithNotes({
     config,

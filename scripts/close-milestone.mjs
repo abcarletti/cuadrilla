@@ -23,7 +23,7 @@
 //   `MAKEFLAGS`, `MFLAGS`, `MAKEOVERRIDES` ni `MAKELEVEL`.   9. clean-check y skip-check.   10. `commands.check`,
 //   `commands.e2e` (o un e2e verde y limpio ya registrado sobre el código exacto del cierre; uno de `commands.e2eTask` no vale) y `commands.stress` (tantas veces como falten para `closing.minGreenRuns`), cada uno registrado.
 //   11. Rojos de código anterior desde la apertura: un intermitente sin pruebas o una rotura en bloque sin saldar para;
-//   cada prueba pendiente se repite con su plantilla `repeat.*`.   12. Relee la memoria: verdes, rojos sin explicar y sin
+//   cada prueba pendiente se repite con su plantilla `repeat.*`.   11b. Con `closing.adverseClock`, la orden corre una vez por reloj con CUADRILLA_CLOCK y TZ.   12. Relee la memoria: verdes, rojos sin explicar y sin
 //   saldar.   13. HEAD sin mover y árbol limpio.   14. Evidencia v2 y línea CERRADO en su commit.
 // Cada comando se lanza con `sh -c`, hereda la salida y la copia a un búfer para analizarla.
 // Códigos de salida: 0 bien; 1 falló una comprobación o queda algo sin saldar; 2 uso, configuración, árbol o rama
@@ -58,7 +58,7 @@ import {
   unresolvedReds,
   workingState,
 } from './lib/runs.mjs'
-import { fromTemplate, manualRepeatHint, openingInstant, repeatOnce } from './repeat.mjs'
+import { exitOnLoadFault, fromTemplate, manualRepeatHint, openingInstant, repeatOnce } from './repeat.mjs'
 import { fail, git, lineCommit, lineCommitTime, printOtherOpenMilestones, readEvidenceOf, requireMilestoneOrder, startMilestoneScript, writeMilestoneLine } from './lib/status-commit.mjs'
 
 const NAME = 'close-milestone'
@@ -111,6 +111,7 @@ function gate(label, program, args, cwd, env, next, exit2 = null) {
 // Sale con ese código sin escribir nada si la ejecución se interrumpió o no llegó a ejecutarse.
 function stopIfNotRun(label, result) {
   exitOnEnvFault(result)
+  exitOnLoadFault(result, NAME)
   const { exitCode, record } = result
   if (record !== null) return
   console.error(`${NAME}: «${label}» interrumpida o con un código de closing.notRunExitCodes (${exitCode}): no se registra ni se escribe nada`)
@@ -176,7 +177,7 @@ async function main() {
   const merges = openingCommit === null ? [] : git('log', '--first-parent', '--merges', '--format=%s', `${openingCommit}..HEAD`).split('\n').filter(subject => subject.startsWith(`merge: ${milestone.toLowerCase()} `))
   const decisions = fs.existsSync(path.join(top, '.coordinacion/decisiones.md')) ? fs.readFileSync(path.join(top, '.coordinacion/decisiones.md'), 'utf8').split('\n') : []
   const unaccepted = []
-  for (const prefix of tasksWithoutDone(estadoText, merges, config.areas)) {
+  for (const prefix of tasksWithoutDone(estadoText, merges, config.areas, config.language)) {
     const subject = merges.find(s => s === prefix || s.startsWith(`${prefix} `)) ?? prefix
     if (!decisions.some(line => line.includes(subject))) unaccepted.push(subject)
   }
@@ -218,7 +219,7 @@ async function main() {
   } catch (error) {
     fail(2, `${NAME}: ${error.message}`)
   }
-  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 2 })
+  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 3, repeatLoad: closing.repeatLoad })
   const owed = unresolvedReds(readMemory(), opts())
   const unfit = pendingEntries(readMemory(), opts()).flatMap(({ id, seed }) => {
     const plan = fromTemplate(id, config, top, closing.repeatTimes, seed)
@@ -281,9 +282,22 @@ async function main() {
     }
     const { command, loops } = plan.built
     console.log(`\n== ${NAME}: repeat ${id}${seed === null ? '' : ` (seed ${seed})`}: ${command}${loops > 1 ? ` (${loops} veces)` : ''}`)
-    const result = await repeatOnce({ id, command, loops, times: closing.repeatTimes, cwd: top, closing, seed })
+    const result = await repeatOnce({ id, command, loops, times: closing.repeatTimes, cwd: top, closing, seed, load: closing.repeatLoad })
     stopIfNotRun(`repeat ${id}`, result)
+    if (result.record.loadEnded) fail(1, `${NAME}: the load ended before the repetitions of ${id}; no se escribe nada\nnext: the load ended before the repetitions; rerun with a load that lasts`)
     if (!result.record.ok) fail(1, `${NAME}: la repetición de ${id} falló (id ${result.record.id}); no se escribe nada`)
+  }
+
+  // The adverse clocks: the same command, once per clock, with CUADRILLA_CLOCK and TZ set. The project reads them in its
+  // test setup. They are recorded as `clock`, which is not a result kind: no greens and no debts.
+  const clockRuns = []
+  for (const clock of closing.adverseClock?.clocks ?? []) {
+    const label = `${clock.at} ${clock.tz}`
+    console.log(`\n== ${NAME}: adverse clock ${label}: ${closing.adverseClock.command}`)
+    const result = await runAndRecord({ kind: 'clock', command: closing.adverseClock.command, cwd: top, env: { ...env, CUADRILLA_CLOCK: clock.at, TZ: clock.tz }, root: top, closing, extra: { clock: { at: clock.at, tz: clock.tz } } })
+    stopIfNotRun(`adverse clock ${label}`, result)
+    if (!result.record.ok) fail(1, `${NAME}: the tests failed under the clock ${label} (id ${result.record.id}, log ${path.join(runsDir(top), 'logs', `${result.record.id}.log`)}); nothing is written\nnext: a test depends on the clock (${label}): make each test set its own clock, then close again`)
+    clockRuns.push({ at: clock.at, tz: clock.tz, runId: result.record.id })
   }
 
   quiet('after the executions')
@@ -331,7 +345,8 @@ async function main() {
     subject: COMMIT_SUBJECT.milestone(milestone),
     evidenceOf: ({ recordedAt, offset }) => ({
       v: 2,
-      redRules: 2,
+      redRules: 3,
+      repeatLoad: closing.repeatLoad,
       kind: 'milestone',
       milestone,
       sha,
@@ -343,6 +358,7 @@ async function main() {
       check: { exitCode: check.exitCode, seconds: check.seconds, runId: check.record.id },
       e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, runId: e2e.record.id, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : { pending: 'H0' },
       stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: stress.runs } : { pending: 'H0' },
+      ...(closing.adverseClock === null ? {} : { clocks: clockRuns }),
       runs: { green: greens, minGreen: closing.minGreenRuns, explained, repeats },
       env: recorded,
       envFileKeys: files,

@@ -474,3 +474,21 @@ test('checkEvidence: under e2eRules 2 a pending e2e is not valid when commands.e
   // Without e2eRules (written before) the pending is judged as ever.
   assert.deepEqual(checkEvidence(line, base, noE2E), [])
 })
+
+test('the evidence marker and the continue heading follow the language of the project', async () => {
+  const { linesAfterMarker } = await import('./evidence.mjs')
+  const { markers } = await import('./markers.mjs')
+  assert.equal(markers('es').evidenceMarker, MARKER)
+  for (const language of ['es', 'en']) {
+    const m = markers(language)
+    const text = `# Estado\n\nA\n\n${m.continueHeading}\n1. x\n\n${m.evidenceMarker}\nAPP TASK 1 DONE\n`
+    assert.deepEqual(linesAfterMarker(text, language), ['APP TASK 1 DONE', ''])
+    assert.deepEqual(linesAfterMarker(text), ['APP TASK 1 DONE', ''])
+    const out = insertStatusLine(text, 'LINE', language).split('\n')
+    assert.ok(out.indexOf('LINE') < out.indexOf(m.continueHeading))
+    assert.equal(insertStatusLine(text, 'LINE').includes('LINE'), true)
+  }
+  const en = `${markers('en').evidenceMarker}\nx\n`
+  assert.throws(() => linesAfterMarker(en, 'es'), /no contiene el marcador/)
+  assert.throws(() => insertStatusLine('# x\n', 'L', 'en'), /Where to continue/)
+})

@@ -35,6 +35,8 @@ const closingDefaults = {
   recordEnv: [],
   envFiles: ['.env'],
   versions: { node: 'node --version', git: 'git --version' },
+  repeatLoad: null,
+  adverseClock: null,
 }
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
 const testsDefaults = { expectedSkips: {} }
@@ -252,6 +254,30 @@ test('loadConfig rejects a bad language, quiet commands and quietPatterns', t =>
   assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, quietCheck: '' } })), /commands\.quietCheck/)
   assert.throws(() => loadConfig(root(t, { ...valid, commands: { ...valid.commands, cleanCheck: 3 } })), /commands\.cleanCheck/)
   assert.throws(() => loadConfig(root(t, { ...valid, closing: { quietPatterns: [1] } })), /closing\.quietPatterns/)
+})
+
+test('closing.repeatLoad defaults to null and must be null or a non-empty command', t => {
+  assert.equal(loadConfig(root(t, valid)).closing.repeatLoad, null)
+  assert.equal(loadConfig(root(t, { ...valid, closing: { repeatLoad: 'sleep 600' } })).closing.repeatLoad, 'sleep 600')
+  for (const bad of ['', 3, '  ']) {
+    assert.throws(() => loadConfig(root(t, { ...valid, closing: { repeatLoad: bad } })), /closing\.repeatLoad must be null or a non-empty command/)
+  }
+})
+
+test('closing.adverseClock defaults to null and validates its clocks', t => {
+  assert.equal(loadConfig(root(t, valid)).closing.adverseClock, null)
+  const good = { command: 'npm test', clocks: [{ at: '2026-12-14T05:30:00+01:00', tz: 'Europe/Madrid' }, { at: '2026-12-31T23:59Z', tz: 'UTC' }] }
+  assert.deepEqual(loadConfig(root(t, { ...valid, closing: { adverseClock: good } })).closing.adverseClock, good)
+  const withClocks = clocks => ({ ...valid, closing: { adverseClock: { command: 'npm test', clocks } } })
+  const seven = Array.from({ length: 7 }, () => ({ at: '2026-12-14T05:30:00Z', tz: 'UTC' }))
+  assert.throws(() => loadConfig(root(t, withClocks(seven))), /closing\.adverseClock\.clocks/)
+  assert.throws(() => loadConfig(root(t, withClocks([]))), /closing\.adverseClock\.clocks/)
+  assert.throws(() => loadConfig(root(t, withClocks([{ at: '2026-12-14', tz: 'UTC' }]))), /closing\.adverseClock\.clocks\[0\]\.at must be an ISO date with an offset/)
+  assert.throws(() => loadConfig(root(t, withClocks([{ at: '2026-13-45T05:30:00Z', tz: 'UTC' }]))), /clocks\[0\]\.at must be an ISO date with an offset/)
+  assert.throws(() => loadConfig(root(t, withClocks([{ at: '2026-12-14T05:30:00Z', tz: 'UTC' }, { at: '2026-12-14T05:30:00Z', tz: 'Europe Madrid' }]))), /clocks\[1\]\.tz must be an IANA zone/)
+  assert.throws(() => loadConfig(root(t, withClocks([{ at: '2026-12-14T05:30:00Z', tz: 'UTC', extra: 1 }]))), /closing\.adverseClock\.clocks\[0\]/)
+  assert.throws(() => loadConfig(root(t, { ...valid, closing: { adverseClock: { command: '', clocks: seven.slice(0, 1) } } })), /closing\.adverseClock\.command/)
+  assert.throws(() => loadConfig(root(t, { ...valid, closing: { adverseClock: { command: 'x', clocks: seven.slice(0, 1), more: 1 } } })), /closing\.adverseClock/)
 })
 
 test('commands.e2eTask defaults to null and accepts a command with {base} and {files}', t => {

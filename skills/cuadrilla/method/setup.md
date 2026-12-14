@@ -53,17 +53,22 @@ recommendation, or «none». Then stop until he gives the go-ahead.
 ## 3. Set up, after the go-ahead
 
 1. A worktree on `chore/cuadrilla-init` from the default branch (or `chore/cuadrilla-update` from `baseBranch`).
-2. `node <cuadrilla>/scripts/install.mjs --project <worktree> [--update] [--dry-run]`. It copies the guards to
-   `.coordinacion/scripts/`, the hooks to `.coordinacion/hooks/` and links them (into an existing hook file with one
-   marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops and says what to add, then
-   `--skip-hooks`), adds the machine-state files to `.gitignore`, adds only missing keys to `cuadrilla.json`, writes
-   `cuadrilla-lock.json` with a hash per file and the files it touched outside `.coordinacion/` as `managed`. It
-   writes no permission list (see `dispatch.md`). It does not commit, does not
-   fill templates, never changes an existing value, and does not overwrite a guard edited by hand (it reports it and
-   exits 1). It refuses, writing nothing, if a milestone is open, the main worktree is off the base branch, or the
-   target is dirty.
+2. `node <cuadrilla>/scripts/install.mjs --project <worktree> [--update | --language <es|en>] [--dry-run] [--opencode [--ui]]`. It copies
+   the guards to `.coordinacion/scripts/`, the hooks to `.coordinacion/hooks/` and links them (into an existing hook
+   file with one marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops and says what to add,
+   then `--skip-hooks`), adds the machine-state files to `.gitignore`, adds only missing keys to `cuadrilla.json`,
+   writes `cuadrilla-lock.json` with a hash per file and the files it touched outside `.coordinacion/` as `managed`. An
+   existing `AGENTS.md` gets the method block (between `cuadrilla:method` markers, in `language`) that points any tool
+   to this skill, again on every update if it was deleted. With opencode, `--opencode` adds `$schema` to
+   `opencode.json` and `--ui` the Playwright MCP server, for the lead's and owner's sessions; it rewrites the file
+   whole (2-space indent, duplicate keys collapsed), and leaves `opencode.jsonc` or a file that is not a JSON object
+   alone and exits 1. It writes no permission list (see
+   `dispatch.md`). It does not commit, does not fill templates, never changes an existing value, and does not overwrite
+   a guard edited by hand (it reports it and exits 1). It refuses, writing nothing, if a milestone is open, the main
+   worktree is off the base branch, or the target is dirty.
 3. Fill the `<<…>>` gaps of the templates and set `cuadrilla.json`: `areas`, `baseBranch` (the default branch),
-   `keepBranches` (the open branches found, by exact name), `language`, `commands.check` (the one check if it exists
+   `keepBranches` (the open branches found, by exact name), `language` (chosen at setup, `es` or `en`: it is the
+   language of `.coordinacion/`, the installer's `--language`; an update never changes it), `commands.check` (the one check if it exists
    and passes today, run here before fixing it; otherwise the closest real command, and H0 turns it into the one
    check; never an invented command), `e2e` and `stress` (real or `null`), `e2eTriggers`, `closing` (list every env
    file the project uses in `envFiles`, the variables that trim tests in `forbiddenEnv`, the stress seed in
@@ -84,7 +89,9 @@ without evidence stay above the marker `<!-- evidencia obligatoria desde aquí -
 ## Updating
 
 `init --update` repeats the diagnosis on what is there now, adds a «Versions» section to the report (cuadrilla,
-project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. From 0.6 to 1.0, follow
+project, scripts that change) and stops for the go-ahead. It never runs with a milestone open. A project with `language: "en"` writes the `estado.md` marker as
+`<!-- evidence required from here -->` and its heading as `## Where to continue` (Spanish: `<!-- evidencia obligatoria
+desde aquí -->`, `## Por dónde continuar`). From 0.6 to 1.0, follow
 `docs/migration-0.6-to-1.0.md` of the cuadrilla repository. The rule: anything that needs a code change outside
 `.coordinacion/` and `docs/` goes in the first task of the next milestone, never in the update branch, where it would
 be code after the close. The update branch holds only the installer's output plus edits under `.coordinacion/` and
@@ -93,3 +100,12 @@ be code after the close. The update branch holds only the installer's output plu
 stay as they were whenever the project's tests, Makefile, CI or hooks depend on them. The first task points them,
 with that code, at `.coordinacion/scripts/run-with-deadline.mjs`, removes the own `run-with-deadline` and the guards
 the new ones replace, and closes through `task-close`, judged with the merged tree's check command.
+
+## The adapter of opencode and Codex (once per machine and tool)
+
+These tools find the method as Agent Skills in `~/.agents/skills`. From a clone of cuadrilla, run
+`node <cuadrilla>/scripts/adapter-install.mjs --tool opencode|codex [--dry-run]` once per machine and tool, and again
+after every update of the clone. It links the `cuadrilla` and `stack-*` skills (and `impeccable` if installed), writes
+the `cuadrilla-init` and `cuadrilla-siguiente` skills, and adds the opencode commands or the Codex rules file. It
+refreshes its own links after an update or a moved clone and never touches a file or link it did not write: it reports
+it and exits 1. `doctor` warns when the adapter is missing.

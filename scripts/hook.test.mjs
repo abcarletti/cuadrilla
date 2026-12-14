@@ -12,6 +12,7 @@ import { codeHash } from './lib/runs.mjs'
 import { HOOK_LINE, ensureHookLine } from './lib/hooks.mjs'
 import { GITIGNORE_ENTRIES } from './lib/install-plan.mjs'
 import { mergeTree } from './merge-check-guard.mjs'
+import './lib/test-git-env.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const templates = path.join(here, '..', 'templates', 'hooks')
@@ -301,4 +302,27 @@ test('pre-commit lets the installer commit through with no milestone open, and n
   // A managed path without a change of the lock is code too.
   const alone = s.commit('.gitignore', 'y\n', 'chore: ignore')
   assert.equal(alone.status, 1, alone.stderr)
+})
+
+test('pre-commit lets the installer\'s opencode.json through with no milestone open, judged on the index (D11)', async t => {
+  const { projectPatch } = await import('./lib/opencode.mjs')
+  const s = sandbox(t)
+  const good = `${JSON.stringify(projectPatch(null, { ui: true }).config, null, 2)}\n`
+  const loose = `${JSON.stringify({ ...JSON.parse(good), permission: { bash: 'allow' } }, null, 2)}\n`
+  let n = 0
+  // Stages the lock and `staged` as opencode.json, then leaves `onDisk` in the working tree.
+  const lockCommit = (staged, onDisk) => {
+    s.write('.coordinacion/cuadrilla-lock.json', `${JSON.stringify({ version: '1.0.0', files: {}, n: n++ })}\n`)
+    s.write('opencode.json', staged)
+    s.ok('add', '-A')
+    s.write('opencode.json', onDisk)
+    const r = s.git('commit', '-q', '-m', 'chore: update cuadrilla')
+    if (r.status !== 0) s.ok('reset', '-q', '--hard')
+    return r
+  }
+  const refused = lockCommit(loose, good)
+  assert.equal(refused.status, 1, 'a permission key in the index is code, whatever the working tree says')
+  assert.match(refused.stderr, /opencode\.json/)
+  const installer = lockCommit(good, loose)
+  assert.equal(installer.status, 0, installer.stderr)
 })

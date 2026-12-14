@@ -7,9 +7,12 @@
 //   executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m> --level <n> --type <type>
 //                        [--of <id>] [--status open|green|red|env-fault] [--first-try true|false]
 //                        [--findings high=N,medium=N,low=N] [--minutes N] [--cost-usd N] [--reason "<text>"]
+//                        [--branch <branch>] [--worktree <absolute path>]
+//   executors.mjs probe [--executor <id>] [--json]
 //   executors.mjs command --executor <id> --level <n> --brief <absolute path>
 // The registry is `executors.json` in CUADRILLA_CONFIG_DIR, $XDG_CONFIG_HOME/cuadrilla or ~/.config/cuadrilla. `pick` and
-// `record` work on the main tree of the repository (`.coordinacion/asignaciones.jsonl`), even from a worktree.
+// `record` work on the main tree of the repository (`.coordinacion/asignaciones.jsonl`), even from a worktree. For an
+// opencode executor, `pick --brief` and `command` also write the worker's permissions file into the main tree (D17).
 // Exit: 0 ok, 1 the policy refuses or nothing fits, 2 usage or state error.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -18,8 +21,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { CONFIG_FILE, EXECUTOR_ROLES, EXECUTOR_TYPES, loadConfig } from './lib/config.mjs'
-import { effortOf, fillCommand, normalizeLevel, pick } from './lib/dispatch.mjs'
-import { KNOWN_BINARIES, proposalsFor } from './lib/executors-known.mjs'
+import { binaryOf, commandTokens, effortOf, fillCommand, isOpencodeExecutor, normalizeLevel, pick } from './lib/dispatch.mjs'
+import { KNOWN_BINARIES, OPENCODE_TESTED, OPENCODE_WORKER_PREFIX, proposalsFor } from './lib/executors-known.mjs'
+import { rulesetProblems, skillDirs, writeWorkerConfig } from './lib/opencode.mjs'
 import { loadRegistry, mergeDetected, readHistory, registryPath, saveRegistry, writeHistory } from './lib/registry.mjs'
 
 export const HISTORY_FILE = '.coordinacion/asignaciones.jsonl'
@@ -132,14 +136,166 @@ function list(args) {
   for (const id of ids) {
     const e = reg.executors[id]
     const levels = Object.entries(e.levels ?? {}).map(([k, v]) => `${k}=${v}`).join(' ') || '(no levels)'
-    process.stdout.write(`${id}  ${e.billing ?? '?'}  ${e.provider ?? '?'}  ${e.status ?? '?'}${e.missing ? '  MISSING' : ''}  ${levels}\n`)
+    process.stdout.write(`${id}  ${e.billing ?? '?'}  ${e.provider ?? '?'}  ${e.status ?? '?'}${e.missing ? '  MISSING' : ''}${e.probed ? (e.probed.ok ? '  probed ok' : '  probed FAILED') : ''}  ${levels}\n`)
   }
   return 0
+}
+
+const EDIT_LIMIT = 'edit rows are not proven: opencode may match edit paths relative to the worktree; the brief hash check of the real run is the proof'
+
+const firstLine = text => String(text ?? '').split('\n')[0].trim()
+
+// The provider an opencode executor lists models under: `--model <provider>/{model}` in its command, else its id.
+function opencodeProvider(id, command) {
+  return /--model\s+([^\s/]+)\/\{model\}/.exec(command ?? '')?.[1] ?? id.replace(/^opencode-/, '')
+}
+
+// Resolves the worker's rules with `opencode debug agent build`, run through the executor's own command in a scratch
+// repository and one of its worktrees (D17); returns { problems } or { problem }.
+function probeWorkerRules(id, executor, notes) {
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-probe-')))
+  try {
+    const main = path.join(scratch, 'main')
+    const worktree = path.join(scratch, 'worktree')
+    fs.mkdirSync(main)
+    const git = args => spawnSync('git', args, { cwd: main, encoding: 'utf8' })
+    git(['init', '-q'])
+    git(['-c', 'user.name=probe', '-c', 'user.email=probe@localhost', 'commit', '-q', '--allow-empty', '-m', 'probe'])
+    const added = git(['worktree', 'add', '-q', '-b', 'probe', worktree])
+    if (added.status !== 0) return { problem: `opencode did not resolve the worker config (could not make a scratch worktree: ${firstLine(added.stderr)})` }
+    writeWorkerConfig(main, { home: os.homedir() })
+    const model = Object.values(executor.levels ?? {})[0] ?? 'probe'
+    const filled = fillCommand(executor.command ?? '', { model, effort: 'medium', brief: path.join(main, '.coordinacion/encargos/probe.md'), main })
+    const swapped = filled.replace(/\bopencode\s+--model\s+\S+\s+--prompt\s+"[^"]*"\s*$/, 'opencode debug agent build')
+    if (swapped === filled) return { problem: `opencode did not resolve the worker config (the command of ${id} does not end in opencode --model <m> --prompt "<text>")` }
+    const result = spawnSync('sh', ['-c', swapped], { cwd: worktree, encoding: 'utf8', timeout: 60_000, env: process.env })
+    const lines = (result.stdout ?? '').split('\n')
+    const start = lines.findIndex(line => line.startsWith('{'))
+    let parsed = null
+    if (result.status === 0 && start >= 0) {
+      try {
+        parsed = JSON.parse(lines.slice(start).join('\n'))
+      } catch {
+        // reported below
+      }
+    }
+    if (!parsed || !Array.isArray(parsed.permission)) {
+      return { problem: `opencode did not resolve the worker config (${firstLine(result.stderr) || 'no JSON from opencode debug agent build'})` }
+    }
+    const problems = rulesetProblems(parsed.permission, { main, worktree, skillDirs: skillDirs(os.homedir()) })
+    notes.push(EDIT_LIMIT)
+    return { problems }
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+// Checks one executor without calling a model; returns { version, problems, notes }.
+function probeExecutor(id, executor) {
+  const problems = []
+  const notes = []
+  const opencode = isOpencodeExecutor(id, executor)
+  const command = executor.command ?? ''
+  const binary = opencode ? 'opencode' : binaryOf(commandTokens(command))
+  const found = binary ? which(binary) : null
+  if (!found) {
+    problems.push(`${binary ?? 'binary'} not found on PATH`)
+    return { version: null, problems, notes }
+  }
+  const run = spawnSync(found, ['--version'], { encoding: 'utf8', timeout: 20_000 })
+  let version = null
+  if (run.status !== 0) problems.push(`${binary} --version failed (${run.error?.code === 'ETIMEDOUT' ? 'timed out after 20 s' : `exit ${run.status}`})`)
+  else version = firstLine(run.stdout) || null
+  if (!command.includes('{brief}')) problems.push('the command has no {brief}')
+  const hasLevels = Object.keys(executor.levels ?? {}).length > 0
+  if (hasLevels !== command.includes('{model}')) problems.push(hasLevels ? 'the command has no {model} but the executor has levels' : 'the command has {model} but the executor has no levels')
+  if (!opencode) {
+    notes.push('models not listed by this tool')
+    return { version, problems, notes }
+  }
+  if (!command.startsWith(OPENCODE_WORKER_PREFIX)) problems.push('the command does not start with the opencode worker prefix (D17)')
+  const numbers = text => /(\d+)\.(\d+)/.exec(text ?? '')?.slice(1, 3).map(Number)
+  const seen = numbers(version)
+  const tested = numbers(OPENCODE_TESTED)
+  if (seen) {
+    if (seen[0] < tested[0] || (seen[0] === tested[0] && seen[1] < tested[1])) problems.push(`opencode ${version} is older than tested (${OPENCODE_TESTED})`)
+    else if (seen[0] > tested[0] || seen[1] > tested[1]) notes.push(`newer than tested (${OPENCODE_TESTED})`)
+  }
+  if (hasLevels) {
+    const provider = opencodeProvider(id, command)
+    const listed = spawnSync(found, ['models', provider], { encoding: 'utf8', timeout: 60_000 })
+    const names = new Set((listed.stdout ?? '').split('\n').map(l => l.trim()))
+    if (listed.status !== 0) problems.push(`opencode models ${provider} failed (${firstLine(listed.stderr)})`)
+    else {
+      for (const model of Object.values(executor.levels)) {
+        if (!names.has(`${provider}/${model}`)) problems.push(`opencode models ${provider} does not list ${provider}/${model}`)
+      }
+    }
+  }
+  if (command.startsWith(OPENCODE_WORKER_PREFIX)) {
+    try {
+      const rules = probeWorkerRules(id, executor, notes)
+      problems.push(...(rules.problem ? [rules.problem] : rules.problems))
+    } catch (error) {
+      problems.push(`opencode did not resolve the worker config (${error.message})`)
+    }
+  }
+  return { version, problems, notes }
+}
+
+function probe(args) {
+  const values = parse(args, { executor: { type: 'string' }, json: { type: 'boolean', default: false } })
+  const reg = registry()
+  if (values.executor !== undefined && !reg.executors[values.executor]) throw usage(`unknown executor ${values.executor}; run executors.mjs list`)
+  const ids = Object.keys(reg.executors).sort().filter(id => (values.executor ? id === values.executor : !reg.executors[id].missing))
+  const results = {}
+  for (const id of ids) {
+    const { version, problems, notes } = probeExecutor(id, reg.executors[id])
+    results[id] = { at: new Date().toISOString(), version, ok: problems.length === 0, problems, notes }
+    reg.executors[id].probed = results[id]
+  }
+  if (ids.length > 0) saveRegistry(registryPath(), reg)
+  if (values.json) {
+    process.stdout.write(`${JSON.stringify(results, null, 2)}\n`)
+  } else {
+    for (const id of ids) {
+      const r = results[id]
+      process.stdout.write(r.ok ? `${`ok ${id} ${r.version ?? ''}`.trimEnd()}\n` : `fail ${id}: ${r.problems.join('; ')}\n`)
+      for (const note of r.notes) process.stdout.write(`note ${id}: ${note}\n`)
+    }
+    if (ids.length === 0) process.stdout.write(`no executors to probe in ${registryPath()}; run executors.mjs detect\n`)
+  }
+  return ids.every(id => results[id].ok) ? 0 : 1
+}
+
+// Writes the opencode worker's permissions file into the main tree (D17).
+function writeWorker(root) {
+  try {
+    writeWorkerConfig(root, { home: os.homedir() })
+  } catch (error) {
+    throw usage(`${error.message}\nnext: fix the main tree's opencode.json, then launch again`)
+  }
 }
 
 function checkRoleType(values) {
   if (!EXECUTOR_ROLES.includes(values.role)) throw usage(`--role must be one of ${EXECUTOR_ROLES.join(', ')}`)
   if (!EXECUTOR_TYPES.includes(values.type)) throw usage(`--type must be one of ${EXECUTOR_TYPES.join(', ')}`)
+}
+
+// A passing probe stops counting once its tool reports another version (an update): in memory only, `pick` then leaves
+// the executor out until `executors.mjs probe` runs again.
+function expireStaleProbes(reg) {
+  for (const [id, executor] of Object.entries(reg.executors)) {
+    if (executor.probed?.ok !== true || executor.missing) continue
+    const binary = isOpencodeExecutor(id, executor) ? 'opencode' : binaryOf(commandTokens(executor.command))
+    const found = binary ? which(binary) : null
+    if (!found) continue
+    const run = spawnSync(found, ['--version'], { encoding: 'utf8', timeout: 20_000 })
+    const version = run.status === 0 ? firstLine(run.stdout) || null : null
+    if (version !== (executor.probed.version ?? null)) {
+      executor.probed = { ...executor.probed, ok: false, problems: [`probed on ${executor.probed.version ?? 'unknown'}, now ${version ?? 'unknown'}`] }
+    }
+  }
 }
 
 function pickCommand(args) {
@@ -152,11 +308,13 @@ function pickCommand(args) {
   checkRoleType(values)
   if (values.role !== 'auditor') required(values, ['level'])
   const root = mainTree()
+  const reg = registry()
+  expireStaleProbes(reg)
   let result
   try {
-    result = pick(registry(), {
+    result = pick(reg, {
       role: values.role, level: values.level, type: values.type, milestone: values.milestone, task: values.task,
-      implementedBy: values['implemented-by'], brief: values.brief, override: values.override,
+      implementedBy: values['implemented-by'], brief: values.brief, main: root, override: values.override,
     }, history(root), projectSettings(root))
   } catch (error) {
     if (error instanceof UsageError) throw error
@@ -166,6 +324,7 @@ function pickCommand(args) {
     process.stderr.write(`next: ${result.next}\n`)
     return 1
   }
+  if (values.brief && isOpencodeExecutor(result.executor, reg.executors[result.executor])) writeWorker(root)
   if (values.json) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
   } else {
@@ -222,7 +381,7 @@ function record(args) {
     milestone: { type: 'string' }, task: { type: 'string' }, role: { type: 'string' }, executor: { type: 'string' },
     model: { type: 'string' }, level: { type: 'string' }, type: { type: 'string' }, of: { type: 'string' },
     status: { type: 'string' }, 'first-try': { type: 'string' }, findings: { type: 'string' }, minutes: { type: 'string' },
-    'cost-usd': { type: 'string' }, reason: { type: 'string' },
+    'cost-usd': { type: 'string' }, reason: { type: 'string' }, branch: { type: 'string' }, worktree: { type: 'string' },
   })
   required(values, ['milestone', 'task', 'role', 'executor', 'model', 'level', 'type'])
   checkRoleType(values)
@@ -241,6 +400,11 @@ function record(args) {
   if (values.minutes !== undefined) fields.minutes = nonNegative('minutes', values.minutes)
   if (values['cost-usd'] !== undefined) fields.costUsd = nonNegative('cost-usd', values['cost-usd'])
   if (values.reason !== undefined) fields.reason = values.reason
+  if (values.branch !== undefined) fields.branch = values.branch
+  if (values.worktree !== undefined) {
+    if (!path.isAbsolute(values.worktree)) throw usage(`--worktree must be an absolute path: ${values.worktree}`)
+    fields.worktree = values.worktree
+  }
 
   const file = path.join(mainTree(), HISTORY_FILE)
   withLock(file, () => {
@@ -253,7 +417,7 @@ function record(args) {
     const key = { milestone: values.milestone, task: values.task, role: values.role }
     const index = lines.findIndex(l => l.milestone === key.milestone && l.task === key.task && l.role === key.role)
     const at = new Date().toISOString()
-    if (index === -1) lines.push({ ...key, ...fields, status: fields.status ?? 'open', at })
+    if (index === -1) lines.push({ ...key, ...fields, status: fields.status ?? 'open', openedAt: at, at })
     else lines[index] = { ...lines[index], ...fields, at }
     writeHistory(file, lines)
   })
@@ -268,6 +432,11 @@ function commandCommand(args) {
   if (!level) throw usage(`--level must be light|medium|strong|max (or ligero|medio|fuerte|maximo): ${values.level}`)
   const executor = registry().executors[values.executor]
   if (!executor) throw usage(`unknown executor ${values.executor}; run executors.mjs list`)
+  const opencode = isOpencodeExecutor(values.executor, executor)
+  // D17: without its prefix, an opencode worker would run with the project's permissions.
+  if (opencode && !(executor.command ?? '').startsWith(OPENCODE_WORKER_PREFIX)) {
+    throw usage(`executors.mjs: the command of ${values.executor} does not start with the opencode worker prefix\nnext: run executors.mjs detect, or start its command with the worker prefix (D17)`)
+  }
   // D12: an experimental executor only runs when the project names it, as in `pick`.
   if (executor.status === 'experimental') {
     const allowed = projectSettings(mainTree()).executors?.allowed
@@ -280,15 +449,20 @@ function commandCommand(args) {
     process.stderr.write(`next: ${values.executor} has no level ${level}; pick another level or executor\n`)
     return 1
   }
+  // `{main}` and the worker file need the main tree; other commands also run outside a repository.
+  const root = opencode || (executor.command ?? '').includes('{main}') ? mainTree() : undefined
+  let command
   try {
-    process.stdout.write(`${fillCommand(executor.command ?? '', { model, effort: effortOf(level), brief: values.brief })}\n`)
+    command = fillCommand(executor.command ?? '', { model, effort: effortOf(level), brief: values.brief, main: root })
   } catch (error) {
     throw usage(error.message)
   }
+  if (opencode) writeWorker(root)
+  process.stdout.write(`${command}\n`)
   return 0
 }
 
-const COMMANDS = { detect, list, pick: pickCommand, record, command: commandCommand }
+const COMMANDS = { detect, list, pick: pickCommand, record, command: commandCommand, probe }
 
 export function main(argv) {
   const [name, ...rest] = argv

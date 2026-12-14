@@ -6,7 +6,7 @@ import path from 'node:path'
 import { LIMITS_DEFAULTS } from './config.mjs'
 
 // Scripts that only the installer and the plugin's own maintenance use: they are not copied into a project (D3).
-export const INSTALL_ONLY = ['install.mjs', 'doctor.mjs', 'version.mjs', 'lib/install-plan.mjs', 'lib/hooks.mjs', 'lib/claude-code.mjs']
+export const INSTALL_ONLY = ['install.mjs', 'adapter-install.mjs', 'doctor.mjs', 'version.mjs', 'lib/install-plan.mjs', 'lib/hooks.mjs', 'lib/claude-code.mjs']
 
 // Scripts a version stopped shipping, keyed by that version: an update from an older version deletes them from
 // `.coordinacion/scripts/`. Nothing else is ever deleted there.
@@ -45,11 +45,11 @@ export const HASHES_0_6_0 = {
 
 export const sha256 = content => crypto.createHash('sha256').update(content).digest('hex')
 
-// The scripts to copy, relative to `scriptsDir`: every `*.mjs` of it and of `lib/`, minus tests and INSTALL_ONLY.
+// The scripts to copy, relative to `scriptsDir`: every `*.mjs` of it and of `lib/`, minus tests, test helpers (`test-*.mjs`) and INSTALL_ONLY.
 export function installableScripts(scriptsDir) {
   const list = dir => (fs.existsSync(path.join(scriptsDir, dir)) ? fs.readdirSync(path.join(scriptsDir, dir)) : []).map(f => (dir ? `${dir}/${f}` : f))
   return [...list(''), ...list('lib')]
-    .filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && !INSTALL_ONLY.includes(f))
+    .filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && !path.basename(f).startsWith('test-') && !INSTALL_ONLY.includes(f))
     .sort()
 }
 
@@ -99,6 +99,8 @@ const ADDITIONS = [
   ['commands', 'cleanCheck', null],
   ['commands', 'e2eTask', null],
   ['closing', 'quietPatterns', []],
+  ['closing', 'repeatLoad', null],
+  ['closing', 'adverseClock', null],
 ]
 
 // Adds the keys of ADDITIONS that are missing (at the end of their object; a missing parent object is left missing,

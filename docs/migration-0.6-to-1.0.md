@@ -36,6 +36,8 @@ Run `/cuadrilla:init --update`. It runs `doctor`, reports a «Versions» section
   tells you the line to add, then you rerun with `--skip-hooks`;
 - adds the missing keys to `cuadrilla.json` without changing any value, and writes `cuadrilla-lock.json`;
 - adds `asignaciones.jsonl`, `ATENCION.md` and `encargos/` of `.coordinacion/` to `.gitignore`;
+- adds the cuadrilla method block to `AGENTS.md` (between its markers; `--update` adds it). It is installer output and
+  exempt like the hook lines;
 - writes no `.claude/settings.json` (the denied list is in the executors' launch command), and sets
   `branch.<base>.mergeoptions = --no-ff`, so every merge into the base passes through `pre-merge-commit`. From then on,
   update the base from a remote with `git pull --ff-only` (or `--rebase`): a plain `git pull` that cannot
@@ -51,10 +53,13 @@ need a green check on the base's code.)
 **The rule: anything that needs a code change outside `.coordinacion/` and `docs/` goes in the first task of the next
 milestone.** The update branch holds only the installer's output plus edits under `.coordinacion/` and `docs/` that
 need no code change to stay green. After a close, any other path counts as code after the close and blocks the next
-opening (`evidence-check`, `open-milestone`): the installer's own changes (the hook lines, the `.gitignore` entries)
-are recognised line by line and exempt, nothing else is. Those edits may go in the installer's commit itself (they are
+opening (`evidence-check`, `open-milestone`): the installer's own output (the hook lines, the `.gitignore` entries and
+the `AGENTS.md` method block) is recognised line by line and exempt, nothing else is. Those edits may go in the installer's commit itself (they are
 not code), as long as that commit touches no other code path; one project file in it makes the whole commit code.
 
+0. **Projects with `language: "en"`.** Change `estado.md`: the marker `<!-- evidencia obligatoria desde aquí -->` becomes
+   `<!-- evidence required from here -->` and the heading `## Por dónde continuar` becomes `## Where to continue`.
+   Without it `evidence-check`, `task-done` and `--update` refuse.
 1. **Plans: models become levels.** In any plan still to be run: `opus` → `strong`, `sonnet` → `medium`,
    `haiku` → `light`. Plans name a level and a type, never a tool or a model.
 2. **Refresh `tests.expectedSkips`.** Run `node .coordinacion/scripts/skip-check.mjs --print` and put its output in
@@ -77,7 +82,8 @@ not code), as long as that commit touches no other code path; one project file i
 `install.mjs --update` with 1.0.0-alpha.3, then redo only the edits above.
 
 Then commit the update branch, run `node .coordinacion/scripts/run.mjs check` in the worktree, merge with your
-go-ahead and run `doctor` again. Sessions cannot push (the denied list): the owner or the lead pushes by hand.
+go-ahead and run `doctor` again. Jumping straight from 0.6 also means the items under "From 1.0.0-alpha.1" below
+(the `closing` keys, `redRules: 3`, the opencode and Codex adapters) apply to you. Sessions should not push (the denied list is best effort, not a sandbox): the owner or the lead pushes by hand.
 
 ## First task of the next milestone, once it is open
 
@@ -123,3 +129,27 @@ changes it: a branch that changes `commands.check` sets its own bar, so its revi
   `scripts/pendientes-check.mjs`, `scripts/quiet-check.mjs`, `scripts/run-with-deadline.mjs` and
   `scripts/task-close.sh`, with their tests and Makefile targets, and drop `caffeinate` from `ignoreBinaries` in
   `knip.jsonc` if nothing else calls it. Close it with `task-close` and a green `run.mjs check` of the new command.
+
+## From 1.0.0-alpha.1
+
+A project already on alpha.1 updates with `/cuadrilla:init --update` (no milestone open), under the same rule as above:
+the update branch holds the installer's output plus `.coordinacion/` and `docs/` edits, and anything that needs code
+outside them goes in the first task of the next milestone. What changes:
+
+- **Two new `closing` keys**, `repeatLoad` and `adverseClock`, which `--update` adds as `null`. Nothing changes until you
+  set them: `repeatLoad` is a command that keeps the machine busy while `js` and `playwright` test repetitions run, and
+  `adverseClock` is `{ command, clocks: [{ at, tz }] }`, run once per clock with `CUADRILLA_CLOCK` and `TZ` set. The
+  project reads them in its test setup, which is project code: wire it in the first task. See `method/coordination.md`.
+- **`redRules: 3`.** A closing now writes `redRules: 3` (and the `repeatLoad` it was judged with) in its evidence. Closes
+  already written keep the rules they were judged under; only closes made after the update use the load rule.
+- **opencode and Codex adapters.** Run `node <clone>/scripts/adapter-install.mjs --tool opencode` (or `--tool codex`)
+  once per machine and tool, from a `git clone` of cuadrilla, and restart the tool; run `executors.mjs detect` and
+  `probe` afterwards. Both stay `experimental`: `pick` leaves them out unless `executors.allowed` names them.
+- **`install.mjs --opencode [--ui]`** adds `$schema` (and the Playwright MCP server with `--ui`) to the project's
+  `opencode.json`, and the installer's commit may include it (the exemption covers only those lines).
+- **A method block in `AGENTS.md`.** If the project has an `AGENTS.md`, the installer adds a block between two markers
+  that points to the method, in the language of `cuadrilla.json`. Edit outside the markers only.
+- **`executors.mjs record --branch --worktree`.** Record the implementer's and reviewer's assignments with the task
+  branch and its worktree path, so `measure.mjs` can attribute their sessions. `dispatch.md` asks for it.
+- **New commands:** `executors.mjs probe`, `measure.mjs`, and `docs/reference/cli.md` lists every script. Projects set to
+  `language: "en"` over the Spanish templates: see step 0 above.

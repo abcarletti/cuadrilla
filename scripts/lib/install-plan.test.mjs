@@ -29,13 +29,17 @@ test('installableScripts lists every script and lib minus tests and INSTALL_ONLY
   assert.ok(files.includes('executors.mjs'))
   assert.ok(files.includes('lib/lock.mjs'))
   assert.ok(files.includes('lib/executors-known.mjs'))
+  // installer-commit.mjs judges AGENTS.md and opencode.json in the project with these two (D11).
+  assert.ok(files.includes('lib/agents-md.mjs'))
+  assert.ok(files.includes('lib/opencode.mjs'))
   for (const file of INSTALL_ONLY) assert.ok(!files.includes(file), file)
+  assert.ok(!files.includes('lib/test-git-env.mjs'))
   assert.ok(files.every(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs')))
   assert.deepEqual(files, [...files].sort())
 })
 
-test('INSTALL_ONLY is the list of decision D3', () => {
-  assert.deepEqual([...INSTALL_ONLY].sort(), ['doctor.mjs', 'install.mjs', 'lib/claude-code.mjs', 'lib/hooks.mjs', 'lib/install-plan.mjs', 'version.mjs'])
+test('INSTALL_ONLY is the list of decision D3, plus the adapter installer (D18)', () => {
+  assert.deepEqual([...INSTALL_ONLY].sort(), ['adapter-install.mjs', 'doctor.mjs', 'install.mjs', 'lib/claude-code.mjs', 'lib/hooks.mjs', 'lib/install-plan.mjs', 'version.mjs'])
 })
 
 test('every relative import of an installed script resolves to another installed script', () => {
@@ -99,7 +103,7 @@ test('addMissingKeys adds only the missing keys at the end of their object and s
   const { config: out, added, changed } = addMissingKeys(config, '1.0.0-alpha.1')
   assert.deepEqual(config, before, 'the input is not mutated')
   assert.equal(changed, true)
-  assert.deepEqual(added, ['language', 'limits', 'executors', 'commands.quietCheck', 'commands.cleanCheck', 'commands.e2eTask', 'closing.quietPatterns'])
+  assert.deepEqual(added, ['language', 'limits', 'executors', 'commands.quietCheck', 'commands.cleanCheck', 'commands.e2eTask', 'closing.quietPatterns', 'closing.repeatLoad', 'closing.adverseClock'])
   assert.deepEqual(Object.keys(out), ['version', 'cuadrillaVersion', 'areas', 'commands', 'closing', 'heartbeat', 'language', 'limits', 'executors'])
   assert.deepEqual(Object.keys(out.commands), ['check', 'e2e', 'stress', 'quietCheck', 'cleanCheck', 'e2eTask'])
   assert.equal(out.cuadrillaVersion, '1.0.0-alpha.1')
@@ -107,7 +111,7 @@ test('addMissingKeys adds only the missing keys at the end of their object and s
   assert.deepEqual(out.limits, { reviewRounds: 3, attempts: 2 })
   assert.deepEqual(out.executors, { allowed: null, prefer: {} })
   assert.equal(out.commands.quietCheck, null)
-  assert.deepEqual(out.closing, { minGreenRuns: 21, quietPatterns: [] })
+  assert.deepEqual(out.closing, { minGreenRuns: 21, quietPatterns: [], repeatLoad: null, adverseClock: null })
   assert.deepEqual(out.heartbeat, { everyMinutes: 5 })
 })
 
@@ -117,7 +121,7 @@ test('addMissingKeys never changes an existing value and reports no change when 
     cuadrillaVersion: '1.0.0-alpha.1',
     language: 'en',
     commands: { check: 'x', quietCheck: 'q', cleanCheck: null, e2eTask: null },
-    closing: { quietPatterns: ['vite'] },
+    closing: { quietPatterns: ['vite'], repeatLoad: null, adverseClock: null },
     limits: { reviewRounds: 5 },
     executors: { allowed: ['a'] },
   }

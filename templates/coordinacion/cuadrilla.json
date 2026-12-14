@@ -18,7 +18,9 @@
     "recordEnv": [],
     "envFiles": [".env"],
     "versions": { "node": "node --version", "git": "git --version" },
-    "quietPatterns": []
+    "quietPatterns": [],
+    "repeatLoad": null,
+    "adverseClock": null
   },
   "repeat": { "go": null, "js": null, "node": null, "playwright": null },
   "tests": { "expectedSkips": {} },

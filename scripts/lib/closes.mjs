@@ -191,7 +191,9 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     if (evidence.e2e && evidence.e2e.pending === undefined) cites.push({ kind: 'e2e', id: evidence.e2e.runId })
     if (withStress) for (const id of Array.isArray(evidence.stress.runIds) ? evidence.stress.runIds : [undefined]) cites.push({ kind: 'stress', id })
     for (const repeat of Array.isArray(runs.repeats) ? runs.repeats : []) cites.push({ kind: 'repeat', id: repeat?.runId, repeat })
-    for (const { kind, id, repeat } of cites) {
+    if (evidence.clocks !== undefined) for (const clock of Array.isArray(evidence.clocks) ? evidence.clocks : [undefined]) cites.push({ kind: 'clock', id: clock?.runId, clock })
+    if (cfg.closing.adverseClock && evidence.clocks === undefined) problem('el cuadrilla.json del commit del cierre tiene closing.adverseClock y la evidencia no trae clocks')
+    for (const { kind, id, repeat, clock } of cites) {
       const found = before.find(r => r.id === id)
       const same =
         found !== undefined &&
@@ -200,7 +202,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
         found.dirty === false &&
         !(kind === 'e2e' && found.suspect === true) &&
         found.code === evidence.code &&
-        (kind === 'repeat' ? found.target === repeat.id && found.times === repeat.times && found.passes === repeat.passes && found.command === repeat.command : found.command === cfg.commands[kind])
+        (kind === 'repeat' ? found.target === repeat.id && found.times === repeat.times && found.passes === repeat.passes && found.command === repeat.command : kind === 'clock' ? found.command === cfg.closing.adverseClock?.command && found.clock?.at === clock?.at && found.clock?.tz === clock?.tz : found.command === cfg.commands[kind])
       if (!same) problem(`el cierre cita la ejecución ${id}, que no está en la memoria así (${kind} en verde, limpio y con ${kind === 'repeat' ? 'la prueba y las pasadas que dice' : 'el comando configurado'} sobre el código del cierre)`)
     }
 
@@ -211,7 +213,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
     const unexplained = unexplainedReds(before, evidence.code)
     if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)
-    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor, rules: evidence.redRules ?? 1 })
+    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor, rules: evidence.redRules ?? 1, repeatLoad: (evidence.redRules ?? 1) >= 3 ? evidence.repeatLoad ?? null : null })
     for (const { run, missing, block, flaky } of unresolved) {
       if (block) {
         // Un commit podado ya no se puede comparar: es una nota, no un cierre en rojo para siempre.

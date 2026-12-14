@@ -8,25 +8,33 @@
 //   2. copies `templates/hooks/*` to `.coordinacion/hooks/` and links them (D6): into the project's own hooks with one
 //      marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops (`--skip-hooks` skips this step);
 //   3. adds the machine-state files to `.gitignore`;
+//      (a new setup takes `--language es|en`, default es: it copies `templates/coordinacion/` or `templates/en/coordinacion/`)
 //   4. adds only the missing keys to `cuadrilla.json` and sets `cuadrillaVersion` (a new setup copies
 //      `templates/coordinacion/` without filling its gaps);
-//   5. writes `.coordinacion/cuadrilla-lock.json` with a sha256 per installed file and, under `managed` (for the record
-//      only), the versioned paths outside `.coordinacion/` it has touched (`.gitignore`, own hooks);
-//   6. sets `branch.<base>.mergeoptions` to `--no-ff`.
-// It writes no tool settings: what an executor may not do goes in its own command (D10, `executors-known.mjs`).
+//   5. if the project has an `AGENTS.md`, adds the method block in the language of `cuadrilla.json` (`agents-md.mjs`);
+//   6. with `--opencode`, adds `$schema` and, with `--ui`, the Playwright MCP server to the project's `opencode.json`
+//      (created if missing; `opencode.jsonc` or an `opencode.json` that is not JSON is left alone, reported, exit 1);
+//   7. writes `.coordinacion/cuadrilla-lock.json` with a sha256 per installed file and, under `managed` (for the record
+//      only), the versioned paths outside `.coordinacion/` it has touched (`.gitignore`, own hooks, `AGENTS.md`,
+//      `opencode.json`);
+//   8. sets `branch.<base>.mergeoptions` to `--no-ff`.
+// It writes no permissions: what an executor may not do goes in its own command (D10, D17, `executors-known.mjs`).
 // A file edited by hand (its hash differs from the previous lock, or from HASHES_0_6_0 without a lock) is kept and
 // reported, and the exit code is 1. Nothing is committed. `--dry-run` prints the plan and writes nothing.
 //
-// Usage: node scripts/install.mjs --project <dir> [--update] [--dry-run] [--json] [--skip-hooks]
-// Exit codes: 0 done, 1 done but some files were kept because they were edited by hand, 2 refused or usage error.
+// Usage: node scripts/install.mjs --project <dir> [--update] [--dry-run] [--json] [--skip-hooks] [--opencode [--ui]] [--language es|en]
+// Exit codes: 0 done, 1 done but some files were kept (edited by hand, or an opencode file it cannot edit), 2 refused
+// or usage error.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { METHOD_TEXT, ensureMethodBlock, methodBlock } from './lib/agents-md.mjs'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
 import { ESTADO, isCodePath, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
 import { HOOK_MARKER, HOOK_NAMES, ensureHookLine, shebangShell, unusedHookFolders } from './lib/hooks.mjs'
 import { hooksDirOf, isInstallerPath } from './lib/installer-commit.mjs'
+import { projectPatch } from './lib/opencode.mjs'
 import { GUARDED_PATHS } from './merge-check-guard.mjs'
 import {
   HASHES_0_6_0,
@@ -45,7 +53,7 @@ import {
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
 const PLUGIN = path.dirname(SCRIPTS)
 const TEMPLATES = path.join(PLUGIN, 'templates')
-const USAGE = 'usage: install.mjs --project <dir> [--update] [--dry-run] [--json] [--skip-hooks]'
+const USAGE = 'usage: install.mjs --project <dir> [--update] [--dry-run] [--json] [--skip-hooks] [--opencode [--ui]] [--language es|en]'
 const OWN_GUARDS = /merge-(?:lock|check)-guard/
 
 class Refusal extends Error {
@@ -68,7 +76,7 @@ function gitOrFail(cwd, ...args) {
 export const pluginVersion = () => JSON.parse(fs.readFileSync(path.join(PLUGIN, 'package.json'), 'utf8')).version
 
 function parseArgs(argv) {
-  const opts = { project: null, update: false, dryRun: false, json: false, skipHooks: false }
+  const opts = { project: null, update: false, dryRun: false, json: false, skipHooks: false, opencode: false, ui: false, language: null }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--project') {
@@ -78,9 +86,17 @@ function parseArgs(argv) {
     else if (arg === '--dry-run') opts.dryRun = true
     else if (arg === '--json') opts.json = true
     else if (arg === '--skip-hooks') opts.skipHooks = true
+    else if (arg === '--opencode') opts.opencode = true
+    else if (arg === '--ui') opts.ui = true
+    else if (arg === '--language') {
+      opts.language = argv[++i]
+      if (!Object.hasOwn(METHOD_TEXT, opts.language)) throw new Refusal(`--language must be ${Object.keys(METHOD_TEXT).join(' or ')}`, USAGE)
+    }
     else throw new Refusal(`unknown argument ${arg}`, USAGE)
   }
   if (!opts.project) throw new Refusal('--project is required', USAGE)
+  if (opts.update && opts.language !== null) throw new Refusal('--language only applies to a new setup', 'the language comes from .coordinacion/cuadrilla.json')
+  if (opts.ui && !opts.opencode) throw new Refusal('--ui needs --opencode (it adds the Playwright MCP server to opencode.json)', USAGE)
   return opts
 }
 
@@ -118,7 +134,7 @@ function gates(opts, version) {
     if (compareVersions(from, version) > 0) throw new Refusal(`the project has cuadrilla ${from}, newer than this ${version}`, 'update the cuadrilla plugin first')
     let entries
     try {
-      entries = statusEntries(linesAfterMarker(fs.readFileSync(path.join(main, ESTADO), 'utf8')), config.areas)
+      entries = statusEntries(linesAfterMarker(fs.readFileSync(path.join(main, ESTADO), 'utf8'), config.language), config.areas)
     } catch (error) {
       throw new Refusal(`cannot read the milestones of ${ESTADO} in the main tree: ${error.message}`, `fix ${ESTADO} and rerun`)
     }
@@ -194,6 +210,26 @@ function planCopy(top, rel, content, touched) {
   return { kind: 'replace', path: rel, hash, content }
 }
 
+// The project's opencode.json for the lead's and the owner's sessions (D17): add, update or keep (never edited).
+function opencodeActions(top, ui) {
+  if (fs.existsSync(path.join(top, 'opencode.jsonc'))) {
+    return [{ kind: 'keep', path: 'opencode.jsonc', reason: 'cuadrilla only edits opencode.json; add "$schema"' + (ui ? ' and mcp.playwright' : '') + ' to it by hand' }]
+  }
+  const text = readText(path.join(top, 'opencode.json'))
+  let current = null
+  if (text !== null) {
+    try {
+      current = JSON.parse(text)
+    } catch (error) {
+      return [{ kind: 'keep', path: 'opencode.json', reason: `not valid JSON (${error.message}); fix it and rerun` }]
+    }
+    if (current === null || typeof current !== 'object' || Array.isArray(current)) return [{ kind: 'keep', path: 'opencode.json', reason: 'not a JSON object; fix it and rerun' }]
+  }
+  const patch = projectPatch(current, { ui })
+  if (patch.added.length === 0) return []
+  return [{ kind: text === null ? 'add' : 'update', path: 'opencode.json', content: `${JSON.stringify(patch.config, null, 2)}\n`, detail: `add ${patch.added.join(', ')}` }]
+}
+
 export function plan(opts) {
   const version = pluginVersion()
   const { top, main, config, from, base } = gates(opts, version)
@@ -210,11 +246,13 @@ export function plan(opts) {
   const actions = []
   const warnings = []
 
-  // A new setup: `.coordinacion/` from the templates, only the files that are missing.
+  // A new setup: `.coordinacion/` from the templates of the chosen language, only the files that are missing.
+  const language = opts.language ?? 'es'
   if (!opts.update) {
     const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]))
-    for (const file of walk(path.join(TEMPLATES, 'coordinacion')).sort()) {
-      const rel = path.join('.coordinacion', path.relative(path.join(TEMPLATES, 'coordinacion'), file))
+    const source = path.join(TEMPLATES, ...(language === 'en' ? ['en'] : []), 'coordinacion')
+    for (const file of walk(source).sort()) {
+      const rel = path.join('.coordinacion', path.relative(source, file))
       if (rel === CONFIG_FILE || fs.existsSync(path.join(top, rel))) continue
       actions.push({ kind: 'add', path: rel, content: fs.readFileSync(file), template: true })
     }
@@ -241,7 +279,7 @@ export function plan(opts) {
 
   // cuadrilla.json: the existing file (update) or the template (new setup).
   const configFile = path.join(top, CONFIG_FILE)
-  const configSource = opts.update ? readJson(configFile) : readJson(path.join(TEMPLATES, 'coordinacion', 'cuadrilla.json'))
+  const configSource = opts.update ? readJson(configFile) : readJson(path.join(TEMPLATES, ...(language === 'en' ? ['en'] : []), 'coordinacion', 'cuadrilla.json'))
   const keys = addMissingKeys(configSource, version)
   if (keys.changed || !opts.update) {
     actions.push({ kind: opts.update ? 'update' : 'add', path: CONFIG_FILE, content: `${JSON.stringify(keys.config, null, 2)}\n`, detail: [keys.added.length ? `add ${keys.added.join(', ')}` : null, `cuadrillaVersion ${from ?? 'new'} -> ${version}`].filter(Boolean).join('; ') })
@@ -250,6 +288,15 @@ export function plan(opts) {
   const isIgnored = probe => spawnSync('git', ['check-ignore', '-q', '--no-index', probe], { cwd: top }).status === 0
   const gitignore = addGitignoreEntries(readText(path.join(top, '.gitignore')) ?? '', { isIgnored })
   if (gitignore.added.length) actions.push({ kind: 'update', path: '.gitignore', content: gitignore.text, detail: `add ${gitignore.added.join(', ')}` })
+
+  // AGENTS.md points to the method, in the project's language; the installer never creates it.
+  const agentsText = readText(path.join(top, 'AGENTS.md'))
+  if (agentsText !== null) {
+    const blockLanguage = Object.hasOwn(METHOD_TEXT, keys.config.language) ? keys.config.language : 'es'
+    const agents = ensureMethodBlock(agentsText, methodBlock(blockLanguage))
+    if (agents.changed) actions.push({ kind: 'update', path: 'AGENTS.md', content: agents.text, detail: `add the method block (${blockLanguage})` })
+  }
+  if (opts.opencode) actions.push(...opencodeActions(top, opts.ui))
 
   // The project's own hooks get the cuadrilla line.
   if (hooks.mode === 'own') {
@@ -327,7 +374,9 @@ function summary(p, kept) {
   if (same) lines.push(`  same    ${same} files already up to date`)
   for (const { key, value } of p.gitConfig) lines.push(`  git     config ${key} ${value}`)
   for (const w of p.warnings) lines.push(`  warning ${w}`)
-  if (kept.length) lines.push(`next: compare each kept file with ${SCRIPTS}/ and either merge your change upstream or delete the file and rerun`)
+  const opencode = kept.filter(p => p.startsWith('opencode.json'))
+  if (kept.length > opencode.length) lines.push(`next: compare each kept file with ${SCRIPTS}/ and either merge your change upstream or delete the file and rerun`)
+  if (opencode.length) lines.push(`next: fix ${opencode.join(', ')} as the keep line says, then rerun with --opencode`)
   return `${lines.join('\n')}\n`
 }
 

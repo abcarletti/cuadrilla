@@ -7,7 +7,8 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { claudeTemplate } from './lib/executors-known.mjs'
+import { OPENCODE_STATUS, OPENCODE_WORKER_PREFIX, claudeTemplate } from './lib/executors-known.mjs'
+import './lib/test-git-env.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 const INSTALL = path.join(scriptsDir, 'install.mjs')
@@ -129,16 +130,27 @@ test('the claude denials must be arguments of --disallowedTools, through env or 
   assert.equal(status('/opt/bin/claude-wrapper --model {model}').status, 'ok', 'another binary is not judged')
 })
 
-test('an opencode executor not marked experimental in an old registry: warn (D12)', t => {
+test('an opencode executor with another status than OPENCODE_STATUS, or without the worker prefix: warn (D12, D17)', t => {
   const { env, dir } = installed(t)
   const file = path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json')
-  const entry = status => ({ command: 'opencode --model x/{model} --prompt "Read and carry out {brief}"', levels: { light: 'm' }, status })
-  fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { 'opencode-x': entry('verified'), 'opencode-y': entry('experimental') } }))
-  const r = doctor(env, dir).by('registry')
+  const good = `${OPENCODE_WORKER_PREFIX}opencode --model x/{model} --prompt "Read and carry out {brief}"`
+  const entry = (status, command = good) => ({ command, levels: { light: 'm' }, status })
+  const other = OPENCODE_STATUS === 'verified' ? 'experimental' : 'verified'
+  const write = executors => fs.writeFileSync(file, JSON.stringify({ version: 1, executors }))
+  write({ 'opencode-y': entry(OPENCODE_STATUS) })
+  assert.equal(doctor(env, dir).by('registry').status, 'ok')
+  write({ 'opencode-x': entry(other), 'opencode-y': entry(OPENCODE_STATUS) })
+  let r = doctor(env, dir).by('registry')
   assert.equal(r.status, 'warn')
   assert.match(r.message, /opencode-x/)
   assert.doesNotMatch(r.message, /opencode-y/)
-  assert.match(r.next, /executors\.mjs detect/)
+  assert.equal(r.next, 'run node .coordinacion/scripts/executors.mjs detect')
+  write({ mine: entry(OPENCODE_STATUS, 'opencode --model x/{model} --prompt "Read and carry out {brief}"'), 'opencode-y': entry(OPENCODE_STATUS) })
+  r = doctor(env, dir).by('registry')
+  assert.equal(r.status, 'warn')
+  assert.match(r.message, /mine/)
+  assert.doesNotMatch(r.message, /opencode-y/)
+  assert.equal(r.next, 'run node .coordinacion/scripts/executors.mjs detect')
 })
 
 test('an invalid cuadrilla.json: fail and exit 1', t => {
@@ -256,4 +268,47 @@ test('a versioned hooks folder that core.hooksPath does not use: warn', t => {
   const r = doctor(env, dir)
   assert.equal(r.by('hooksfolder').status, 'warn')
   assert.match(r.by('hooksfolder').message, /\.githooks/)
+})
+
+test('adapter: only with opencode or codex on PATH; warn with the adapter-install line until it is installed', t => {
+  const { env: base, dir, home } = installed(t)
+  const env = { ...base, XDG_CONFIG_HOME: path.join(home, 'xdg-config'), CODEX_HOME: path.join(home, 'codex') }
+  assert.equal(doctor(env, dir).by('adapter'), undefined, 'no adapter check without the binaries')
+  const ADAPTER = path.join(scriptsDir, 'adapter-install.mjs')
+  for (const tool of ['opencode', 'codex']) {
+    fs.writeFileSync(path.join(home, 'bin', tool), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    const before = doctor(env, dir).by('adapter')
+    assert.equal(before.status, 'warn', tool)
+    assert.match(before.message, new RegExp(tool))
+    assert.equal(before.next, `from your git clone of cuadrilla: node <clone>/scripts/adapter-install.mjs --tool ${tool}`)
+    const r = spawnSync(process.execPath, [ADAPTER, '--tool', tool], { env, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(doctor(env, dir).by('adapter').status, 'ok', tool)
+  }
+  fs.rmSync(path.join(env.XDG_CONFIG_HOME, 'opencode', 'commands', 'cuadrilla-siguiente.md'))
+  const missing = doctor(env, dir).by('adapter')
+  assert.equal(missing.status, 'warn')
+  assert.match(missing.message, /cuadrilla-siguiente\.md/)
+  assert.match(missing.next, /--tool opencode$/)
+})
+
+test('adapter: a real cuadrilla folder of the owner or a broken link is not the adapter', t => {
+  const { env: base, dir, home } = installed(t)
+  const env = { ...base, XDG_CONFIG_HOME: path.join(home, 'xdg-config'), CODEX_HOME: path.join(home, 'codex') }
+  fs.writeFileSync(path.join(home, 'bin', 'opencode'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const r = spawnSync(process.execPath, [path.join(scriptsDir, 'adapter-install.mjs'), '--tool', 'opencode'], { env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stdout)
+  const link = path.join(home, '.agents', 'skills', 'cuadrilla')
+  fs.rmSync(link)
+  fs.mkdirSync(link)
+  fs.writeFileSync(path.join(link, 'SKILL.md'), 'mine\n')
+  const own = doctor(env, dir).by('adapter')
+  assert.equal(own.status, 'warn')
+  assert.match(own.message, /not a link/)
+  fs.rmSync(link, { recursive: true })
+  fs.symlinkSync(path.join(home, 'gone'), link)
+  const broken = doctor(env, dir).by('adapter')
+  assert.equal(broken.status, 'warn')
+  assert.match(broken.message, /broken/)
+  assert.match(broken.next, /<clone>\/scripts\/adapter-install\.mjs --tool opencode$/)
 })

@@ -457,6 +457,17 @@ test('rules of a close: without redRules a dirty red and a seed-less settle of a
   assert.match(rules2, /sr/)
 })
 
+test('rules of a close: a js red settled by a repeat without the load stays green under redRules 2 and fails under redRules 3 with repeatLoad', () => {
+  const red = run('jr', { ok: false, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: ['js:web:a.test.ts'] })
+  const settle = (over = {}) => run('rp', { kind: 'repeat', target: 'js:web:a.test.ts', times: 3, passes: 3, at: '2026-11-17T10:08:00.000Z', ...over })
+  const check = (evidence, repeatRun) => strict({ records: [red, repeatRun, ...goodRecords()], evidence }).problems.join('\n')
+  assert.equal(check({ redRules: 2 }, settle()), '')
+  assert.match(check({ redRules: 3, repeatLoad: 'sleep 600' }, settle()), /jr/)
+  assert.match(check({ redRules: 3, repeatLoad: 'sleep 600' }, settle({ load: 'sleep 600', loadEnded: true })), /jr/)
+  assert.equal(check({ redRules: 3, repeatLoad: 'sleep 600' }, settle({ load: 'sleep 600' })), '')
+  assert.equal(check({ redRules: 3, repeatLoad: null }, settle()), '')
+})
+
 test('a block failure whose commit no longer exists leaves a note instead of a problem', () => {
   const lines = [`H1 ABIERTO ${T0} 1111111`, `H1 CERRADO ${CLOSE} 2222222`]
   const block = run('blk', { ok: false, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: Array.from({ length: 11 }, (_, i) => `node:f${i}.test.mjs`) })

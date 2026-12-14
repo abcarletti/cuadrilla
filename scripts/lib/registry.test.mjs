@@ -97,6 +97,15 @@ test('an executor written by hand (no detected) keeps its keys and is missing on
   assert.equal(merged.maxParallel, 3, 'missing keys are filled')
 })
 
+test('the binary of a hand entry skips variable assignments and env, as the opencode worker prefix needs', () => {
+  const command = `OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_CONFIG_CONTENT="$(cat '{main}/x.json' 2>/dev/null || echo '{"permission":"deny"}')" opencode --model a/{model}`
+  const asked = []
+  const reg = { version: 1, executors: { mine: { command }, other: { command: 'env FOO=1 /opt/bin/mybin --x' } } }
+  const merged = mergeDetected(reg, {}, { exists: bin => { asked.push(bin); return true } }).registry
+  assert.deepEqual(asked.sort(), ['mybin', 'opencode'])
+  assert.equal(merged.executors.mine.missing, undefined)
+})
+
 test('mergeDetected does not mutate its input', () => {
   const first = mergeDetected(emptyRegistry(), proposal(), { exists: () => true }).registry
   const copy = structuredClone(first)

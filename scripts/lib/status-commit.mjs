@@ -44,7 +44,8 @@ export function codePathsBetween(from, to) {
     const code = changed.filter(isCodePath)
     if (code.length === 0) continue
     const diffOf = p => gitOrNull('diff', '--no-renames', '-U0', parent, commit, '--', p)
-    if (parent && changed.includes(LOCK_FILE) && installerChange({ paths: changed, hooksDir, diffOf })) continue
+    const contentOf = p => ({ before: gitOrNull('show', `${parent}:${p}`), after: gitOrNull('show', `${commit}:${p}`) })
+    if (parent && changed.includes(LOCK_FILE) && installerChange({ paths: changed, hooksDir, diffOf, contentOf })) continue
     for (const p of code) touched.add(p)
   }
   return paths.filter(p => touched.has(p))
@@ -82,7 +83,7 @@ export function requireBaseBranch(config, name) {
 // Las líneas de estado bien formadas de debajo del marcador, en orden. Sin marcador sale con 2.
 export function readEntries(top, config) {
   try {
-    return statusEntries(linesAfterMarker(fs.readFileSync(path.join(top, ESTADO), 'utf8')), config.areas)
+    return statusEntries(linesAfterMarker(fs.readFileSync(path.join(top, ESTADO), 'utf8'), config.language), config.areas)
   } catch (error) {
     return fail(2, error.code === 'ENOENT' ? `falta ${ESTADO}` : error.message)
   }
@@ -115,7 +116,7 @@ export function writeStatusCommit({ top, config, line, evidenceFile, evidence, s
   const problems = checkEvidence(line, evidence, config)
   if (problems.length > 0) fail(1, `la evidencia no cumple las reglas; no se escribe nada:\n  ${problems.join('\n  ')}`)
   process.chdir(top)
-  const updated = insertStatusLine(fs.readFileSync(ESTADO, 'utf8'), line)
+  const updated = insertStatusLine(fs.readFileSync(ESTADO, 'utf8'), line, config.language)
   const evidenceExisted = fs.existsSync(evidenceFile)
   try {
     fs.mkdirSync(path.dirname(evidenceFile), { recursive: true })

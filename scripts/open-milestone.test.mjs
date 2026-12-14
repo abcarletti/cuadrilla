@@ -56,7 +56,8 @@ function repo(t, extra = {}, branch = 'main') {
   copyScripts(coord)
   fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra }))
   fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
-  fs.writeFileSync(path.join(coord, 'estado.md'), '## H1\nprevio\n| H1 | x | **Hecho** | — |\n| H1B | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n| H3 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+  const estadoText = '## H1\nprevio\n| H1 | x | **Hecho** | — |\n| H1B | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n| H3 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n'
+  fs.writeFileSync(path.join(coord, 'estado.md'), extra.language === 'en' ? estadoText.replace('<!-- evidencia obligatoria desde aquí -->', '<!-- evidence required from here -->').replace('## Por dónde continuar', '## Where to continue') : estadoText)
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
   return { dir, git }

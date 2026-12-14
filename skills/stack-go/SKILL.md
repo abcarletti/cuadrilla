@@ -1,48 +1,48 @@
 ---
 name: stack-go
-description: Convenciones y comprobaciones de Go. Úsala cuando el AGENTS.md del proyecto declare cuadrilla:stack-go en «Stack de cuadrilla», o al trabajar en código Go dentro de un proyecto con cuadrilla.
+description: Go conventions and checks. Use it when the project's AGENTS.md declares cuadrilla:stack-go under "Cuadrilla stack" (or «Stack de cuadrilla»), or when working on Go code inside a project that uses cuadrilla.
 ---
 
-# Stack Go
+# Go stack
 
-Solo lo específico de Go. Lo transversal (TDD, deprecados, huella de dependencias, contrato primero) está en
-`method/work.md` de la skill `cuadrilla`; no se repite aquí.
+Only what is specific to Go. What cuts across stacks (TDD, deprecated APIs, dependency footprint, contract first) is in
+`method/work.md` of the `cuadrilla` skill; it is not repeated here.
 
-## Código
-- `gofmt` siempre; nombres MixedCaps; `context.Context` como primer parámetro; errores envueltos con `%w` y
-  comparados con `errors.Is`/`errors.As`, nunca por texto.
-- Un error se maneja una vez: o se devuelve envuelto o se registra, no las dos cosas.
-- Interfaces pequeñas definidas donde se consumen, no donde se implementan. Devolver structs, aceptar interfaces.
-- Sin `panic` fuera de arranque; sin variables globales mutables; sin `init()` con efectos.
-- Goroutines con dueño: quien las lanza sabe cómo y cuándo terminan (`errgroup`, `context` cancelado).
-- Los `//nolint` nombran el linter y llevan motivo en la misma línea; uno que ya no suprime nada se borra.
+## Code
+- Always `gofmt`; MixedCaps names; `context.Context` as the first parameter; errors wrapped with `%w` and
+  compared with `errors.Is`/`errors.As`, never by text.
+- An error is handled once: either returned wrapped or logged, not both.
+- Small interfaces defined where they are consumed, not where they are implemented. Return structs, accept interfaces.
+- No `panic` outside startup; no mutable global variables; no `init()` with side effects.
+- Goroutines with an owner: whoever launches them knows how and when they end (`errgroup`, cancelled `context`).
+- A `//nolint` names the linter and carries a reason on the same line; one that no longer suppresses anything is deleted.
 
-## Deprecados
-- `staticcheck` con `SA1019` activo y fijado de forma explícita en `.golangci.yml`.
-- `SA1019` no marca lo deprecado **dentro del propio módulo**, y el código generado (oapi-codegen, sqlc…) forma
-  parte de él. Esas funciones se prohíben a mano con `forbidigo` (`analyze-types: true`) y el motivo en `msg`.
-- Si una librería solo ofrece la API deprecada, se explica el porqué en un comentario junto al uso.
-- Linters mínimos recomendados: `errcheck`, `govet`, `staticcheck`, `gosec`, `errorlint`, `noctx`, `bodyclose`,
+## Deprecated APIs
+- `staticcheck` with `SA1019` active and pinned explicitly in `.golangci.yml`.
+- `SA1019` does not flag what is deprecated **inside the module itself**, and generated code (oapi-codegen, sqlc...)
+  is part of it. Those functions are forbidden by hand with `forbidigo` (`analyze-types: true`) and the reason in `msg`.
+- If a library only offers the deprecated API, a comment next to the use explains why.
+- Recommended minimum linters: `errcheck`, `govet`, `staticcheck`, `gosec`, `errorlint`, `noctx`, `bodyclose`,
   `contextcheck`, `nolintlint`, `forbidigo`.
 
-## Dependencias
-- Antes de añadir un módulo: `go mod why -m <módulo>` y el recuento de indirectas antes y después
-  (`go list -m all | wc -l`). Una herramienta que arrastra decenas de indirectas no entra.
-- Las herramientas de desarrollo (generadores, linters, CLIs de migración) van en un **módulo aparte**
-  (p. ej. `tools/go.mod`) con directivas `tool`, nunca como `tool` del módulo de producción; así `go build ./...`,
-  `go test ./...` y el lint no entran en ellas y `go.sum` de producción se mantiene pequeño.
-- `go mod tidy -diff` limpio y `govulncheck ./...` limpio en el check del proyecto.
-- Versiones verificadas con `go list -m -versions` o `go doc`, no de memoria.
+## Dependencies
+- Before adding a module: `go mod why -m <module>` and the count of indirect modules before and after
+  (`go list -m all | wc -l`). A tool that drags in dozens of indirect modules does not get in.
+- Development tools (generators, linters, migration CLIs) go in a **separate module**
+  (e.g. `tools/go.mod`) with `tool` directives, never as a `tool` of the production module; this way `go build ./...`,
+  `go test ./...` and the lint do not pull them in and the production `go.sum` stays small.
+- A clean `go mod tidy -diff` and a clean `govulncheck ./...` in the project's check.
+- Versions verified with `go list -m -versions` or `go doc`, not from memory.
 
 ## Tests
-- Tabla de casos con `t.Run` y `t.Parallel()` cuando el caso no comparte estado. `t.Helper()` en los auxiliares.
-- Siempre `go test -race ./...` en el check; el detector de carreras no es opcional.
-- `t.Cleanup` y `t.TempDir()` en vez de limpiar a mano; `testing/synctest` o relojes inyectados en vez de `Sleep`.
-- Integración contra servicios reales: ver `method/work.md`. En Go, aislados (etiqueta o paquete) para que el
-  check los ejecute con el entorno levantado.
-- Los tests de comportamiento van por la API pública del paquete (`package foo_test`).
-- Un test que falla de forma intermitente se investiga con `-race -count=N` antes de tocar esperas.
+- Table of cases with `t.Run` and `t.Parallel()` when the case shares no state. `t.Helper()` in helpers.
+- Always `go test -race ./...` in the check; the race detector is not optional.
+- `t.Cleanup` and `t.TempDir()` instead of cleaning by hand; `testing/synctest` or injected clocks instead of `Sleep`.
+- Integration against real services: see `method/work.md`. In Go, isolated (tag or package) so the
+  check runs them with the environment up.
+- Behavior tests go through the package's public API (`package foo_test`).
+- A test that fails intermittently is investigated with `-race -count=N` before touching waits.
 
-## Comprobación antes de dar por hecho
-`gofmt -l .` vacío, `go vet ./...`, linter, `go test -race ./...`, `go mod tidy -diff` limpio y el check único del
-proyecto (`commands.check`). La salida delante, no de memoria.
+## Check before calling it done
+Empty `gofmt -l .`, `go vet ./...`, linter, `go test -race ./...`, a clean `go mod tidy -diff` and the project's single
+check (`commands.check`). The output in front of you, not from memory.
