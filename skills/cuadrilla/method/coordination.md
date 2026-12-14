@@ -105,6 +105,6 @@ can be edited by hand, and review watches for that. Limits: a merge changing onl
 the merged tree: if the merge changes it, the green must be of the new command (the guard prints both), so the branch
 sets its own bar and review is the defence; the installer's exemption (`installer-commit.mjs`, with the block texts of
 `agents-md.mjs`) runs from the project's copy, so a commit that edits it can widen it, and review of guard changes is
-the defence; no guard sees `--no-verify`,
-emptying, renaming or changing the mode of the versioned hook disables it for that same commit,
-`cherry-pick`, `update-ref` or a push; base merges are `--no-ff`, so pull the base with `git pull --ff-only`.
+the defence; no guard sees `--no-verify`, `cherry-pick`, `update-ref` or a push. Emptying, renaming or changing the
+mode of the versioned hook disables it for that same commit. Base merges are `--no-ff`, so pull the base with
+`git pull --ff-only`.
