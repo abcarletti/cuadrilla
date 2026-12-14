@@ -52,8 +52,9 @@ watched with Herdr (`hc`). Without it the lead works as a single executor and de
 - **Denied commands are a best-effort list, not a sandbox.** The commands denied to workers (`git push`, `rm -rf`,
   `sudo`, the Docker prunes) are lists of command prefixes in each tool's permissions (Claude Code's
   `--disallowedTools`, opencode's worker file, Codex's user rules), with asks for some ways around them: a command
-  wrapped in a script can get past them. The real backstop is that workers have no push credentials, branch
-  protection on the remote, and cuadrilla's merge guards.
+  wrapped in a script can get past them. Workers run as you, with your keys, so nothing here stops a determined push.
+  Advice: keep push credentials away from worker sessions where you can, protect the base branch on the remote, and
+  rely on cuadrilla's merge guards for the rest.
 - **opencode is not verified.** The trial with a real model could not run: free models refused opencode 1.15.10
   (`Update OpenCode to the latest version to use free models`, HTTP 426), so no denied call was exercised. Whether the
   `edit` denials on absolute paths hold is unproven; `executors.mjs probe` says so. It stays `experimental` until a
@@ -65,6 +66,8 @@ watched with Herdr (`hc`). Without it the lead works as a single executor and de
 - **Changes to the guards need an independent review.** The exemptions of the installer's own commit run from the
   project's copy of the scripts, and a branch that changes `commands.check` sets its own bar (the merge guard prints
   the old and the new command). The defence is the independent review of every change under the guards' paths.
+- **The hook can be disabled by editing it.** Emptying, renaming or changing the mode of the versioned hook disables
+  it for that same commit; review watches for it.
 
 ## Install
 

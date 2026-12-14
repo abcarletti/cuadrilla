@@ -56,7 +56,7 @@ export function plan(tool, { root = ROOT, home = os.homedir(), env = process.env
     items.push({ kind: 'file', path: path.join(where.skills, name, 'SKILL.md'), content: withMarker(source.replaceAll('{{cuadrilla}}', root)), folder: path.join(where.skills, name) })
   }
   const impeccable = impeccableSkillDir(home)
-  if (impeccable) items.push({ kind: 'link', path: path.join(where.skills, 'impeccable'), target: impeccable, stale: current => isImpeccableSkillPath(home, current) })
+  if (impeccable) items.push({ kind: 'link', path: path.join(where.skills, 'impeccable'), target: impeccable, stale: current => isImpeccableSkillPath(home, current), optional: true })
   if (tool === 'opencode') {
     for (const name of ADAPTER_SKILLS) {
       const source = fs.readFileSync(path.join(root, 'adapters', 'opencode', 'commands', `${name}.md`), 'utf8')
@@ -140,16 +140,19 @@ function main(argv) {
   const actions = plan(tool).map(item => {
     const action = actionFor(item)
     if (!dryRun && (action === '+' || action === '~')) write(item)
-    return { action, kind: item.kind, path: item.path, ...(item.target ? { target: item.target } : {}) }
+    return { action, kind: item.kind, path: item.path, ...(item.optional ? { optional: true } : {}), ...(item.target ? { target: item.target } : {}) }
   })
   const limits = tool === 'codex' ? CODEX_KNOWN_LIMITS : []
   if (json) process.stdout.write(`${JSON.stringify({ tool, dryRun, actions, limits, next: NEXT[tool] }, null, 2)}\n`)
   else {
-    for (const a of actions) process.stdout.write(a.action === '!' ? `! kept (not written by cuadrilla): ${a.path}\n` : `${a.action} ${a.path}\n`)
+    for (const a of actions) {
+      if (a.action === '!' && a.optional) process.stdout.write(`note: kept your own (optional link, not counted): ${a.path}\n`)
+      else process.stdout.write(a.action === '!' ? `! kept (not written by cuadrilla): ${a.path}\n` : `${a.action} ${a.path}\n`)
+    }
     for (const limit of limits) process.stdout.write(`known limit: ${limit}\n`)
     process.stdout.write(`next: ${NEXT[tool]}\n`)
   }
-  return actions.some(a => a.action === '!') ? 1 : 0
+  return actions.some(a => a.action === '!' && !a.optional) ? 1 : 0
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)))

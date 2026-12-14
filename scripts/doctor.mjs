@@ -173,7 +173,7 @@ function adapterCheck() {
   if (!tools.length) return null
   const wrong = tools.map(tool => [tool, needs[tool].map(([file, kind]) => adapterProblem(file, kind)).filter(Boolean)]).filter(([, problems]) => problems.length)
   if (!wrong.length) return check('adapter', 'ok', `the ${tools.join(' and ')} adapter is installed`)
-  return check('adapter', 'warn', wrong.map(([tool, problems]) => `${tool} adapter: ${problems.join(', ')}`).join('; '), wrong.map(([tool]) => `node ${PLUGIN}/scripts/adapter-install.mjs --tool ${tool}`).join('; '))
+  return check('adapter', 'warn', wrong.map(([tool, problems]) => `${tool} adapter: ${problems.join(', ')}`).join('; '), wrong.map(([tool]) => `from your git clone of cuadrilla: node <clone>/scripts/adapter-install.mjs --tool ${tool}`).join('; '))
 }
 
 function trustChecks(main) {
