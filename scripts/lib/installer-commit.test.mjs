@@ -140,3 +140,11 @@ test('installerChange passes the contents of AGENTS.md and opencode.json from co
   const loose = { ...contents, 'opencode.json': { before: null, after: json({ ...JSON.parse(config), permission: 'allow' }) } }
   assert.ok(!installerChange({ paths, hooksDir: null, diffOf: p => diffs[p], contentOf: p => loose[p] }))
 })
+
+test('opencode.json: before and after must be JSON objects, as install.mjs requires', () => {
+  const plus = text => diff('opencode.json', { hunks: text.split('\n').filter(Boolean).map(l => `+${l}`) })
+  for (const before of ['[]\n', '3\n', 'null\n', '"x"\n']) {
+    const after = json(projectPatch(null, { ui: true }).config)
+    assert.ok(!installerDiffOk('opencode.json', plus(after), { before, after }), before)
+  }
+})

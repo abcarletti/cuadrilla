@@ -59,8 +59,10 @@ recommendation, or «none». Then stop until he gives the go-ahead.
    then `--skip-hooks`), adds the machine-state files to `.gitignore`, adds only missing keys to `cuadrilla.json`,
    writes `cuadrilla-lock.json` with a hash per file and the files it touched outside `.coordinacion/` as `managed`. An
    existing `AGENTS.md` gets the method block (between `cuadrilla:method` markers, in `language`) that points any tool
-   to this skill. With opencode, `--opencode` adds `$schema` to `opencode.json` and `--ui` the Playwright MCP server,
-   for the lead's and owner's sessions; it leaves `opencode.jsonc` alone and exits 1. It writes no permission list (see
+   to this skill, again on every update if it was deleted. With opencode, `--opencode` adds `$schema` to
+   `opencode.json` and `--ui` the Playwright MCP server, for the lead's and owner's sessions; it rewrites the file
+   whole (2-space indent, duplicate keys collapsed), and leaves `opencode.jsonc` or a file that is not a JSON object
+   alone and exits 1. It writes no permission list (see
    `dispatch.md`). It does not commit, does not fill templates, never changes an existing value, and does not overwrite
    a guard edited by hand (it reports it and exits 1). It refuses, writing nothing, if a milestone is open, the main
    worktree is off the base branch, or the target is dirty.

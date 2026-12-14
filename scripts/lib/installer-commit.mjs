@@ -65,12 +65,15 @@ function agentsMdOk(before, after) {
   })
 }
 
-// opencode.json: valid JSON (or no file) before, and after exactly `projectPatch` of it, with or without ui.
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+// opencode.json: a JSON object (or no file) before, as install.mjs requires, and after exactly `projectPatch` of it,
+// with or without ui.
 function opencodeJsonOk(before, after) {
   if (typeof after !== 'string') return false
   const old = before === null ? { ok: true, value: null } : parseJson(before)
   const now = parseJson(after)
-  if (!old.ok || !now.ok) return false
+  if (!old.ok || !now.ok || (before !== null && !isObject(old.value)) || !isObject(now.value)) return false
   return [true, false].some(ui => isDeepStrictEqual(now.value, projectPatch(old.value, { ui }).config))
 }
 
