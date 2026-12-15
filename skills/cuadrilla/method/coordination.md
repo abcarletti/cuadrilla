@@ -35,7 +35,8 @@ adds them to `.gitignore`) and live only in the main worktree.
 
 ## Rules
 
-1. Up to date in the same commit that makes something here obsolete; never «see the conversation».
+1. Up to date in the same commit that makes something here obsolete; never «see the conversation». The lead's notes
+   in `estado.md` go in at the opening and the close, not one commit per step.
 2. Short and true; the detail lives in the spec, the ADRs, `PRODUCT.md` and `DESIGN.md`, linked from here.
 3. Absolute dates; times from `date`.
 4. Decisions, not debates: what was decided and why; what was discarded, one line at most.

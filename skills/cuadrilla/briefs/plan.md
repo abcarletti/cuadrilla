@@ -27,6 +27,8 @@ line ranges. Never whole folders.
 - Per task: files, signatures, names, values, commands and expected output; tests first; a `level` (`light`, `medium`,
   `strong`, `max`) and a `type` (`mecanica`, `patron`, `seguridad`, `diseno`, `docs`, `otro`). No tool or model names.
 - No «consider», «decide», «either … or», and no step that forces a guess.
+- A `light` task of type `mecanica` or `docs`: a short entry, its files, command and expected output, in five
+  to ten lines. Anything touching disk, configuration, session, permissions or user data is not `light`.
 - At most 10 tasks; each fits in about 100 k tokens of its worker; at most one `strong` implementation in the whole
   milestone (the one that sets a pattern). Things on the same topic or file go together. If it does not fit, tell the
   parent to split the milestone.
