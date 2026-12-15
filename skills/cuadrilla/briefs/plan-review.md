@@ -32,7 +32,8 @@ an edit, only the diff.
 7. Ambiguous steps where the executor would have to guess something that matters; a «consider» or an «either» is a
    finding.
 8. Every task has a `level` and a `type`, fits in about 100 k tokens, at most 10 tasks per plan, at most one `strong`
-   implementation in the milestone.
+   implementation in the milestone. Of a `light` task (`mecanica` or `docs`) check only that: one touching
+   disk, configuration, session, permissions or user data mislabelled as `light` is `high`.
 
 If the plan meets the spec but solves it badly, that is a finding.
 

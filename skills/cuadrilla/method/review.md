@@ -32,14 +32,15 @@ The checklists live in the briefs: `briefs/review.md`, `briefs/design-review.md`
 |---|---|---|
 | `high` | Wrong behaviour, security hole, data loss or leak, a guard switched off, a deprecated API | Blocks the merge |
 | `medium` | Debt that will hurt soon: a test of implementation, a false doc, duplication, a broken convention, a missing empty or error state, an intermittent test | Blocks the merge |
-| `low` | Style or clarity with no clear future cost | Fixed, or noted in `pendientes.md` with its milestone |
+| `low` | Style or clarity with no clear future cost | Never opens a round: fixed if the task goes back anyway, otherwise noted in `pendientes.md` at the close (`method/cycle.md` §3) or dropped |
 
 An intermittent test (fails and passes on the same code, also when the runner retried it) is `medium` at least and is
 never fixed by running it again (`method/cycle.md` §6).
 
 ## Rounds and confirmation
 
-- Findings go back to the worker; the worker fixes them and reports again.
+- High and medium findings go back to the worker, with the lows of the same report; the worker fixes them and
+  reports again. A report with only lows does not go back: the task merges.
 - The same reviewer confirms, if its session is still alive: it already holds the context. Otherwise a new session of
   level `light` confirms only if every finding was mechanical (wording, an import, a name, formatting, a comment) and
   none was `high`. In any other case, and always after a `high` finding or a design or `seguridad` review, a reviewer
@@ -62,6 +63,6 @@ holds the `merge` lock and refuses a tree without a green check.
 
 ## Reviews at the edges of a milestone
 
-A plan review (`briefs/plan-review.md`) before a milestone opens, except in the fast lane; the global design review
-(`method/design.md`) at the close of a milestone with UI; the audit (`briefs/audit.md`) after every close, at the
-highest level available from another provider than most of the milestone (`executors.mjs pick --role auditor`).
+A plan review (`briefs/plan-review.md`) before a milestone opens, except in the fast lane (light tasks: only level and
+type); the global design review (`method/design.md`) at the close of a milestone with UI; the audit (`briefs/audit.md`)
+after every close, at the highest level from another provider than most of the milestone (`executors.mjs pick --role auditor`).

@@ -45,8 +45,8 @@ If following the plan led somewhere bad, that is a finding, and say the plan sho
 
 ## Report
 
-Severities `high`, `medium`, `low` as in `{{cuadrilla}}/method/review.md`. Each finding with file and line, why it
-matters and the concrete fix. When confirming fixes, look only at what changed and whether it closes each finding;
-if the diff touches more, do not approve and say so. Then:
+Severities as in `{{cuadrilla}}/method/review.md`; lows alone do not send the task back. Each finding with file and
+line, why it matters and the concrete fix. When confirming fixes, look only at what changed and whether it closes each
+finding; if the diff touches more, do not approve and say so. Then:
 
 `hc send {{parent}} 'DONE <report path> — high N, medium N, low N'`

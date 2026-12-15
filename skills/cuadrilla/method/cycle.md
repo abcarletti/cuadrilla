@@ -30,7 +30,10 @@ the setup left an H0 plan (the missing infrastructure), H0 comes next, with this
    - Otherwise one planner per area in parallel (`briefs/plan.md`), with the contract between areas fixed first, then
      one plan review of all plans together (`briefs/plan-review.md`). The planner applies the findings in place; the
      lead reads the diff. An answer from the owner that changes a written plan is an edit to the affected tasks,
-     reviewed as a diff.
+     reviewed as a diff. No task gets its own plan or plan review in the middle of the milestone.
+   - **Light tasks.** A `light` task of type `mecanica` or `docs` gets a short entry (files, command, expected output)
+     and the plan review only checks its `level` and `type`. Touching disk, configuration, session, permissions or
+     user data is never `light`.
 4. Commit the plans. On the main worktree, clean and on the base branch:
    `node .coordinacion/scripts/open-milestone.mjs --milestone <H>`. It runs `pendientes-check --opening <H>` and
    refuses if entries triggered by this opening are not in the plan; it writes the `ABIERTO` line in its own commit.
@@ -48,8 +51,9 @@ Per task, one call per step:
 1. Worktree from the base branch, outside the main worktree, on `feat|fix|chore|docs/<milestone>-<short-task>`.
 2. Fill `briefs/task.md`, then `executors.mjs pick`, `record` and launch (`method/dispatch.md`).
 3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it.
-4. Independent review (`briefs/review.md`), plus a design review if the task creates or rebuilds a screen. High and
-   medium findings go back to the worker; the same reviewer confirms (`method/review.md`).
+4. Independent review (`briefs/review.md`), plus a design review if the task creates or rebuilds a screen (a small UI
+   task gets one reviewer for both, `method/design.md`). High and medium findings go back to the worker; the same
+   reviewer confirms (`method/review.md`). Low findings never open a round on their own.
 5. Merge the base branch into the worktree and run `node .coordinacion/scripts/run.mjs check` there.
 6. On the main worktree, clean and on the base branch:
    `node .coordinacion/scripts/task-close.mjs --task "<AREA> TASK <id>" --milestone <H> --branch <branch> --title "<t>"`.
@@ -85,7 +89,8 @@ In this order, because each step relies on the one before:
    the summary of `node .coordinacion/scripts/measure.mjs --milestone <H>` (cost, tokens, hours per role).
 5. The auditor (`briefs/audit.md`) on the milestone's changes (`{{range}}`: the commit before its first `ABIERTO`
    `..` the `CERRADO` commit), report in `.coordinacion/auditorias/<date>-<milestone>.md`.
-6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` up to date; stop the
+6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` (with the reviews'
+   open lows, or dropped) up to date in one commit; stop the
    heartbeat; summarise to the owner (verdict, evidence, audit findings worth fixing) and stop.
 
 No code commit enters between a close and the next opening: accepted fixes go into the next milestone, opened before

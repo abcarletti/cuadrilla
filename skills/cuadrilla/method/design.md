@@ -35,8 +35,8 @@ fixed, or ignored with `impeccable ignores` and a reason that the review mention
 ## Design review per task
 
 A design reviewer (`briefs/design-review.md`) reviews every task that creates or rebuilds a screen, besides the code
-review. In small UI tasks (adjustments, removals, texts) one independent reviewer covers code and design with the same
-real check.
+review. A small UI task (no new screen, component or layout: adjustments, removals, texts) gets by default one
+independent reviewer for code and design, with the same real check.
 
 ## Global design review at the close
 

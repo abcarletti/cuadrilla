@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0
+
+### What changes for you
+
+- **Light tasks get a light cycle.** In any milestone, a `light` task of type `mecanica` or `docs` gets a short plan
+  entry (files, command, expected output) and is left out of the plan review, which only checks its `level` and
+  `type`. A task touching disk, configuration, session, permissions or user data is never `light`. Every task is
+  planned and reviewed before the opening: no plan or plan review per task in the middle of a milestone.
+- **Low findings never open a review round.** They are fixed if the task goes back anyway for a high or medium;
+  otherwise the lead notes them in `pendientes.md` at the close, in one commit, or drops them.
+- **One reviewer for small UI tasks** (no new screen, component or layout) is now the default.
+- **Fewer state commits.** The lead's notes in `estado.md` go in at the opening and the close, not one commit per
+  step; the status lines written by the scripts keep their own commits.
+- Only the method and the briefs change: no guard, template or script. Updating the plugin is enough, also with a
+  milestone open; `init --update` can wait for the next close.
+
 ## 1.3.0
 
 ### What changes for you
