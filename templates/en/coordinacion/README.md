@@ -59,7 +59,7 @@ guards) is in the cuadrilla method; only what is specific to the project lives h
 - `closing`: what the closing demands and what trims the tests; everything has a default value, and a `cuadrilla.json`
   from an earlier version without this key is still valid. `minGreenRuns` (30): consecutive greens on the same code that the
   closing asks for when there is a stress, and `minGreenChecks` (3) when there is none (`open-milestone --min-green <n>`
-  raises the minimum of one milestone); `maxLoad` (1): load per core above which a stress waits up to 5 minutes and, if
+  raises the minimum of one milestone); `maxLoad` (2): load per core above which a stress waits up to 5 minutes and, if
   it does not go down, does not run (`null` ignores it); `stressSuites` (1): the suites that `commands.stress` runs once, each counts as one green;
   `repeatTimes` (50): times each failed test is repeated in green; `maxRepeatIds` (10): with more failed tests,
   the red is a block breakage and is settled with a later green `check`; `notRunExitCodes`

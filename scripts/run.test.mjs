@@ -484,13 +484,8 @@ test('run e2e-task expands commands.e2eTask for the merge at HEAD and records it
   assert.deepEqual(records(dir).map(r => r.kind), ['e2e-task'])
 })
 
-test('a stress runs only on a quiet machine: foreign work or load exit 75, recording nothing', t => {
-  const { dir } = repo(t, { stress: 'echo stressed', quietCheck: 'test ! -f .git/busy' })
-  fs.writeFileSync(path.join(dir, '.git', 'busy'), '')
-  const foreign = runIn(dir, ['stress'])
-  assert.equal(foreign.status, 75, foreign.stderr)
-  assert.match(foreign.stderr, /somebody else is working[\s\S]*next: /)
-  fs.rmSync(path.join(dir, '.git', 'busy'))
+test('a stress on a loaded machine exits 75, recording nothing, and other work alone does not stop it', t => {
+  const { dir } = repo(t, { stress: 'echo stressed', quietCheck: 'false' })
   const loaded = runIn(dir, ['stress'], { CUADRILLA_LOAD: '2.5', CUADRILLA_LOAD_WAIT_MS: '0' })
   assert.equal(loaded.status, 75, loaded.stderr)
   assert.match(loaded.stderr, /load 2\.5 per core/)

@@ -61,7 +61,7 @@ are state of this machine, in the main worktree only and not versioned (the inst
   refused). With Playwright prefer `npx playwright test --only-changed={base}` to listing files.
   `e2eTriggers`: path prefixes whose change makes `task-done` run `e2eTask` (nothing if it is `null`); the full
   `e2e` runs once per milestone, at the close.
-- `closing`: `minGreenRuns` (30, with stress), `minGreenChecks` (3, without), `maxLoad` (1: load per core above which a
+- `closing`: `minGreenRuns` (30, with stress), `minGreenChecks` (3, without), `maxLoad` (2: load per core above which a
   stress waits, then refuses; `null` ignores it), `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes`
   ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed), `forbiddenEnv` (variables
   that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env

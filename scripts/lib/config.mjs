@@ -37,7 +37,7 @@ export const CLOSING_DEFAULTS = {
   quietPatterns: [],
   repeatLoad: null,
   adverseClock: null,
-  maxLoad: 1,
+  maxLoad: 2,
 }
 export const HEARTBEAT_DEFAULTS = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
 export const LIMITS_DEFAULTS = { reviewRounds: 3, attempts: 2 }

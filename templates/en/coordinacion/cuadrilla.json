@@ -10,7 +10,7 @@
   "closing": {
     "minGreenRuns": 30,
     "minGreenChecks": 3,
-    "maxLoad": 1,
+    "maxLoad": 2,
     "stressSuites": 1,
     "repeatTimes": 50,
     "maxRepeatIds": 10,

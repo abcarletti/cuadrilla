@@ -13,12 +13,12 @@
 // Un verde con prueba intermitente (Playwright `N flaky`) se registra en rojo.
 // Una ejecución verde más de 3 veces más lenta que la mediana de las 5 últimas verdes (mínimo 3) se registra con
 // `suspect: true` y avisa por stderr; el código de salida no cambia.
-// A `stress` first needs a quiet machine: `quiet-check` (or `commands.quietCheck`) and a load per core of at most
-// `closing.maxLoad`, waiting up to 5 minutes for it to go down; otherwise it exits 75 and nothing runs.
+// A `stress` first needs a load per core of at most `closing.maxLoad`, waiting up to 5 minutes for it to go down;
+// otherwise it exits 75 and nothing runs. Other work that leaves room is no reason to refuse (`quiet-check` is for the close).
 // Códigos de salida: 0 verde; 1 rojo (también intermitente; en un rojo la salida dice el código real del comando); 2 uso,
 // configuración o variables prohibidas; 3 fallo de entorno (126/127); 75 máquina ocupada (solo stress); el código de la ejecución si se interrumpió o salió con uno de
 // `closing.notRunExitCodes`.
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,7 +30,6 @@ import { cleanEnv, exitOnEnvFault, forbiddenEnvProblems, readEnvFiles, runAndRec
 
 const KINDS = ['check', 'e2e', 'e2e-task', 'stress']
 const USAGE = 'uso: run.mjs check|e2e|e2e-task|stress'
-const QUIET_CHECK = fileURLToPath(new URL('./quiet-check.mjs', import.meta.url))
 const BUSY = 75
 
 function fail(code, message) {
@@ -39,10 +38,7 @@ function fail(code, message) {
 }
 
 // A stress on a busy machine gives reds that say nothing about the code: exits 75, running and recording nothing.
-async function requireQuietMachine(top, config) {
-  const { quietCheck } = config.commands
-  const quiet = quietCheck === null ? spawnSync(process.execPath, [QUIET_CHECK], { cwd: top, stdio: 'inherit' }) : spawnSync('sh', ['-c', quietCheck], { cwd: top, stdio: 'inherit' })
-  if (quiet.status !== 0) fail(BUSY, 'run: somebody else is working on this machine; the stress does not run\nnext: wait for that work to finish, then rerun')
+async function requireFreeMachine(config) {
   const load = await waitForLoad(config.closing.maxLoad)
   if (load !== null) fail(BUSY, `run: the machine is still busy (load ${load} per core, closing.maxLoad ${config.closing.maxLoad}); the stress does not run\nnext: find what is using the machine, then rerun`)
 }
@@ -70,7 +66,7 @@ async function main() {
   const problems = forbiddenEnvProblems({ forbidden: config.closing.forbiddenEnv, env: process.env, envFiles: readEnvFiles(top, config) })
   if (problems.length > 0) fail(2, `run: no se ejecuta nada:\n  ${problems.join('\n  ')}`)
 
-  if (kind === 'stress') await requireQuietMachine(top, config)
+  if (kind === 'stress') await requireFreeMachine(config)
 
   console.log(`\n== run: ${kind}: ${command}`)
   const result = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing })

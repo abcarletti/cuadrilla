@@ -187,12 +187,13 @@ function trustChecks(main) {
 
 // The worktrees live in `.cuadrilla/worktrees/` since 1.5: the old folder next to the project is a leftover, and an image
 // built with `COPY . .` would carry the new one.
-function worktreesCheck(main) {
+function worktreesChecks(main) {
+  const found = []
   const old = path.join(path.dirname(main), `${path.basename(main)}-worktrees`)
-  if (fs.existsSync(old)) return check('worktrees', 'warn', `${old} is where worktrees lived before 1.5`, 'move the live ones with git worktree move <old> .cuadrilla/worktrees/<name>, and ask the owner before deleting the rest')
+  if (fs.existsSync(old)) found.push(check('worktrees', 'warn', `${old} is where worktrees lived before 1.5`, 'move the live ones with git worktree move <old> .cuadrilla/worktrees/<name>, and ask the owner before deleting the rest'))
   const dockerignore = path.join(main, '.dockerignore')
-  if (fs.existsSync(dockerignore) && !/^\/?(\*\*\/)?\.cuadrilla(\/.*)?$|^\/?\.\*$|^\*$/m.test(fs.readFileSync(dockerignore, 'utf8'))) return check('worktrees', 'warn', '.dockerignore does not name .cuadrilla: the task worktrees would enter the build context', 'add .cuadrilla to .dockerignore in the first task of the next milestone')
-  return check('worktrees', 'ok', 'task worktrees go in .cuadrilla/worktrees/')
+  if (fs.existsSync(dockerignore) && !/^\/?(\*\*\/)?\.cuadrilla(\/.*)?$|^\/?\.\*$|^\*$/m.test(fs.readFileSync(dockerignore, 'utf8'))) found.push(check('worktrees', 'warn', '.dockerignore does not name .cuadrilla: the task worktrees would enter the build context', 'add .cuadrilla to .dockerignore in the first task of the next milestone'))
+  return found.length > 0 ? found : [check('worktrees', 'ok', 'task worktrees go in .cuadrilla/worktrees/')]
 }
 
 // The shared files a session reads whole: past this size they cost more context than they give.
@@ -243,7 +244,7 @@ export function diagnose(project) {
     checks.push(scriptsCheck(top))
     checks.push(lockCheck(top))
     checks.push(sizeCheck(top))
-    checks.push(worktreesCheck(main))
+    checks.push(...worktreesChecks(main))
     if (config) {
       const base = config.baseBranch
       const options = git(top, 'config', '--get', `branch.${base}.mergeoptions`) ?? ''

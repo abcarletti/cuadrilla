@@ -59,7 +59,7 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 - `closing`: lo que exige el cierre y qué recorta las pruebas; todo con valor por defecto, y un `cuadrilla.json`
   de una versión anterior sin esta clave sigue siendo válido. `minGreenRuns` (30): verdes seguidos sobre el mismo código que pide el
   cierre cuando hay stress, y `minGreenChecks` (3) cuando no lo hay (`open-milestone --min-green <n>` sube el mínimo de un hito);
-  `maxLoad` (1): carga por núcleo por encima de la cual un stress espera hasta 5 minutos y, si no baja, no corre (`null` no la mira); `stressSuites` (1): las suites que ejecuta una vez `commands.stress`, cada una cuenta como un verde;
+  `maxLoad` (2): carga por núcleo por encima de la cual un stress espera hasta 5 minutos y, si no baja, no corre (`null` no la mira); `stressSuites` (1): las suites que ejecuta una vez `commands.stress`, cada una cuenta como un verde;
   `repeatTimes` (50): veces que se repite en verde cada prueba que falló; `maxRepeatIds` (10): con más pruebas
   fallidas, el rojo es una rotura en bloque y se salda con un `check` en verde posterior; `notRunExitCodes`
   (`[129, 130, 143]`): códigos con los que una ejecución se considera «no ejecutada» (interrumpida) y no se registra; la

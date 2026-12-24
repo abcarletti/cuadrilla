@@ -4,8 +4,8 @@
 // `stress` a null queda como `{pending: "H0"}` y la línea dice `CERRADO (pendiente de H0: e2e, stress)` (solo lo
 // pendiente). One set to false in the file does not apply: `{ notApplicable: true }` and no note. Without stress
 // (pending or not applicable) the check runs again until `closing.minGreenChecks` greens on the code of the close
-// (`greenRules: 3`, `checkRuns`). `open-milestone --min-green` raises either minimum for its milestone. Each stress waits
-// for a load per core of at most `closing.maxLoad`.
+// (`greenRules: 3`, `checkRuns`). `open-milestone --min-green` raises either minimum for its milestone. The first
+// stress waits for a load per core of at most `closing.maxLoad`; the next ones only follow the load it made.
 //
 // Uso: node .coordinacion/scripts/close-milestone.mjs --milestone <HITO>
 //
@@ -267,9 +267,11 @@ async function main() {
     const greens = greenCount(readMemory(), { code, stressSuites: closing.stressSuites, commands })
     const needed = stressRunsNeeded({ greens, minGreenRuns: minGreen, stressSuites: closing.stressSuites })
     stress = { runs: [], seconds: 0 }
-    for (let i = 0; i < needed; i++) {
+    if (needed > 0) {
       const load = await waitForLoad(closing.maxLoad)
       if (load !== null) fail(1, `${NAME}: the machine is still busy (load ${load} per core, closing.maxLoad ${closing.maxLoad}); the stress does not run and nothing is written\nnext: find what is using the machine, then rerun the close (its green e2e is reused)`)
+    }
+    for (let i = 0; i < needed; i++) {
       const result = await runCommand('stress', { top, config, env })
       stress.runs.push(result.record.id)
       stress.seconds += result.seconds

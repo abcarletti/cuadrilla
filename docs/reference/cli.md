@@ -33,7 +33,8 @@ node .coordinacion/scripts/archive.mjs --before <YYYY-MM-DD> [--dry-run]
 ```
 
 Moves the dated sections of `.coordinacion/decisiones.md` (`## YYYY-MM-DD …`) older than a date, whole and in order, to
-`.coordinacion/archivo/decisiones-<YYYY-MM>.md`. Sections without a date stay. It does not commit.
+`.coordinacion/archivo/decisiones-<YYYY-MM>.md`. The newest date in a section, heading or text, counts. Sections without
+a date and the last one of the file stay; a `# ` heading ends a section. It does not commit.
 
 Exit codes: 0 done, also with nothing to move; 2 usage or state.
 
@@ -338,8 +339,8 @@ node .coordinacion/scripts/run.mjs check|e2e|e2e-task|stress
 Runs a command of `cuadrilla.json` (`commands.<type>`; `e2e-task` expands `commands.e2eTask` for the merge that is
 HEAD) and records it in the run memory with the code it ran on. It refuses an unknown type, a command set to null and
 the variables of `closing.forbiddenEnv`. A green with a flaky test is recorded as red; a green more than 3 times slower
-than the median of the last 5 is recorded as `suspect`. A `stress` needs a quiet machine: `quiet-check` and a load per
-core of at most `closing.maxLoad`, waiting up to 5 minutes for it. Each record keeps the script and role that asked for
+than the median of the last 5 is recorded as `suspect`. A `stress` needs a load per core of at most
+`closing.maxLoad`, waiting up to 5 minutes for it. Each record keeps the script and role that asked for
 it (`CUADRILLA_ROLE`), the load before and after and the seconds waiting for a lock.
 
 Exit codes: 0 green; 1 red; 2 usage, configuration or forbidden variables (`e2e-task` outside a merge); 3 environment

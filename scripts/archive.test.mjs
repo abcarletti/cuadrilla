@@ -53,10 +53,27 @@ test('moves the older sections by month and keeps the rest, losing no line', t =
   assert.match(run('--before', '2026-12-01').stdout, /no section/)
 })
 
+test('a section with a newer date inside stays, and so does the last one', t => {
+  const { read, run } = project(t, '# D\n\n## 2026-10-01 — Viva\n- 2026-12-20: nueva\n\n## 2026-10-02 — Vieja\n- x\n\n## 2026-10-03 — Última\n- sin fecha, recién escrita\n')
+  assert.match(run('--before', '2026-12-01').stdout, /moved 1 sections/)
+  assert.match(read('decisiones.md'), /Viva[\s\S]*Última/)
+  assert.doesNotMatch(read('decisiones.md'), /Vieja/)
+})
+
+test('a top heading ends a section and stays, a nested fence does not split one, and a day must exist', t => {
+  const old = '## 2026-10-01 — Vieja\n````md\n```\n## 2026-10-02 — Dentro\n```\n````\n'
+  const { read, run } = project(t, `# D\n\n${old}\n# Reglas fijas\n- se quedan\n\n## 2026-12-02 — Última\n- x\n`)
+  assert.equal(run('--before', '2026-02-31').status, 2)
+  assert.match(run('--before', '2026-12-01').stdout, /moved 1 sections/)
+  assert.match(read('decisiones.md'), /# D\n[\s\S]*# Reglas fijas\n- se quedan/)
+  assert.doesNotMatch(read('decisiones.md'), /Dentro/)
+  assert.ok(read('archivo/decisiones-2026-10.md').includes(old.trimEnd()))
+})
+
 test('appends to a month already archived; --dry-run writes nothing; bad usage exits 2', t => {
   const { dir, read, run } = project(t)
   run('--before', '2026-11-01')
-  fs.appendFileSync(path.join(dir, '.coordinacion/decisiones.md'), '\n## 2026-10-31 — Tardía\n- d\n')
+  fs.appendFileSync(path.join(dir, '.coordinacion/decisiones.md'), '\n## 2026-10-31 — Tardía\n- d\n\n## 2026-12-02 — Cuatro\n- e\n')
   const before = read('decisiones.md')
   assert.match(run('--before', '2026-11-01', '--dry-run').stdout, /would move 1/)
   assert.equal(read('decisiones.md'), before)

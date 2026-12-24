@@ -38,7 +38,7 @@ const closingDefaults = {
   versions: { node: 'node --version', git: 'git --version' },
   repeatLoad: null,
   adverseClock: null,
-  maxLoad: 1,
+  maxLoad: 2,
 }
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
 const testsDefaults = { expectedSkips: {}, skipPatterns: [] }

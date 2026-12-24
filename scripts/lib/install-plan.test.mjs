@@ -111,7 +111,7 @@ test('addMissingKeys adds only the missing keys at the end of their object and s
   assert.deepEqual(out.limits, { reviewRounds: 3, attempts: 2 })
   assert.deepEqual(out.executors, { allowed: null, prefer: {} })
   assert.equal(out.commands.quietCheck, null)
-  assert.deepEqual(out.closing, { minGreenRuns: 21, quietPatterns: [], repeatLoad: null, adverseClock: null, minGreenChecks: 3, maxLoad: 1 })
+  assert.deepEqual(out.closing, { minGreenRuns: 21, quietPatterns: [], repeatLoad: null, adverseClock: null, minGreenChecks: 3, maxLoad: 2 })
   assert.deepEqual(out.heartbeat, { everyMinutes: 5 })
 })
 
