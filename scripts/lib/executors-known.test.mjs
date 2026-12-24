@@ -27,7 +27,7 @@ test('the claude denials are the five of the handover, denied to the executor an
 
 test('codex template is experimental, sandboxed to the workspace and the main .git (D19)', () => {
   const codex = codexTemplate()
-  assert.equal(codex.command, `codex --sandbox workspace-write --ask-for-approval on-request --add-dir '{main}/.git' --model {model} "Read and carry out {brief}"`)
+  assert.equal(codex.command, `codex --sandbox workspace-write --ask-for-approval on-request --add-dir '{main}/.git' --add-dir '{main}/.cuadrilla/reports' --model {model} "Read and carry out {brief}"`)
   assert.equal(codex.status, 'experimental')
   assert.deepEqual(codex.levels, {})
 })

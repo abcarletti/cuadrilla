@@ -28,7 +28,7 @@ export function HOOK_LINE(name) {
 }
 
 // Machine state that is never versioned (D4): what the installer adds to `.gitignore`.
-export const GITIGNORE_ENTRIES = ['.coordinacion/asignaciones.jsonl', '.coordinacion/ATENCION.md', '.coordinacion/encargos/']
+export const GITIGNORE_ENTRIES = ['.coordinacion/asignaciones.jsonl', '.coordinacion/ATENCION.md', '.coordinacion/encargos/', '.cuadrilla/']
 
 // The hooks folder of `core.hooksPath` (`hooksPath` as git config gives it) relative to the project root `top`, in
 // POSIX form; null when it is unset or outside the project.

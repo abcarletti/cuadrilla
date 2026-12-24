@@ -1,5 +1,6 @@
 // Measures what a milestone (or a date window) cost: API-equivalent dollars, tokens and hours per role and per
-// executor/model, from the session logs of the tools. It only reads: never writes a log, a database or the project.
+// executor/model, from the session logs of the tools; plus the minutes of each kind of validation, from the run memory,
+// and the reviews that sent a task back, from the assignments. It only reads: never writes a log, a database or the project.
 //
 // Usage: node .coordinacion/scripts/measure.mjs (--milestone <H> | --since <date> [--until <date>])
 //          [--sources claude,opencode] [--claude-dir <dir>] [--opencode-db <file>] [--prices <file>] [--json]
@@ -12,7 +13,9 @@ import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { ESTADO, linesAfterMarker, milestoneState, statusEntries } from './lib/evidence.mjs'
+import { WORKTREES_DIR } from './lib/machine-dir.mjs'
 import { readHistory } from './lib/registry.mjs'
+import { readRuns, runsFile } from './lib/runs.mjs'
 import { git, lineCommit, lineCommitTime } from './lib/status-commit.mjs'
 import { apiProvider, loadPrices, priceOf, pricesFile, usdOf } from './lib/prices.mjs'
 import { CLAUDE_LIMIT, claudeProjectsDir, readClaudeUsage } from './lib/usage-claude.mjs'
@@ -126,8 +129,9 @@ async function main() {
     return at !== null && at >= from && at <= to
   }).length
 
-  const parent = path.dirname(main)
-  const worktreesDir = path.join(parent, `${path.basename(main)}-worktrees`)
+  // Until 1.4 the worktrees lived next to the project; their sessions still count in old windows.
+  const taskTrees = path.join(main, WORKTREES_DIR)
+  const worktreesDir = path.join(path.dirname(main), `${path.basename(main)}-worktrees`)
   const inProject = cwd => cwd !== '' && (inside(cwd, main) || inside(cwd, worktreesDir))
   const window = { from, to, inProject }
 
@@ -178,6 +182,29 @@ async function main() {
 
   const history = readHistory(path.join(main, '.coordinacion', 'asignaciones.jsonl'))
 
+  // Where the clock went: minutes per kind of validation (and of those, waiting for a lock), from the run memory; and
+  // how often a review sent the task back, from the assignments.
+  const validation = {}
+  for (const r of readRuns(runsFile(main)).records) {
+    const at = Date.parse(r.at)
+    if (typeof r.seconds !== 'number' || at < from || at > to) continue
+    const v = validation[r.kind] ??= { runs: 0, red: 0, minutes: 0, waitMinutes: 0, by: {} }
+    v.runs++
+    if (r.ok === false) v.red++
+    v.minutes += r.seconds / 60
+    v.waitMinutes += (r.waitSeconds ?? 0) / 60
+    const by = [r.by ?? 'unknown', r.role].filter(Boolean).join('/')
+    v.by[by] = (v.by[by] ?? 0) + 1
+  }
+  for (const v of Object.values(validation)) Object.assign(v, { minutes: round(v.minutes, 1), waitMinutes: round(v.waitMinutes, 1) })
+  const reviewed = history.filter(a => a.role === 'reviewer' && a.findings && Date.parse(a.at) >= from && Date.parse(a.at) <= to)
+  const withRounds = reviewed.filter(a => Number.isInteger(a.rounds))
+  const reviews = {
+    tasks: reviewed.length,
+    sentBack: reviewed.filter(a => a.findings.high + a.findings.medium > 0).length,
+    rounds: withRounds.length === 0 ? null : withRounds.reduce((n, a) => n + a.rounds, 0),
+  }
+
   // Group by session: its working directory, branch, first and last message.
   const sessions = new Map()
   for (const m of messages) {
@@ -190,7 +217,7 @@ async function main() {
   }
 
   function roleOf(s) {
-    if (inside(s.cwd, main)) return s.roleHint ?? 'lead'
+    if (inside(s.cwd, main) && !inside(s.cwd, taskTrees)) return s.roleHint ?? 'lead'
     const cwdReal = real(s.cwd)
     const prefix = s.source === 'claude' ? 'claude' : 'opencode'
     const candidates = history.filter(a => {
@@ -244,6 +271,8 @@ async function main() {
     totals: { usd: usdKnown ? round(totals.usd, 6) : null, partial: usdKnown && totals.partial, tokens: totals.tokens, hours: round(totals.hours, 1), sessions: totals.sessions },
     byRole: Object.fromEntries(Object.entries(byRole).map(([k, v]) => [k, finish(v)])),
     byExecutorModel: [...byExecutorModel.values()].map(b => finish(b, true)),
+    validation,
+    reviews,
     copilotPrompts: prompts.reduce((acc, p) => ({ ...acc, [p.model]: (acc[p.model] ?? 0) + 1 }), {}),
     unpriced: [...unpriced.values()],
     sources: state,
@@ -262,6 +291,8 @@ async function main() {
   ]
   for (const [role, b] of Object.entries(result.byRole)) out.push(`${role}: ${usd(b.usd, b.partial)}   ${tok(b.tokens)}   hours ${b.hours}   sessions ${b.sessions}`)
   for (const b of result.byExecutorModel) out.push(`${b.source} ${b.provider}/${b.model}: ${usd(b.usd)}   ${tok(b.tokens)}   messages ${b.messages}`)
+  for (const [kind, v] of Object.entries(validation)) out.push(`validation ${kind}: ${v.minutes} min (${v.waitMinutes} waiting for a lock)   runs ${v.runs}   red ${v.red}   by ${Object.entries(v.by).map(([k, n]) => `${k} ${n}`).join(', ')}`)
+  if (reviews.tasks > 0) out.push(`reviews: ${reviews.tasks} tasks, ${reviews.sentBack} sent back${reviews.rounds === null ? '' : `, ${reviews.rounds} rounds`}`)
   for (const [model, n] of Object.entries(result.copilotPrompts)) out.push(`copilot prompts: ${model} ${n}`)
   for (const u of result.unpriced) out.push(`unpriced: ${u.provider}/${u.model} (${u.messages} messages)`)
   out.push(`sources: ${sources.map(s => `${s} ${state[s].status}${state[s].reason ? `: ${state[s].reason}` : ''}`).join(', ')}`)

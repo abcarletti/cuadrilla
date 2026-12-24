@@ -148,8 +148,8 @@ function v2Problems(evidence) {
   if (runs === null || typeof runs !== 'object' || typeof runs.green !== 'number' || typeof runs.minGreen !== 'number' || !Array.isArray(runs.repeats)) {
     problems.push('la evidencia v2 necesita runs con green, minGreen y repeats')
   } else {
-    // Since greenRules 2 (cuadrilla 1.3.0) the minimum holds without stress too; before, a pending stress waived it.
-    if ((evidence.greenRules === 2 || !pendingKeys(evidence).includes('stress')) && runs.green < runs.minGreen) problems.push(`runs.green (${runs.green}) es menor que runs.minGreen (${runs.minGreen})`)
+    // Since greenRules 2 (cuadrilla 1.3.0; 3, with its own minimum without stress, since 1.5.0) the minimum holds without stress too; before, a pending stress waived it.
+    if ((evidence.greenRules >= 2 || !pendingKeys(evidence).includes('stress')) && runs.green < runs.minGreen) problems.push(`runs.green (${runs.green}) es menor que runs.minGreen (${runs.minGreen})`)
     for (const r of runs.repeats) {
       if (!Number.isInteger(r?.times) || r.times < 1 || r.passes !== r.times) problems.push(`la repetición de ${r?.id} no se completó (${r?.passes} de ${r?.times})`)
     }
@@ -188,6 +188,7 @@ export function checkEvidence(line, evidence, config, { pendingConfig = config }
   if (kind === 'DONE' && (coveredBy ?? null) !== (evidenceCover ?? null)) {
     problems.push(`covered-by of the line (${coveredBy ?? 'none'}) differs from e2e.coveredBy of the evidence (${evidenceCover ?? 'none'})`)
   }
+  if (kind === 'ABIERTO' && evidence.minGreen !== undefined && !(Number.isInteger(evidence.minGreen) && evidence.minGreen >= 1)) problems.push('minGreen of the opening must be a whole number of at least 1')
   if (kind === 'REABIERTO') {
     if (typeof evidence.closedSha !== 'string' || !/^[0-9a-f]{40}$/.test(evidence.closedSha)) problems.push('closedSha de la evidencia debe ser un sha de 40 caracteres hexadecimales')
     if (!Array.isArray(evidence.codePaths) || !Array.isArray(evidence.redRuns)) problems.push('codePaths y redRuns de la evidencia deben ser listas')

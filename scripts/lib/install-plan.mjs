@@ -3,7 +3,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { LIMITS_DEFAULTS } from './config.mjs'
+import { CLOSING_DEFAULTS, LIMITS_DEFAULTS } from './config.mjs'
 
 // Scripts that only the installer and the plugin's own maintenance use: they are not copied into a project (D3).
 export const INSTALL_ONLY = ['install.mjs', 'adapter-install.mjs', 'doctor.mjs', 'version.mjs', 'lib/install-plan.mjs', 'lib/hooks.mjs', 'lib/claude-code.mjs']
@@ -90,7 +90,7 @@ export function isTouched(rel, hash, lock) {
   return HASHES_0_6_0[rel] !== hash
 }
 
-// The keys 1.0 added, with their defaults: [parent key or null, key, default].
+// The keys added since 1.0, with their defaults: [parent key or null, key, default].
 const ADDITIONS = [
   [null, 'language', 'es'],
   [null, 'limits', LIMITS_DEFAULTS],
@@ -98,9 +98,12 @@ const ADDITIONS = [
   ['commands', 'quietCheck', null],
   ['commands', 'cleanCheck', null],
   ['commands', 'e2eTask', null],
+  ['commands', 'worktreeSetup', null],
   ['closing', 'quietPatterns', []],
   ['closing', 'repeatLoad', null],
   ['closing', 'adverseClock', null],
+  ['closing', 'minGreenChecks', CLOSING_DEFAULTS.minGreenChecks],
+  ['closing', 'maxLoad', CLOSING_DEFAULTS.maxLoad],
 ]
 
 // Adds the keys of ADDITIONS that are missing (at the end of their object; a missing parent object is left missing,

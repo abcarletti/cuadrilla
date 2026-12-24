@@ -17,12 +17,13 @@ guards) is in the cuadrilla method; only what is specific to the project lives h
 | `arquitectura.md` | System map: structure, flows, where each thing lives, invariants, dependency rules | Whoever coordinates the area when merging something that changes it |
 | `flujo-agentes.md` | Only what is specific to the project (areas, different thresholds, approved exceptions); the general part is in the method | The lead when the project's process changes |
 | `pendientes.md` | What is left for future milestones, with the milestone it enters in; mitigations with their experiment | Whoever finds or postpones it |
+| `archivo/` | Old decisions by month (`decisiones-<YYYY-MM>.md`), as they were | `archive.mjs`, at each closing |
 | `auditorias/` | Audit report per milestone (`<date>-<milestone>.md`) | The auditor |
 | `evidencias/` | `<H#>-<sha7>.json` for each `CERRADO`, `<H#>-ABIERTO-<sha7>.json`, `<H#>-REABIERTO-<sha7>.json` and `tareas/` for each `DONE`; only the scripts write them, and none is deleted | `close-milestone`, `open-milestone`, `reopen-milestone` and `task-done` |
 | `scripts/` | Guards copied from cuadrilla (with `lib/`), so that they work without it | `/cuadrilla:init` (and its update mode) |
 | `hooks/` | `pre-commit` and `pre-merge-commit`, which call `scripts/hook.mjs`: the base branch only admits code with an open milestone and the merge demands a green check | `/cuadrilla:init` |
 | `cuadrilla-lock.json` | A hash per installed file and the paths outside `.coordinacion/` that the installer touched (`managed`) | the installer |
-| `asignaciones.jsonl`, `ATENCION.md`, `encargos/` | State of this machine (assignments, notices for the owner, filled briefs): not versioned | `executors.mjs`, `attention.mjs`, the lead |
+| `asignaciones.jsonl`, `ATENCION.md`, `encargos/` and, at the root, `.cuadrilla/` (worktrees, reports and screenshots) | State of this machine (assignments, notices for the owner, filled briefs): not versioned | `executors.mjs`, `attention.mjs`, the lead |
 
 ## Rules
 
@@ -32,8 +33,9 @@ guards) is in the cuadrilla method; only what is specific to the project lives h
    in the spec, the ADRs, `PRODUCT.md` and `DESIGN.md`; it is linked from here.
 3. **Absolute dates** (2026-11-16), never "yesterday". Times taken from `date`, never written from memory.
 4. **Decisions, not debates.** `decisiones.md` holds what was decided and its reason; what was discarded, one line at most.
-5. **Before any task**, `estado.md`, `arquitectura.md` and `negocio.md` are read. Before opening a milestone, the
-   lead also reads `pendientes.md`, `flujo-agentes.md`, `decisiones.md` and the last audit.
+5. **Each role reads its own.** Whoever implements, what the brief cites; whoever plans or reviews, `negocio.md` and their
+   area in `arquitectura.md`; the lead, before opening a milestone, also `estado.md`, `pendientes.md`, `flujo-agentes.md`,
+   `decisiones.md` and the last audit. `archivo/` is not read: it is searched.
 6. It is versioned in git (except the machine-state files of the table) and goes through reviews like any other file.
 7. A `DONE`, `ABIERTO`, `REABIERTO` or `CERRADO` line is never written by hand under the marker of `estado.md`.
 
@@ -50,12 +52,15 @@ guards) is in the cuadrilla method; only what is specific to the project lives h
 - `commands.e2e` and `commands.stress`: a string, `null` or `false`. `null` = infrastructure pending from H0: the closing
   is "pending from H0", never green. Configuring the command later does not invalidate pending items already written.
   `false` = it does not apply to this project (the reason, in `decisiones.md`): it does not run and is not noted as
-  pending. Without stress, the closing repeats the check up to `closing.minGreenRuns` greens.
+  pending. Without stress, the closing repeats the check up to `closing.minGreenChecks` greens.
+- `commands.worktreeSetup`: a string or `null`: what `task-open` runs in each new worktree (installing dependencies).
 - `commands.e2eTask`: a string or `null` (default): the command of the e2e for what a task touches, with the slots `{base}` (first parent of the merge) and `{files}` (changed paths, in single quotes for `sh`); no other slots are allowed. Example: `npx playwright test --only-changed={base}`. The full e2e (`commands.e2e`) is not run per task: it runs once per milestone, at the closing.
 - `e2eTriggers`: path prefixes; if a merge touches them, `task-done` first runs `commands.e2eTask` (if it is `null`, nothing runs and the evidence leaves the e2e for the closing).
 - `closing`: what the closing demands and what trims the tests; everything has a default value, and a `cuadrilla.json`
   from an earlier version without this key is still valid. `minGreenRuns` (30): consecutive greens on the same code that the
-  closing asks for; `stressSuites` (1): the suites that `commands.stress` runs once, each counts as one green;
+  closing asks for when there is a stress, and `minGreenChecks` (3) when there is none (`open-milestone --min-green <n>`
+  raises the minimum of one milestone); `maxLoad` (2): load per core above which a stress waits up to 5 minutes and, if
+  it does not go down, does not run (`null` ignores it); `stressSuites` (1): the suites that `commands.stress` runs once, each counts as one green;
   `repeatTimes` (50): times each failed test is repeated in green; `maxRepeatIds` (10): with more failed tests,
   the red is a block breakage and is settled with a later green `check`; `notRunExitCodes`
   (`[129, 130, 143]`): codes with which a run counts as "not run" (interrupted) and is not recorded; the
@@ -93,12 +98,14 @@ guards) is in the cuadrilla method; only what is specific to the project lives h
 
 | Command | What it does |
 |---|---|
+| `node .coordinacion/scripts/task-open.mjs --branch <branch> [--base <ref>]` | Creates the branch and its worktree in `.cuadrilla/worktrees/`, runs `commands.worktreeSetup` and prints the path |
+| `node .coordinacion/scripts/archive.mjs --before <YYYY-MM-DD> [--dry-run]` | Moves the dated sections of `decisiones.md` older than that day to `archivo/`; it does not commit |
 | `node .coordinacion/scripts/task-close.mjs --task "<AREA> TASK <id>" --milestone <H#> --branch <branch> --title "<title>"` | Closes a reviewed task in one command, in the clean main tree on the base branch: `merge` lock, merge-check guard (a green check on the code the merge leaves), `--no-ff` merge with the subject `merge: <milestone> <area> task <id> <title>`, deletion of the worktree and the branch, and `task-done` (retries while the lock is busy). If the merge conflicts, it aborts it and exits with 1 without touching anything. `task-merge.mjs` is its obsolete alias |
 | `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"` | Right after the `--no-ff` merge (`merge: <milestone> <area> task <id> <title>`, in lowercase except the title; if the subject does not name the task, it exits with 2), in the main tree and on the base branch (on another branch it exits with 2): `commands.e2eTask` if it touches `e2eTriggers` paths, evidence and a `DONE` line with the real hash and time. `<AREA> HOTFIX <id>` for out-of-plan fixes |
-| `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Launched by the lead after the final design and docs review, in the main tree, clean and on the base branch. The milestone must be open (`ABIERTO` or `REABIERTO`; one that is not open or already closed exits with 2). With no forbidden variables, `clean-check`, `skip-check`, check, full e2e (a green and clean one already recorded on the exact closing code counts, e.g. on an integration branch of the milestone; an `e2eTask` one does not) and stress up to `closing.minGreenRuns` greens, reds settled; only if everything passes, evidence v2 and a `CERRADO` line. A reopened milestone is closed again |
+| `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Launched by the lead after the final design and docs review, in the main tree, clean and on the base branch. The milestone must be open (`ABIERTO` or `REABIERTO`; one that is not open or already closed exits with 2). With no forbidden variables, `clean-check`, `skip-check`, check, full e2e (a green and clean one already recorded on the exact closing code counts, e.g. on an integration branch of the milestone; an `e2eTask` one does not) and stress up to `closing.minGreenRuns` greens (without stress, the check up to `closing.minGreenChecks`), reds settled; only if everything passes, evidence v2 and a `CERRADO` line. A reopened milestone is closed again |
 | `node .coordinacion/scripts/evidence-check.mjs` | Hooked into the project's check: rejects a `DONE`, `CERRADO`, `ABIERTO` or `REABIERTO` without evidence or the script's commit, code after a closing and a red with tests on the code of a current closing |
 | `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Leftover worktrees and branches (outside `baseBranch`, `keepBranches` and the `--allow`s); never deletes anything |
-| `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` | Launched by the lead when opening a milestone, in the main tree, clean and on the base branch, before creating the task branches: writes the `ABIERTO` line with its evidence in its own commit. It refuses if a current closing has later code. It prints the other milestones that are still open |
+| `node .coordinacion/scripts/open-milestone.mjs --milestone <H#> [--min-green <n>]` | Launched by the lead when opening a milestone, in the main tree, clean and on the base branch, before creating the task branches: writes the `ABIERTO` line with its evidence in its own commit. It refuses if a current closing has later code. It prints the other milestones that are still open |
 | `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H#>` | Reopens a closed milestone (`REABIERTO` line, with the later code and the reds as the reason); exits with 1 if there is nothing to reopen. The milestone is closed again with `close-milestone` |
 | `node .coordinacion/scripts/run.mjs check\|e2e\|e2e-task\|stress` | Runs `commands.<type>` (`e2e-task`: `commands.e2eTask` expanded for the merge that is HEAD) and records it in the memory with the code it ran on. Exits with 0 on green, 1 on red (also a green with a Playwright flaky, `N flaky`, which is recorded as red; the output quotes the command's real code) and 2 for usage, configuration or forbidden variables; if it was interrupted or exited with a code of `closing.notRunExitCodes`, it is not recorded and exits with that code |
 | `node .coordinacion/scripts/runs.mjs status` | Current code, greens it has, unexplained reds (with their log) and latest runs |
@@ -113,7 +120,7 @@ guards) is in the cuadrilla method; only what is specific to the project lives h
 | `node .coordinacion/scripts/measure.mjs (--milestone <H#> \| --since <date> [--until <date>])` | What a milestone cost: API-equivalent dollars, tokens and hours per role and model, from the session logs (read only) |
 | `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agent> \| --exit-on-stale --as <name>)... [--branch <branch>]... [--once]` | Heartbeat with no model session: warns about task branches with no activity for `heartbeat.staleMinutes`; it only writes its state in `<git common dir>/cuadrilla/`. It is a long-running process: without `--once` it makes one pass every `heartbeat.everyMinutes` and does not end |
 
-Exit codes: 0 fine, 1 failed check, 2 wrong usage or state; 3 environment failure, 75 lock busy and
+Exit codes: 0 fine, 1 failed check, 2 wrong usage or state; 3 environment failure, 75 lock or machine busy and
 124 deadline expired.
 
 The run memory (`runs.jsonl`, the logs of each red and the heartbeat state) lives in

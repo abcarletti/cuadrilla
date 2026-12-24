@@ -361,6 +361,16 @@ test('an invalid offset, recordedAt or closedAt is a problem, never a close with
   assert.deepEqual(strict({ evidence: { closedAt: '2026-11-17T10:29:59.900Z' }, records: [] }).problems, [])
 })
 
+test('greenRules 3: minGreenChecks without stress, raised by the first opening of the milestone', () => {
+  const cfg = { ...cfgAt, closing: { ...cfgAt.closing, minGreenRuns: 30, minGreenChecks: 2 } }
+  const records = [run('c1'), run('c2')]
+  const evidence = { greenRules: 3, stress: { notApplicable: true }, checkRuns: ['c2'], runs: { green: 2, minGreen: 2, explained: [], repeats: [] } }
+  assert.deepEqual(strict({ cfg, records, evidence }).problems, [])
+  assert.match(strict({ cfg, records, evidence: { ...evidence, greenRules: 2 } }).problems.join(), /minGreenRuns/)
+  const openEvidence = { kind: 'open', milestone: 'H1', sha: SHA_OF(1), recordedAt: T0, offset: '+0000', minGreen: 5 }
+  assert.match(strict({ cfg, records, evidence, openEvidence }).problems.join(), /\(5: /)
+})
+
 test('checks minGreen against the config of the close\'s commit', () => {
   // La configuración del commit del cierre pide 30; la evidencia dice minGreen 3.
   const strictCfg = { ...cfgAt, closing: { ...cfgAt.closing, minGreenRuns: 30 } }

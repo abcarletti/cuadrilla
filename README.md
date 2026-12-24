@@ -149,10 +149,10 @@ node <cuadrilla>/scripts/doctor.mjs --project .
 ```
 
 It checks Node, git, `cuadrilla.json`, the installed version, the hooks (present, linked, executable), guards edited by
-hand, the executor registry, `hc`, the folder trust for the project and its worktrees folder, and that merges into the
+hand, the executor registry, `hc`, the folder trust, long files in `.coordinacion/`, worktrees in the old place, and that merges into the
 base branch are `--no-ff` (so update the base with `git pull --ff-only`, not a plain pull). Every guard that refuses
 ends with a `next:` line that says what to do. Exit codes: 0 fine, 1 check failed, 2 usage or wrong state, 3 environment
-fault, 75 lock busy, 124 deadline ran out.
+fault, 75 lock or machine busy, 124 deadline ran out.
 
 ## Philosophy
 

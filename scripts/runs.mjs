@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { RESULT_KINDS, appendRun, explanationOf, greenCount, readRuns, runsDir, runsFile, unexplainedReds, workingState } from './lib/runs.mjs'
+import { RESULT_KINDS, appendRun, explanationOf, greenCount, readRuns, requiredGreens, runsDir, runsFile, unexplainedReds, workingState } from './lib/runs.mjs'
 
 const USAGE = 'uso: runs.mjs status | runs.mjs explain --run <id> --reason <texto>'
 
@@ -24,10 +24,11 @@ function fail(code, message) {
 function status(top, config) {
   const state = workingState(top)
   const { records, invalid } = readRuns(runsFile(top))
-  const { minGreenRuns, stressSuites } = config.closing
+  const { stressSuites } = config.closing
+  const needed = requiredGreens(config.closing, { withStress: config.commands.stress !== null })
   const n = greenCount(records, { code: state.code, stressSuites, commands: config.commands })
   console.log(`código: ${state.sha.slice(0, 7)} (${state.code.slice(0, 8)})${state.dirty ? ', con cambios sin commitear' : ''}`)
-  console.log(`verdes sobre este código: ${n} (check ×1, stress ×${stressSuites}; el cierre pide ${minGreenRuns})`)
+  console.log(`verdes sobre este código: ${n} (check ×1, stress ×${stressSuites}; el cierre pide ${needed}, o más si el hito se abrió con --min-green)`)
   const reds = unexplainedReds(records, state.code)
   console.log(`rojos sin explicar sobre este código: ${reds.length}`)
   for (const r of reds) {

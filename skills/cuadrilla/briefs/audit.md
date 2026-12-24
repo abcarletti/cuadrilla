@@ -15,14 +15,14 @@ and counts.
 - Scope: the milestone's changes, `git diff {{range}}` in {{worktree}} (from before its first `ABIERTO` to its
   `CERRADO`), plus the code they touch (callers, contracts, migrations, shared modules) and the findings of earlier
   audits still open. The whole base branch only when `.coordinacion/auditorias/` is empty or {{task}} asks for it.
-  Plan and spec: {{plan}}. {{task}} names any focus.
-- Change nothing in the repository except your report; the lead commits it. If you experiment, do it in a separate
-  worktree at a literal path and remove it at the end.
+  Plan and spec: {{plan}} (plans are deleted before the close: read them at the start of {{range}}). Focus: {{task}}.
+- Change nothing in the repository except your report; the lead commits it. If you experiment, do it in a
+  worktree under `.cuadrilla/worktrees/` and remove it at the end.
 - Clock limit: {{deadline}}. Limits: {{limits}}.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
-**Read first.** `.coordinacion/` whole (including earlier audits and `cuadrilla.json`), the project's `AGENTS.md`, the
-spec, the ADRs, and `PRODUCT.md` and `DESIGN.md` if there is UI; `{{cuadrilla}}/method/review.md`
+**Read first.** In `.coordinacion/`: `estado.md`, `arquitectura.md`, `negocio.md`, `pendientes.md`, `cuadrilla.json`, the
+decisions since the opening and the open findings of earlier audits; search the rest. The project's `AGENTS.md`, the spec, the ADRs, and `PRODUCT.md` and `DESIGN.md` if there is UI; `{{cuadrilla}}/method/review.md`
 and `{{cuadrilla}}/method/work.md`. Judge against what was intended, not against your taste.
 
 ## What to judge, in order

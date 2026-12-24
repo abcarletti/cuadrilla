@@ -224,13 +224,27 @@ test('without hc: warn, single executor mode', t => {
 
 test('without folder trust: warn with the folder to open', t => {
   const { env, dir, home } = installed(t, { trusted: false })
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ projects: { [dir]: { hasTrustDialogAccepted: true } } }))
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ projects: {} }))
   const r = doctor(env, dir)
   const trust = r.checks.filter(c => c.id === 'trust')
-  assert.equal(trust.length, 2)
-  assert.equal(trust[0].status, 'ok')
-  assert.equal(trust[1].status, 'warn')
-  assert.match(trust[1].next, new RegExp(`open claude once in ${path.dirname(dir)}/app-worktrees`))
+  assert.equal(trust.length, 1)
+  assert.equal(trust[0].status, 'warn')
+  assert.match(trust[0].next, new RegExp(`open claude once in ${dir}`))
+})
+
+test('worktrees and size: warn about the old folder, a .dockerignore without .cuadrilla and long shared files', t => {
+  const { env, dir } = installed(t)
+  assert.equal(doctor(env, dir).by('worktrees').status, 'ok')
+  assert.equal(doctor(env, dir).by('size').status, 'ok')
+  fs.writeFileSync(path.join(dir, '.dockerignore'), 'node_modules\n')
+  fs.appendFileSync(path.join(dir, '.coordinacion/decisiones.md'), 'x'.repeat(120 * 1024))
+  const r = doctor(env, dir)
+  assert.match(r.by('worktrees').message, /\.dockerignore/)
+  assert.match(r.by('size').message, /decisiones\.md \(12\d KB\)/)
+  fs.writeFileSync(path.join(dir, '.dockerignore'), 'node_modules\n.cuadrilla/\n')
+  assert.equal(doctor(env, dir).by('worktrees').status, 'ok')
+  fs.mkdirSync(`${dir}-worktrees`)
+  assert.match(doctor(env, dir).by('worktrees').message, /before 1\.5/)
 })
 
 test('usage errors exit 2 with a next: line', () => {

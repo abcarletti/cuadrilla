@@ -37,7 +37,7 @@ the setup left an H0 plan (the missing infrastructure), H0 comes next, with this
 4. Commit the plans. On the main worktree, clean and on the base branch:
    `node .coordinacion/scripts/open-milestone.mjs --milestone <H>`. It runs `pendientes-check --opening <H>` and
    refuses if entries triggered by this opening are not in the plan; it writes the `ABIERTO` line in its own commit.
-   Task branches start from the base branch after that line.
+   Task branches start after that line. If the milestone touches concurrency, add `--min-green <n>` for a longer stress.
 5. Launch the heartbeat (`method/dispatch.md`) and write the milestone in `estado.md`.
 
 ## 2. Run
@@ -48,13 +48,13 @@ areas in parallel and more than six tasks per area; it then does steps 1 to 7 fo
 
 Per task, one call per step:
 
-1. Worktree from the base branch, outside the main worktree, on `feat|fix|chore|docs/<milestone>-<short-task>`.
+1. `task-open.mjs --branch feat|fix|chore|docs/<milestone>-<short-task>`: worktree in `.cuadrilla/worktrees/`, never elsewhere.
 2. Fill `briefs/task.md`, then `executors.mjs pick`, `record` and launch (`method/dispatch.md`).
 3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it.
 4. Independent review (`briefs/review.md`), plus a design review if the task creates or rebuilds a screen (a small UI
    task gets one reviewer for both, `method/design.md`). High and medium findings go back to the worker; the same
    reviewer confirms (`method/review.md`). Low findings never open a round on their own.
-5. Merge the base branch into the worktree and run `node .coordinacion/scripts/run.mjs check` there.
+5. If step 6 with `--dry-run` finds no green check (the base moved), merge the base into the worktree and `run.mjs check`.
 6. On the main worktree, clean and on the base branch:
    `node .coordinacion/scripts/task-close.mjs --task "<AREA> TASK <id>" --milestone <H> --branch <branch> --title "<t>"`.
    It takes the `merge` lock, checks that the merged tree
@@ -83,14 +83,13 @@ In this order, because each step relies on the one before:
    that no plan of the milestone is left under `docs/`, `pendientes-check --closing`, `quiet-check` before and after
    its runs, `clean-check`, `skip-check`, `commands.cleanCheck`, and the green runs it requires. Each refusal ends
    with a `next:` line; do that and run it again.
-4. After the close: the lead's own `run.mjs check` on the final HEAD; the close already ran (or reused) the full `e2e`,
-   so the lead cites its `runId` and does not repeat it unless code changed; `git worktree list`
-   with nothing left over; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`, with
-   the summary of `node .coordinacion/scripts/measure.mjs --milestone <H>` (cost, tokens, hours per role).
+4. After the close, `evidence-check.mjs` and `clean-check.mjs`: the close has just run the check and the `e2e` on this
+   code, so cite their `runId` and do not repeat them; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`, with
+   the summary of `measure.mjs --milestone <H>` (cost, hours per role, minutes of validation and of waiting, reviews).
 5. The auditor (`briefs/audit.md`) on the milestone's changes (`{{range}}`: the commit before its first `ABIERTO`
    `..` the `CERRADO` commit), report in `.coordinacion/auditorias/<date>-<milestone>.md`.
 6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` (with the reviews'
-   open lows, or dropped) up to date in one commit; stop the
+   open lows, or dropped) up to date in one commit, after `archive.mjs --before <date this milestone opened>`; stop the
    heartbeat; summarise to the owner (verdict, evidence, audit findings worth fixing) and stop.
 
 No code commit enters between a close and the next opening: accepted fixes go into the next milestone, opened before
@@ -122,7 +121,6 @@ A `CERRADO` means «stable and unchanged since it was checked», and the run mem
   by running it again; the red stays in the memory and the close requires it settled.
 - Settle a red with new code, or with `runs.mjs explain --run <id> --reason "<why>"` only when it came from the
   environment, a test that no longer exists, or an abandoned branch. The auditor reads every reason.
-- `repeat.mjs --pending --milestone <H>` repeats what the milestone still owes; a stress red is settled only by a
-  repetition with its own seed (`--seed`).
-- `run.mjs` exit 3 is an environment fault, not a red (`method/work.md`). A run marked `suspect` took far longer than
-  usual: check the machine load before trusting it.
+- `repeat.mjs --pending --milestone <H>` repeats what the milestone owes; a stress red needs its own seed (`--seed`).
+- `run.mjs` exit 3 is an environment fault, not a red. A run marked `suspect` took far longer than usual, and
+  `machineLoad` in its record says how busy the machine was: look at that before the code.

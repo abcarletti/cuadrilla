@@ -277,7 +277,7 @@ test('.gitignore entries already ignored (with or without a leading /, or by a p
   fs.writeFileSync(path.join(dir, '.gitignore'), '/.coordinacion/asignaciones.jsonl\n.coordinacion/ATENCION.*\n')
   commitAll(env, dir, 'ignore')
   assert.equal(install(env, '--project', dir).code, 0)
-  assert.equal(read(dir, '.gitignore'), '/.coordinacion/asignaciones.jsonl\n.coordinacion/ATENCION.*\n.coordinacion/encargos/\n')
+  assert.equal(read(dir, '.gitignore'), '/.coordinacion/asignaciones.jsonl\n.coordinacion/ATENCION.*\n.coordinacion/encargos/\n.cuadrilla/\n')
 })
 
 test('with a lock, a script edited after the install is kept and one that matches is replaced', t => {

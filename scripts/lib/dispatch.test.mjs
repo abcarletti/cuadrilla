@@ -253,7 +253,7 @@ test('fillCommand fills {main} with the absolute main tree path and refuses a mi
     assert.throws(() => fillCommand(template, { model: 'm', effort: 'medium', main: bad }), /the main tree path has characters not allowed in a command/, bad)
   }
   assert.equal(fillCommand(codexTemplate().command, { model: 'gpt', effort: 'high', brief: '/m/b.md', main: '/m' }),
-    `codex --sandbox workspace-write --ask-for-approval on-request --add-dir '/m/.git' --model gpt "Read and carry out /m/b.md"`)
+    `codex --sandbox workspace-write --ask-for-approval on-request --add-dir '/m/.git' --add-dir '/m/.cuadrilla/reports' --model gpt "Read and carry out /m/b.md"`)
   // A template without {main} does not need it.
   assert.equal(fillCommand('x {model}', { model: 'm', effort: 'medium' }), 'x m')
 })

@@ -17,12 +17,12 @@ node <cuadrilla>/scripts/doctor.mjs --project .
 # 3. In .coordinacion/cuadrilla.json set the following, then commit it:
 #      "areas": ["APP"],
 #      "commands": { "check": "npm test" },
-#      "closing": { "minGreenRuns": 1 }
+#      "closing": { "minGreenChecks": 1 }
 
 # 4. Open the milestone, work in a worktree on a branch, and check it
 node .coordinacion/scripts/open-milestone.mjs --milestone H1
-git worktree add -b feat/h1-double ../demo-worktrees/h1-double   # add double() and its test, commit
-(cd ../demo-worktrees/h1-double && node .coordinacion/scripts/run.mjs check)
+node .coordinacion/scripts/task-open.mjs --branch feat/h1-double   # add double() and its test there, commit
+(cd .cuadrilla/worktrees/feat-h1-double && node .coordinacion/scripts/run.mjs check)
 
 # 5. Close the task: merge, DONE line and evidence
 node .coordinacion/scripts/task-close.mjs --task "APP TASK 1" --milestone H1 --branch feat/h1-double --title "double"

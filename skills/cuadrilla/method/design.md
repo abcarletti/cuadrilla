@@ -28,7 +28,7 @@ fixed, or ignored with `impeccable ignores` and a reason that the review mention
 3. Before calling it done, check it for real:
    - web: a real browser at 360 px wide and at desktop width (for example 360×780 and 1280×800), light and dark;
    - mobile: iOS simulator and Android emulator, light and dark.
-   Screenshots go to files outside the repository. Cover empty, loading and error states, long and scarce data,
+   Screenshots go to `.cuadrilla/reports/` of the main worktree. Cover empty, loading and error states, long and scarce data,
    and the keyboard.
 4. Tasks of type `diseno` go to an executor with the `design` feature; `executors.mjs pick` enforces it.
 

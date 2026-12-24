@@ -2,7 +2,7 @@
 // Todo lo que lee de git y del disco entra por parámetro, para probarlo sin repositorio.
 
 import { instant } from './evidence.mjs'
-import { greenCount, unexplainedReds, unresolvedReds } from './runs.mjs'
+import { greenCount, requiredGreens, unexplainedReds, unresolvedReds } from './runs.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
 
@@ -165,8 +165,12 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     if (evidence.branch !== cfg.baseBranch) problem(`el cierre se hizo en la rama «${evidence.branch}», no en la rama base «${cfg.baseBranch}»`)
     const runs = evidence.runs ?? {}
     const withStress = evidence.stress !== undefined && evidence.stress !== null && evidence.stress.pending === undefined && evidence.stress.notApplicable !== true
-    if ((withStress || evidence.greenRules === 2) && !(runs.minGreen >= cfg.closing.minGreenRuns)) {
-      problem(`runs.minGreen (${runs.minGreen}) es menor que closing.minGreenRuns (${cfg.closing.minGreenRuns}) del cuadrilla.json del commit del cierre`)
+    // greenRules 3 (1.5.0): without stress the minimum is `minGreenChecks`, and the milestone's opening may raise either
+    // one. 2 (1.3.0): `minGreenRuns` in both cases. Absent: only with stress.
+    const firstOpen = entries.slice(0, i).find(e => e.kind === 'ABIERTO' && e.label === entry.label)
+    const needed = evidence.greenRules === 3 ? requiredGreens(cfg.closing, { withStress, openMinGreen: firstOpen ? readEvidence(firstOpen)?.minGreen : undefined }) : cfg.closing.minGreenRuns
+    if ((withStress || evidence.greenRules >= 2) && !(runs.minGreen >= needed)) {
+      problem(`runs.minGreen (${runs.minGreen}) es menor que los verdes que pide el cierre (${needed}: closing.${withStress || evidence.greenRules !== 3 ? 'minGreenRuns' : 'minGreenChecks'} del cuadrilla.json del commit del cierre, o --min-green de la apertura)`)
     }
 
     // La memoria anterior al cierre: lo que ya estaba escrito cuando el cierre la releyó (`closedAt`).
@@ -210,7 +214,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     // Lo que el cierre afirmó, recalculado con esa memoria.
     const mismatches = []
     const greens = greenCount(before, { code: evidence.code, stressSuites: cfg.closing.stressSuites, commands: cfg.commands })
-    const claimed = Math.max((withStress || evidence.greenRules === 2) && Number.isFinite(runs.minGreen) ? runs.minGreen : 0, Number.isFinite(runs.green) ? runs.green : 0)
+    const claimed = Math.max((withStress || evidence.greenRules >= 2) && Number.isFinite(runs.minGreen) ? runs.minGreen : 0, Number.isFinite(runs.green) ? runs.green : 0)
     if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
     const unexplained = unexplainedReds(before, evidence.code)
     if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)

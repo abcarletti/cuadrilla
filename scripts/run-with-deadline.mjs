@@ -13,6 +13,7 @@
 //   out), 2 on wrong usage. With 75 or 124 the last stderr line is `next: <what to do>`.
 // - Always prints on stderr `duration: <s> s of <deadline> s (margin <m> s)`, green or not.
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import os from 'node:os'
 import { acquire, holder, release, setChildPid } from './lib/lock.mjs'
 
@@ -76,6 +77,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 // With `--wait` the lock is polled every second up to `waitSeconds`; without it a busy lock exits 75 at once.
 // If the lock is free there is no asynchronous wait: startup stays synchronous until the child is launched.
 if (lockName) {
+  const askedAt = Date.now()
   let taken = acquire(lockName)
   if (!taken && waitSeconds > 0) {
     console.error(`the ${lockName} lock is busy; waiting up to ${waitSeconds} s`)
@@ -91,6 +93,15 @@ if (lockName) {
     process.exit(75)
   }
   locked = true
+  // The run memory wants the time spent waiting apart from the time spent running (lib/runs.mjs).
+  const waited = (Date.now() - askedAt) / 1000
+  if (process.env.CUADRILLA_WAIT_FILE && waited >= 1) {
+    try {
+      fs.appendFileSync(process.env.CUADRILLA_WAIT_FILE, `${waited}\n`)
+    } catch {
+      // Only a measure: it never stops the command.
+    }
+  }
 }
 // Safety net: any exit of the process releases the lock.
 process.on('exit', releaseLock)

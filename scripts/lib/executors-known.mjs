@@ -35,7 +35,7 @@ export function claudeTemplate({ design }) {
 // a worktree write into the main tree's `.git`. Its denials live in `~/.codex/rules/cuadrilla.rules` (`codexRules`).
 export function codexTemplate() {
   return {
-    command: `codex --sandbox workspace-write --ask-for-approval on-request --add-dir '{main}/.git' --model {model} "Read and carry out {brief}"`,
+    command: `codex --sandbox workspace-write --ask-for-approval on-request --add-dir '{main}/.git' --add-dir '{main}/.cuadrilla/reports' --model {model} "Read and carry out {brief}"`,
     billing: 'subscription',
     provider: 'openai',
     levels: {},

@@ -52,7 +52,8 @@ recommendation, or «none». Then stop until he gives the go-ahead.
 
 ## 3. Set up, after the go-ahead
 
-1. A worktree on `chore/cuadrilla-init` from the default branch (or `chore/cuadrilla-update` from `baseBranch`).
+1. `node <cuadrilla>/scripts/task-open.mjs --branch chore/cuadrilla-init --base <default branch>` (on an update,
+   `chore/cuadrilla-update` from `baseBranch`): a worktree in `.cuadrilla/worktrees/`.
 2. `node <cuadrilla>/scripts/install.mjs --project <worktree> [--update | --language <es|en>] [--dry-run] [--opencode [--ui]]`. It copies
    the guards to `.coordinacion/scripts/`, the hooks to `.coordinacion/hooks/` and links them (into an existing hook
    file with one marked line, or through `core.hooksPath`; with `.husky/` or lefthook it stops and says what to add,
@@ -78,8 +79,9 @@ recommendation, or «none». Then stop until he gives the go-ahead.
    recognizes no test file). A CI that runs the check checks out the whole history (`fetch-depth: 0` in GitHub
    Actions): `evidence-check` refuses a shallow clone.
 4. If there is no executor registry: `executors.mjs detect` and show the owner the proposal.
-5. If the project uses an unused-export detector (knip or similar): ignore exports in `.coordinacion/scripts/lib/` and
-   add `.coordinacion/scripts/*.mjs` as entries, keeping its default entries. The guards' tests are not copied.
+5. Set `commands.worktreeSetup`. Tools that walk the tree without reading `.gitignore` (linters, test runners, bundlers,
+   watchers, `.dockerignore`) must skip `.cuadrilla/`: list the ones to change; it is code, so it goes as step 6 says. An
+   unused-export detector: ignore exports in `.coordinacion/scripts/lib/`, add `.coordinacion/scripts/*.mjs` as entries.
 6. If something is missing, an H0 plan with one task per piece, under the project's plans folder.
 7. Commit first, `chore: set up cuadrilla <version>` (or `update cuadrilla to <version>`), no attribution. Then, if the
    setup changed code (anything outside `.coordinacion/` and `docs/`), `run.mjs check` in the worktree: it checks

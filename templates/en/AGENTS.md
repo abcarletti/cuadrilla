@@ -24,8 +24,8 @@ the map changes, `pendientes.md` when postponing something. Never a note like "s
 (roles, milestone cycle, guards) is in the cuadrilla method, whose path each brief quotes.
 
 ## Before starting a task
-1. Read `.coordinacion/estado.md`, `arquitectura.md` and `negocio.md`, the spec (at least the sections that affect your task) and your milestone's plan.
-2. Always work in your own worktree at `../<<project>>-worktrees/<branch>/`, never in the main tree.
+1. Read your brief and what it cites: your section of the plan, the parts of the spec that affect your task and the ones of `.coordinacion/` it names. Search the rest of `.coordinacion/` when needed; do not read it whole.
+2. Always work in your own worktree in `.cuadrilla/worktrees/`, never in the main tree; `node .coordinacion/scripts/task-open.mjs --branch <branch>` creates it.
 3. Branch: `feat/<milestone>-<short-task>`, `fix/...`, `chore/...`, `docs/...`.
 4. TDD: failing test → minimal implementation → green test → commit. Small commits.
 

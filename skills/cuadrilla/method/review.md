@@ -52,13 +52,13 @@ never fixed by running it again (`method/cycle.md` §6).
 ## Reports
 
 Each finding has its file and line (or screen, width and theme), why it matters and the concrete fix. The report goes
-to a file outside the repository or untracked; the reviewer answers only with
+to `.cuadrilla/reports/` of the main worktree; the reviewer answers only with
 `DONE <report path> — high N, medium N, low N`. Reviewers do not edit the code they review.
 
 ## When a task can merge
 
-When the review has no open high or medium finding, the base branch is merged into the worktree with a green
-`run.mjs check`, and `task-close.mjs` accepts it (`method/cycle.md` §2, step 6). `task-close` is the only way a task merges: it
+When the review has no open high or medium finding, the merged code has a green `run.mjs check`,
+and `task-close.mjs` accepts it (`method/cycle.md` §2, step 6). `task-close` is the only way a task merges: it
 holds the `merge` lock and refuses a tree without a green check.
 
 ## Reviews at the edges of a milestone

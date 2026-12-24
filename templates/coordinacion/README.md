@@ -17,12 +17,13 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 | `arquitectura.md` | Mapa del sistema: estructura, flujos, dónde vive cada cosa, invariantes, reglas de dependencias | Quien coordina el área al mergear algo que lo cambie |
 | `flujo-agentes.md` | Solo lo propio del proyecto (áreas, umbrales distintos, excepciones aprobadas); lo general está en el método | El jefe cuando el proceso del proyecto cambie |
 | `pendientes.md` | Lo que queda para hitos futuros, con el hito en que entra; mitigaciones con su experimento | Quien lo detecte o lo aplace |
+| `archivo/` | Decisiones antiguas por mes (`decisiones-<AAAA-MM>.md`), tal cual estaban | `archive.mjs`, en cada cierre |
 | `auditorias/` | Informe de auditoría por hito (`<fecha>-<hito>.md`) | El auditor |
 | `evidencias/` | `<H#>-<sha7>.json` de cada `CERRADO`, `<H#>-ABIERTO-<sha7>.json`, `<H#>-REABIERTO-<sha7>.json` y `tareas/` de cada `DONE`; solo los escriben los scripts, y ninguna se borra | `close-milestone`, `open-milestone`, `reopen-milestone` y `task-done` |
 | `scripts/` | Guardas copiadas de cuadrilla (con `lib/`), para que funcionen sin ella | `/cuadrilla:init` (y su modo actualización) |
 | `hooks/` | `pre-commit` y `pre-merge-commit`, que llaman a `scripts/hook.mjs`: la rama base solo admite código con un hito abierto y el merge exige un check verde | `/cuadrilla:init` |
 | `cuadrilla-lock.json` | Un hash por fichero instalado y las rutas de fuera de `.coordinacion/` que tocó el instalador (`managed`) | el instalador |
-| `asignaciones.jsonl`, `ATENCION.md`, `encargos/` | Estado de esta máquina (asignaciones, avisos al propietario, briefs rellenados): no se versionan | `executors.mjs`, `attention.mjs`, el jefe |
+| `asignaciones.jsonl`, `ATENCION.md`, `encargos/` y, en la raíz, `.cuadrilla/` (worktrees, informes y capturas) | Estado de esta máquina (asignaciones, avisos al propietario, briefs rellenados): no se versionan | `executors.mjs`, `attention.mjs`, el jefe |
 
 ## Reglas
 
@@ -32,8 +33,9 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
    en la spec, los ADR, `PRODUCT.md` y `DESIGN.md`; desde aquí se enlaza.
 3. **Fechas absolutas** (2026-11-16), nunca «ayer». Horas sacadas de `date`, nunca escritas de memoria.
 4. **Decisiones, no debates.** En `decisiones.md` entra lo decidido y su motivo; lo descartado, una línea como mucho.
-5. **Antes de cualquier tarea** se leen `estado.md`, `arquitectura.md` y `negocio.md`. Antes de abrir un hito, el
-   jefe lee además `pendientes.md`, `flujo-agentes.md`, `decisiones.md` y la última auditoría.
+5. **Cada rol lee lo suyo.** Quien implementa, lo que cita su encargo; quien planifica o revisa, `negocio.md` y su área
+   en `arquitectura.md`; el jefe, antes de abrir un hito, además `estado.md`, `pendientes.md`, `flujo-agentes.md`,
+   `decisiones.md` y la última auditoría. `archivo/` no se lee: se busca en él.
 6. Se versiona en git (salvo lo de estado de máquina de la tabla) y entra en las revisiones como cualquier otro fichero.
 7. Nunca se escribe a mano una línea `DONE`, `ABIERTO`, `REABIERTO` ni `CERRADO` bajo el marcador de `estado.md`.
 
@@ -50,12 +52,14 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 - `commands.e2e` y `commands.stress`: cadena, `null` o `false`. `null` = infraestructura pendiente del H0: el cierre
   queda «pendiente de H0», nunca en verde. Configurar el comando después no invalida los pendientes ya escritos.
   `false` = no aplica a este proyecto (el porqué, en `decisiones.md`): no se ejecuta ni se anota como pendiente. Sin
-  stress, el cierre repite el check hasta `closing.minGreenRuns` verdes.
+  stress, el cierre repite el check hasta `closing.minGreenChecks` verdes.
+- `commands.worktreeSetup`: cadena o `null`: lo que `task-open` ejecuta en cada worktree nuevo (instalar dependencias).
 - `commands.e2eTask`: cadena o `null` (por defecto): la orden de las e2e de lo que toca una tarea, con los huecos `{base}` (primer padre del merge) y `{files}` (rutas cambiadas, entre comillas simples para `sh`); no admite otros huecos. Ejemplo: `npx playwright test --only-changed={base}`. El e2e completo (`commands.e2e`) no se pasa por tarea: se pasa una vez por hito, en el cierre.
 - `e2eTriggers`: prefijos de ruta; si un merge los toca, `task-done` corre antes `commands.e2eTask` (si es `null`, no corre nada y la evidencia deja el e2e para el cierre).
 - `closing`: lo que exige el cierre y qué recorta las pruebas; todo con valor por defecto, y un `cuadrilla.json`
   de una versión anterior sin esta clave sigue siendo válido. `minGreenRuns` (30): verdes seguidos sobre el mismo código que pide el
-  cierre; `stressSuites` (1): las suites que ejecuta una vez `commands.stress`, cada una cuenta como un verde;
+  cierre cuando hay stress, y `minGreenChecks` (3) cuando no lo hay (`open-milestone --min-green <n>` sube el mínimo de un hito);
+  `maxLoad` (2): carga por núcleo por encima de la cual un stress espera hasta 5 minutos y, si no baja, no corre (`null` no la mira); `stressSuites` (1): las suites que ejecuta una vez `commands.stress`, cada una cuenta como un verde;
   `repeatTimes` (50): veces que se repite en verde cada prueba que falló; `maxRepeatIds` (10): con más pruebas
   fallidas, el rojo es una rotura en bloque y se salda con un `check` en verde posterior; `notRunExitCodes`
   (`[129, 130, 143]`): códigos con los que una ejecución se considera «no ejecutada» (interrumpida) y no se registra; la
@@ -93,12 +97,14 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 
 | Orden | Qué hace |
 |---|---|
+| `node .coordinacion/scripts/task-open.mjs --branch <rama> [--base <ref>]` | Crea la rama y su worktree en `.cuadrilla/worktrees/`, ejecuta `commands.worktreeSetup` e imprime la ruta |
+| `node .coordinacion/scripts/archive.mjs --before <AAAA-MM-DD> [--dry-run]` | Pasa a `archivo/` las secciones con fecha de `decisiones.md` anteriores a ese día; no hace commit |
 | `node .coordinacion/scripts/task-close.mjs --task "<AREA> TASK <id>" --milestone <H#> --branch <rama> --title "<título>"` | Cierre de una tarea revisada en una orden, en el árbol principal limpio y en la rama base: cerrojo `merge`, guarda del check del merge (un check verde sobre el código que deja el merge), merge `--no-ff` con el asunto `merge: <hito> <área> task <id> <título>`, borrado del worktree y la rama, y `task-done` (reintenta mientras el cerrojo esté ocupado). Si el merge choca, lo aborta y sale con 1 sin tocar nada. `task-merge.mjs` es su alias obsoleto |
 | `node .coordinacion/scripts/task-done.mjs --task "<ÁREA> TASK <id>"` | Justo tras el merge `--no-ff` (`merge: <hito> <área> task <id> <título>`, en minúsculas salvo el título; si el asunto no nombra la tarea, sale con 2), en el árbol principal y en la rama base (en otra rama sale con 2): `commands.e2eTask` si toca rutas de `e2eTriggers`, evidencia y línea `DONE` con hash y hora reales. `<ÁREA> HOTFIX <id>` para correcciones fuera de plan |
-| `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Lo lanza el jefe tras la revisión final de diseño y de docs, en el árbol principal, limpio y en la rama base. El hito debe estar abierto (`ABIERTO` o `REABIERTO`; uno no abierto o ya cerrado sale con 2). Sin variables prohibidas, `clean-check`, `skip-check`, check, e2e completo (vale uno verde y limpio ya registrado sobre el código exacto del cierre, p. ej. en una rama de integración del hito; uno de `e2eTask` no vale) y stress hasta `closing.minGreenRuns` verdes, rojos saldados; solo si todo pasa, evidencia v2 y línea `CERRADO`. Un hito reabierto se vuelve a cerrar |
+| `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>` | Lo lanza el jefe tras la revisión final de diseño y de docs, en el árbol principal, limpio y en la rama base. El hito debe estar abierto (`ABIERTO` o `REABIERTO`; uno no abierto o ya cerrado sale con 2). Sin variables prohibidas, `clean-check`, `skip-check`, check, e2e completo (vale uno verde y limpio ya registrado sobre el código exacto del cierre, p. ej. en una rama de integración del hito; uno de `e2eTask` no vale) y stress hasta `closing.minGreenRuns` verdes (sin stress, el check hasta `closing.minGreenChecks`), rojos saldados; solo si todo pasa, evidencia v2 y línea `CERRADO`. Un hito reabierto se vuelve a cerrar |
 | `node .coordinacion/scripts/evidence-check.mjs` | Enganchado al check del proyecto: rechaza un `DONE`, `CERRADO`, `ABIERTO` o `REABIERTO` sin evidencia ni commit del script, código posterior a un cierre y un rojo con pruebas sobre el código de un cierre vigente |
 | `node .coordinacion/scripts/clean-check.mjs [--allow <worktree>]...` | Worktrees y ramas sobrantes (fuera de `baseBranch`, `keepBranches` y los `--allow`); nunca borra nada |
-| `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>` | Lo lanza el jefe al abrir un hito, en el árbol principal, limpio y en la rama base, antes de crear las ramas de las tareas: escribe la línea `ABIERTO` con su evidencia en un commit propio. Se niega si un cierre vigente tiene código posterior. Imprime los otros hitos que siguen abiertos |
+| `node .coordinacion/scripts/open-milestone.mjs --milestone <H#> [--min-green <n>]` | Lo lanza el jefe al abrir un hito, en el árbol principal, limpio y en la rama base, antes de crear las ramas de las tareas: escribe la línea `ABIERTO` con su evidencia en un commit propio. Se niega si un cierre vigente tiene código posterior. Imprime los otros hitos que siguen abiertos |
 | `node .coordinacion/scripts/reopen-milestone.mjs --milestone <H#>` | Reabre un hito cerrado (línea `REABIERTO`, con el código posterior y los rojos como motivo); sale con 1 si no hay nada que reabrir. El hito vuelve a cerrarse con `close-milestone` |
 | `node .coordinacion/scripts/run.mjs check\|e2e\|e2e-task\|stress` | Ejecuta `commands.<tipo>` (`e2e-task`: `commands.e2eTask` expandida para el merge que es HEAD) y lo registra en la memoria con el código sobre el que corrió. Sale con 0 en verde, 1 en rojo (también un verde con un intermitente de Playwright, `N flaky`, que se registra en rojo; la salida cita el código real del comando) y 2 por uso, configuración o variables prohibidas; si se interrumpió o salió con un código de `closing.notRunExitCodes`, no se registra y sale con ese código |
 | `node .coordinacion/scripts/runs.mjs status` | Código actual, verdes que lleva, rojos sin explicar (con su log) y últimas ejecuciones |
@@ -113,7 +119,7 @@ guardas) está en el método de cuadrilla; aquí solo vive lo propio del proyect
 | `node .coordinacion/scripts/measure.mjs (--milestone <H#> \| --since <fecha> [--until <fecha>])` | Lo que costó un hito: dólares equivalentes de la API, tokens y horas por rol y modelo, de los logs de sesión (solo lee) |
 | `node .coordinacion/scripts/heartbeat.mjs (--hc <terminal> \| --herdr <agente> \| --exit-on-stale --as <nombre>)... [--branch <rama>]... [--once]` | Latido sin sesión de modelo: avisa de las ramas de tarea sin actividad desde hace `heartbeat.staleMinutes`; solo escribe su estado en `<git common dir>/cuadrilla/`. Es un proceso de larga duración: sin `--once` hace una pasada cada `heartbeat.everyMinutes` y no termina |
 
-Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto; 3 fallo del entorno, 75 cerrojo ocupado y
+Códigos de salida: 0 bien, 1 comprobación fallida, 2 uso o estado incorrecto; 3 fallo del entorno, 75 cerrojo o máquina ocupados y
 124 plazo vencido.
 
 La memoria de ejecuciones (`runs.jsonl`, los logs de cada rojo y el estado del latido) vive en

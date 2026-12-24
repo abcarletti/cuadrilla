@@ -2,7 +2,9 @@
 // primera línea ABIERTO o REABIERTO rigen las reglas estrictas de cierre. Antes de abrir comprueba que ningún cierre
 // estricto vigente tenga código posterior (las correcciones van en el hito siguiente o se reabre el cerrado).
 //
-// Uso: node .coordinacion/scripts/open-milestone.mjs --milestone <HITO>
+// Uso: node .coordinacion/scripts/open-milestone.mjs --milestone <HITO> [--min-green <n>]
+//   --min-green <n>: this milestone needs at least <n> greens at its close (one that touches concurrency, say). It is kept
+//   in the evidence of the opening and only raises what cuadrilla.json asks for.
 //
 // Antes de escribir corre `pendientes-check --opening <HITO>`; si falla, sale con 1.
 // Se lanza en el árbol principal, con el árbol limpio y en la rama base, antes de crear las ramas del hito.
@@ -19,7 +21,15 @@ const NAME = 'open-milestone'
 const PENDIENTES_CHECK = fileURLToPath(new URL('./pendientes-check.mjs', import.meta.url))
 
 function main() {
-  const { milestone, top, config, entries } = startMilestoneScript(NAME, process.argv.slice(2))
+  const argv = process.argv.slice(2)
+  let minGreen
+  const flag = argv.indexOf('--min-green')
+  if (flag !== -1) {
+    const [, value] = argv.splice(flag, 2)
+    if (!/^[1-9]\d{0,3}$/.test(value ?? '')) fail(2, `${NAME}: --min-green needs a whole number from 1 to 9999\nnext: ${NAME}.mjs --milestone <H> --min-green <n>`)
+    minGreen = Number(value)
+  }
+  const { milestone, top, config, entries } = startMilestoneScript(NAME, argv)
   requireMilestoneOrder(NAME, entries)
   const state = milestoneState(entries, milestone)
   if (state === 'ABIERTO' || state === 'REABIERTO') fail(2, `${NAME}: ${milestone} ya está abierto`)
@@ -45,7 +55,7 @@ function main() {
     config,
     milestone,
     kind: 'ABIERTO',
-    evidenceOf: ({ sha, recordedAt, offset }) => ({ kind: 'open', milestone, sha, recordedAt, offset }),
+    evidenceOf: ({ sha, recordedAt, offset }) => ({ kind: 'open', milestone, sha, recordedAt, offset, ...(minGreen === undefined ? {} : { minGreen }) }),
     subject: COMMIT_SUBJECT.open(milestone),
   })
   printOtherOpenMilestones(NAME, entries)

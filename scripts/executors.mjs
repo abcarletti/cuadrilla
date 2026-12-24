@@ -6,7 +6,7 @@
 //                      [--implemented-by <id>/<model>] [--brief <absolute path>] [--override "<reason>"] [--json]
 //   executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m> --level <n> --type <type>
 //                        [--of <id>] [--status open|green|red|env-fault] [--first-try true|false]
-//                        [--findings high=N,medium=N,low=N] [--minutes N] [--cost-usd N] [--reason "<text>"]
+//                        [--findings high=N,medium=N,low=N] [--rounds N] [--minutes N] [--cost-usd N] [--reason "<text>"]
 //                        [--branch <branch>] [--worktree <absolute path>]
 //   executors.mjs probe [--executor <id>] [--json]
 //   executors.mjs command --executor <id> --level <n> --brief <absolute path>
@@ -380,7 +380,7 @@ function record(args) {
   const values = parse(args, {
     milestone: { type: 'string' }, task: { type: 'string' }, role: { type: 'string' }, executor: { type: 'string' },
     model: { type: 'string' }, level: { type: 'string' }, type: { type: 'string' }, of: { type: 'string' },
-    status: { type: 'string' }, 'first-try': { type: 'string' }, findings: { type: 'string' }, minutes: { type: 'string' },
+    status: { type: 'string' }, 'first-try': { type: 'string' }, findings: { type: 'string' }, rounds: { type: 'string' }, minutes: { type: 'string' },
     'cost-usd': { type: 'string' }, reason: { type: 'string' }, branch: { type: 'string' }, worktree: { type: 'string' },
   })
   required(values, ['milestone', 'task', 'role', 'executor', 'model', 'level', 'type'])
@@ -397,6 +397,10 @@ function record(args) {
     fields.firstTry = values['first-try'] === 'true'
   }
   if (values.findings !== undefined) fields.findings = { high: 0, medium: 0, low: 0, ...parseFindings(values.findings) }
+  if (values.rounds !== undefined) {
+    if (!/^[1-9]\d?$/.test(values.rounds)) throw usage(`--rounds must be a whole number of at least 1: ${values.rounds}`)
+    fields.rounds = Number(values.rounds)
+  }
   if (values.minutes !== undefined) fields.minutes = nonNegative('minutes', values.minutes)
   if (values['cost-usd'] !== undefined) fields.costUsd = nonNegative('cost-usd', values['cost-usd'])
   if (values.reason !== undefined) fields.reason = values.reason

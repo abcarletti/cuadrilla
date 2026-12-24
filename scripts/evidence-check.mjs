@@ -40,6 +40,7 @@ import { loadConfig, validateConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
 import { ESTADO, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isMarkerLine, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, notApplicableKeys, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
+import { ancestry, blobs, commitInfos, firstParentPaths, lineCommits } from './lib/git-batch.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
 import { changedPaths, codePathsBetween, existingChangedPaths, lineCommit } from './lib/status-commit.mjs'
 
@@ -347,6 +348,22 @@ function evidenceFilesEver() {
   return [...new Set(added.filter(f => f.endsWith('.json')))]
 }
 
+const CONFIG = '.coordinacion/cuadrilla.json'
+
+// What validation will read from git for these entries, in a few processes (`lib/git-batch.mjs`).
+function prefetch(entries, readEvidence) {
+  const commits = lineCommits(entries.map(e => e.line))
+  const written = [...commits.values()].filter(Boolean)
+  const files = entries.map(e => ({ commit: commits.get(e.line), file: evidencePath(e.label, e.kind, e.sha.slice(0, 7)) }))
+  const merges = files.map(({ file }) => readEvidence(file)?.sha).filter(sha => typeof sha === 'string')
+  return {
+    commits,
+    infos: commitInfos([...written, ...merges]),
+    paths: firstParentPaths(merges),
+    texts: blobs(files.filter(f => f.commit).flatMap(({ commit, file }) => [`${commit}:${file}`, `${commit}:${CONFIG}`])),
+  }
+}
+
 function main() {
   const root = git(['rev-parse', '--show-toplevel']).trim()
   if (git(['rev-parse', '--is-shallow-repository']).trim() === 'true') {
@@ -357,26 +374,30 @@ function main() {
   const markdown = fs.readFileSync(path.join(root, ESTADO), 'utf8')
   const lines = linesAfterMarker(markdown, config.language)
   const { records, invalid } = readRuns(runsFile())
+  const readEvidence = file => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))
+    } catch {
+      return null
+    }
+  }
+  const batch = prefetch(statusEntries(lines, config.areas), readEvidence)
+  const showOnce = (commit, file) => batch.texts.has(`${commit}:${file}`) ? batch.texts.get(`${commit}:${file}`) : showAt(commit, file)
   const { errors, notes } = validateWithNotes({
     config,
     lines,
     allLines: markdown.split('\n'),
-    readEvidence: file => {
-      try {
-        return JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))
-      } catch {
-        return null
-      }
-    },
-    lineCommit,
+    readEvidence,
+    lineCommit: line => batch.commits.has(line) ? batch.commits.get(line) : lineCommit(line),
     commitInfo: sha => {
+      if (batch.infos.has(sha)) return batch.infos.get(sha)
       const [subject, parents, time] = git(['show', '-s', '--format=%s%n%P%n%cI', sha]).split('\n')
       const files = git(['show', '--name-only', '--format=', sha]).split('\n').filter(Boolean)
       return { subject, files, parents: parents.split(' ').filter(Boolean), time }
     },
-    changedPaths,
+    changedPaths: (from, to) => batch.infos.get(to)?.parents[0] === from && batch.paths.has(to) ? batch.paths.get(to) : changedPaths(from, to),
     codePathsBetween,
-    isAncestor: (a, b) => isAncestor(a, b),
+    isAncestor: ancestry((a, b) => isAncestor(a, b)),
     dirtyPaths: parsePorcelain(git(['status', '--porcelain', '-z', '--untracked-files=all'])),
     evidenceFiles: evidenceFilesNow(root),
     addedEvidenceFiles: evidenceFilesEver(),
@@ -387,11 +408,11 @@ function main() {
         return null
       }
     },
-    evidenceAt: showAt,
+    evidenceAt: showOnce,
     estadoAt: commit => showAt(commit, ESTADO),
     configAt: commit => {
       try {
-        return validateConfig(JSON.parse(showAt(commit, '.coordinacion/cuadrilla.json')))
+        return validateConfig(JSON.parse(showOnce(commit, CONFIG)))
       } catch {
         return null
       }

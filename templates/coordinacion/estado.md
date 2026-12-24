@@ -34,4 +34,4 @@ mayúsculas: `evidence-check` la rechaza por mal formada. -->
 4. <<Qué no se hace sin orden del propietario.>>
 
 ## Entorno local
-<<Cómo se levanta el proyecto en local: dependencias, servicios, ficheros de entorno, datos de ejemplo, ubicación de los worktrees (`../<proyecto>-worktrees/`), quién hace push.>>
+<<Cómo se levanta el proyecto en local: dependencias, servicios, ficheros de entorno, datos de ejemplo, ubicación de los worktrees (`.cuadrilla/worktrees/`), quién hace push.>>

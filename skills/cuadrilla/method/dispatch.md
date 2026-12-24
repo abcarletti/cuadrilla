@@ -43,16 +43,15 @@ implementation per milestone; history (an executor with repeated high or medium 
 `maxParallel`; cost (free, then subscription, then metered).
 
 Follow its answer. Deviate only with `--override "<reason>"`, which stays on record. What the owner says rules, by
-message or in `cuadrilla.json`. With no candidate it exits 1 with a `next:` line. To fill the command of an executor
-chosen
-otherwise: `executors.mjs command --executor <id> --level <level> --brief <absolute path>`.
+message or in `cuadrilla.json`. With no candidate it exits 1 with a `next:` line. To fill the command of another
+executor: `executors.mjs command --executor <id> --level <level> --brief <absolute path>`.
 
 ## Recording
 
 After each assignment (`--status open`) and when it ends:
 `executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m> --level <level> --type <type>`
 with, as they apply, `--of <reviewed executor>` (required for reviewers), `--status open|green|red|env-fault`,
-`--first-try true|false`, `--findings high=N,medium=N,low=N`, `--minutes N`, `--cost-usd N`, `--reason "<r>"`.
+`--first-try true|false`, `--findings high=N,medium=N,low=N` (of the first round), `--rounds N`, `--minutes N`, `--cost-usd N`, `--reason "<r>"`.
 The implementer's and the reviewer's lines also carry `--branch <task branch> --worktree <absolute worktree path>`:
 `measure.mjs` finds their sessions by that path. The history feeds `pick`.
 
@@ -66,7 +65,7 @@ The implementer's and the reviewer's lines also carry `--branch <task branch> --
 
 ```
 hc run --bg --name <milestone>-<role>-<id> --cwd <worktree> --label herdr.space=<space> --label herdr.tab=<tab> \
-  --label cuadrilla.task=<task> --label cuadrilla.branch=<branch> -- sh -c '<command from pick>'
+  --label cuadrilla.task=<task> --label cuadrilla.branch=<branch> -- env CUADRILLA_ROLE=<role> sh -c '<command from pick>'
 ```
 
 Read your own `herdr.space` and `herdr.tab` once with `hc get --json "$HC_TERMINAL_ID"`; without them nobody sees the
@@ -82,7 +81,7 @@ also get `--outlive-parent`, so they survive if the lead's session ends; workers
   children, never one per session, never `sleep` in a loop. A timeout is the moment to look: `hc ls`, the last commit
   of each branch, `hc read --lines <n> <t>` of whoever is not moving. Then nudge, interrupt or escalate.
 - Before believing a `DONE`, run `task-verify.mjs --branch <branch> --base <sha>`.
-- When a session's result is read, close it with `hc kill <t>`. Close only what you launched.
+- `hc kill <t>` only what you launched: a task's worker and reviewer once it merges or is deferred, others once read.
 
 ## Heartbeat and attention
 
@@ -130,7 +129,7 @@ Workers run as the owner, with his keys: he should keep push credentials away fr
 Executors marked `experimental` are not picked unless `executors.allowed` names them;
 `doctor.mjs` warns about a `claude` template that lacks the list and an opencode one without its worker prefix, which
 `pick` never chooses and `command` refuses.
-Permission checks are never switched off. Folder trust for the project and its worktrees folder is settled before
+Permission checks are never switched off. Folder trust for the project, which covers its worktrees, is settled before
 launching; `doctor.mjs` reports it. Without `hc` there is a single executor: the lead's own tool, delegating its own
 way if it can; say so at the start.
 
