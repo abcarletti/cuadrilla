@@ -26,6 +26,7 @@ function root(t, config) {
 
 const closingDefaults = {
   minGreenRuns: 30,
+  minGreenChecks: 3,
   stressSuites: 1,
   repeatTimes: 50,
   maxRepeatIds: 10,
@@ -37,11 +38,12 @@ const closingDefaults = {
   versions: { node: 'node --version', git: 'git --version' },
   repeatLoad: null,
   adverseClock: null,
+  maxLoad: 1,
 }
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
 const testsDefaults = { expectedSkips: {}, skipPatterns: [] }
 const heartbeatDefaults = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
-const withQuiet = commands => ({ ...commands, notApplicable: [], quietCheck: null, cleanCheck: null, e2eTask: null })
+const withQuiet = commands => ({ ...commands, notApplicable: [], quietCheck: null, cleanCheck: null, e2eTask: null, worktreeSetup: null })
 const limitsDefaults = { reviewRounds: 3, attempts: 2 }
 const executorsDefaults = { allowed: null, prefer: {} }
 const defaults = {
@@ -80,6 +82,9 @@ test('validateConfig validates an object without reading the disk', () => {
 test('loadConfig rejects invalid closing and repeat values', t => {
   const bad = [
     { minGreenRuns: 0 },
+    { minGreenChecks: 0 },
+    { maxLoad: 0 },
+    { maxLoad: '1' },
     { stressSuites: 0 },
     { repeatTimes: 1.5 },
     { maxRepeatIds: 0 },

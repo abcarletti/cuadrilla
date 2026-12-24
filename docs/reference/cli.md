@@ -6,7 +6,7 @@ plugin; the ones marked `cuadrilla copy only` run from the clone or the plugin f
 `scripts/lib/install-plan.mjs`). Unless said otherwise, a refusal ends with a `next:` line on stderr.
 
 Common exit codes: 0 done, 1 a check failed, 2 wrong usage or state, 3 environment fault (a command that exited 126 or
-127), 75 a lock stayed busy, 124 a deadline ran out. A script interrupted by a signal exits with its code (129, 130,
+127), 75 a lock stayed busy or the machine is too loaded for a stress, 124 a deadline ran out. A script interrupted by a signal exits with its code (129, 130,
 143) and records nothing.
 
 `scripts/structure.test.mjs`, `scripts/examples.test.mjs` and the other `*.test.mjs` files are tests, not commands.
@@ -25,6 +25,19 @@ is not ours is never touched. Run it once per machine and tool, and again after 
 Exit codes: 0 done, 1 some destination kept, 2 usage error.
 
 Installed: cuadrilla copy only.
+
+## archive.mjs
+
+```
+node .coordinacion/scripts/archive.mjs --before <YYYY-MM-DD> [--dry-run]
+```
+
+Moves the dated sections of `.coordinacion/decisiones.md` (`## YYYY-MM-DD …`) older than a date, whole and in order, to
+`.coordinacion/archivo/decisiones-<YYYY-MM>.md`. Sections without a date stay. It does not commit.
+
+Exit codes: 0 done, also with nothing to move; 2 usage or state.
+
+Installed: `.coordinacion/scripts/`.
 
 ## attention.mjs
 
@@ -49,7 +62,7 @@ node .coordinacion/scripts/clean-check.mjs [--allow <path>]...
 ```
 
 Fails if worktrees or local branches remain that are not allowed: the base branch, the branches of `keepBranches` with
-their worktrees, and the worktrees of `--allow`. It prints one finding per line, or `limpio`, and never deletes
+their worktrees, and the worktrees of `--allow`; also for a folder of `.cuadrilla/worktrees/` that is no worktree. It prints one finding per line, or `limpio`, and never deletes
 anything.
 
 Exit codes: 0 clean, 1 leftovers, 2 wrong usage or configuration.
@@ -63,7 +76,7 @@ node .coordinacion/scripts/close-milestone.mjs --milestone <H>
 ```
 
 Closes a milestone: runs the closing gates and checks in order (clean, skipped tests, check, full e2e, stress up to
-`closing.minGreenRuns` greens (without stress, the check again up to that minimum), repetitions of pending tests, `closing.adverseClock`, quiet check), records each run,
+`closing.minGreenRuns` greens (without stress, the check up to `closing.minGreenChecks`), repetitions of pending tests, `closing.adverseClock`, quiet check), records each run,
 and only if everything passes commits the v2 evidence and the `CERRADO` line of `estado.md`. Run it in the main tree,
 clean and on the base branch, with the milestone open.
 
@@ -113,7 +126,7 @@ node .coordinacion/scripts/executors.mjs pick --role <role> --level <level> --ty
     [--implemented-by <id>/<model>] [--brief <absolute path>] [--override "<reason>"] [--json]
 node .coordinacion/scripts/executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m>
     --level <n> --type <type> [--of <id>] [--status open|green|red|env-fault] [--first-try true|false]
-    [--findings high=N,medium=N,low=N] [--minutes N] [--cost-usd N] [--reason "<text>"]
+    [--findings high=N,medium=N,low=N] [--rounds N] [--minutes N] [--cost-usd N] [--reason "<text>"]
     [--branch <branch>] [--worktree <absolute path>]
 node .coordinacion/scripts/executors.mjs probe [--executor <id>] [--json]
 node .coordinacion/scripts/executors.mjs command --executor <id> --level <n> --brief <absolute path>
@@ -190,7 +203,8 @@ node .coordinacion/scripts/measure.mjs (--milestone <H> | --since <date> [--unti
 Reports what a milestone or a date window cost, from the session logs of the tools: API-equivalent dollars, tokens and
 hours per role and per executor and model. Sessions are attributed through the `worktree` of the assignments; the logs
 of subagents count under the role `subagent`. A model without price data is `unpriced` and makes the totals partial; a
-price of 0 (free models) counts as $0. It reads only. `--help` prints the usage and exits 0.
+price of 0 (free models) counts as $0. It also gives the minutes of each kind of validation, who ran it and the time
+waiting for locks, from the run memory, and how many reviews sent a task back. It reads only. `--help` prints the usage and exits 0.
 
 Exit codes: 0 ok, 2 usage, not a git repository or milestone never opened, 3 every requested source failed for the
 environment.
@@ -227,11 +241,12 @@ Installed: `.coordinacion/scripts/`.
 ## open-milestone.mjs
 
 ```
-node .coordinacion/scripts/open-milestone.mjs --milestone <H>
+node .coordinacion/scripts/open-milestone.mjs --milestone <H> [--min-green <n>]
 ```
 
 Writes the `<H> ABIERTO` line of `estado.md` with its evidence in its own commit; from then on the strict closing rules
-apply. It first runs `pendientes-check --opening <H>`. Run it in the main tree, clean and on the base branch, before
+apply. It first runs `pendientes-check --opening <H>`. `--min-green` raises, for this milestone only, the greens its
+close needs. Run it in the main tree, clean and on the base branch, before
 creating the task branches.
 
 Exit codes: 0 done, 1 code after a current closing or milestone lines out of the order of their commits, 2 usage,
@@ -323,10 +338,12 @@ node .coordinacion/scripts/run.mjs check|e2e|e2e-task|stress
 Runs a command of `cuadrilla.json` (`commands.<type>`; `e2e-task` expands `commands.e2eTask` for the merge that is
 HEAD) and records it in the run memory with the code it ran on. It refuses an unknown type, a command set to null and
 the variables of `closing.forbiddenEnv`. A green with a flaky test is recorded as red; a green more than 3 times slower
-than the median of the last 5 is recorded as `suspect`.
+than the median of the last 5 is recorded as `suspect`. A `stress` needs a quiet machine: `quiet-check` and a load per
+core of at most `closing.maxLoad`, waiting up to 5 minutes for it. Each record keeps the script and role that asked for
+it (`CUADRILLA_ROLE`), the load before and after and the seconds waiting for a lock.
 
 Exit codes: 0 green; 1 red; 2 usage, configuration or forbidden variables (`e2e-task` outside a merge); 3 environment
-fault (126 or 127, not recorded); the signal code or a `closing.notRunExitCodes` code if interrupted (not recorded).
+fault (126 or 127, not recorded); 75 the machine is busy (`stress`, not run); the signal code or a `closing.notRunExitCodes` code if interrupted (not recorded).
 
 Installed: `.coordinacion/scripts/`.
 
@@ -401,6 +418,21 @@ node .coordinacion/scripts/task-merge.mjs --task "BACKEND TASK B9" --milestone H
 Deprecated alias of `task-close.mjs`, kept for one release cycle: same arguments; it warns on stderr and delegates.
 
 Exit codes: those of `task-close.mjs`.
+
+Installed: `.coordinacion/scripts/`.
+
+## task-open.mjs
+
+```
+node .coordinacion/scripts/task-open.mjs --branch <branch> [--base <ref>]
+```
+
+Creates a branch (from `baseBranch`, or `--base`) and its worktree in `.cuadrilla/worktrees/` of the main tree, whatever
+tree it runs from (the slashes of the branch become dashes); an existing branch is checked out as it is. The folder
+ignores itself, so the main tree stays clean. Then it runs `commands.worktreeSetup` there, if set. The last line of
+stdout is the path.
+
+Exit codes: 0 done, 1 `commands.worktreeSetup` failed (the worktree stays), 2 usage, configuration or state.
 
 Installed: `.coordinacion/scripts/`.
 

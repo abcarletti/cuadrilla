@@ -31,7 +31,7 @@ someone who was not there. Guessing where the plan is silent is the most expensi
 - **Clock limits.** `run-with-deadline.mjs` exit 124 means the deadline ran out, not that a test failed; exit 75 means
   another process holds the lock. Read its `next:` line.
 - **Task size.** Work on the same topic or file goes into one task: each task has a fixed start-up, read and review cost.
-- **Planning in proportion.** A small milestone gets one planner and one plan-review pass; several areas get one planner
+- **Planning in proportion.** Outside the fast lane, a small milestone gets one planner and one plan-review pass; several areas get one planner
   per area, in parallel, all before the opening; light tasks get a short entry (`method/cycle.md` §1).
 - **Versions and APIs** are checked with tools (`npm view`, `go doc`, the library's docs), never from memory.
 - Long jobs on macOS run under `caffeinate -i -t <seconds>`; a hang of a round duration is first a suspect of sleep.
@@ -42,8 +42,8 @@ someone who was not there. Guessing where the plan is silent is the most expensi
 - Read the brief, the project's `AGENTS.md` and only the files the task touches (by line ranges), not the whole plan
   or whole folders.
 - One call per step: commands done together run chained in one call.
-- Long output (check, e2e, diffs, reports) goes to a file. Browser checks save screenshots to files, outside the
-  repository; do not dump accessibility trees into the context.
+- Long output (check, e2e, diffs, reports) goes to a file. Browser checks save screenshots to
+  `.cuadrilla/reports/` of the main worktree; do not dump accessibility trees into the context.
 
 ## Practices that hold in any stack
 

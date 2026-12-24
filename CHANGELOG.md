@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.5.0
+
+### What changes for you
+
+- **Worktrees live inside the project.** The new `task-open.mjs --branch <branch>` creates them in
+  `.cuadrilla/worktrees/`, never next to the project, and runs `commands.worktreeSetup` (new, `null`) to install what
+  they need. `.cuadrilla/` also holds reports and screenshots (`reports/`), ignores itself and enters `.gitignore` with
+  the update. Linters, test runners, bundlers and `.dockerignore` that do not read `.gitignore` must skip it: that is
+  code, so it goes in the first task of the next milestone. `doctor` warns about the old `../<project>-worktrees/`
+  folder and about a `.dockerignore` without `.cuadrilla`.
+- **Shorter closes without stress.** They ask for `closing.minGreenChecks` greens (new, 3) instead of
+  `closing.minGreenRuns` (30), which now rules only when there is a stress. `open-milestone --min-green <n>` raises
+  either one for a single milestone, so the default can be low and a milestone about concurrency can ask for more.
+  Closes written before keep their rules (`greenRules: 3` marks the new ones).
+- **No stress on a busy machine.** `run.mjs stress` passes `quiet-check` first, and it and the close wait up to 5 minutes
+  for a load per core of at most `closing.maxLoad` (new, 1; `null` ignores it) and refuse if it does not go down.
+- **No repeated checks.** The lead no longer runs the check again right after a close that has just run it, nor merges
+  the base and checks when the merged code already has its green; the reviewer does not repeat a green `run.mjs check`.
+- **Less to read.** Each role reads its own part of `.coordinacion/`; nobody reads the folder whole. The new
+  `archive.mjs --before <date>` moves old decisions to `archivo/`, by month and word for word, and `doctor` warns about
+  files over 100 KB.
+- **You can see where the time goes.** Each run records who asked for it, the machine load and the time waiting for a
+  lock; `executors.mjs record --rounds N` keeps the review rounds; `measure.mjs` adds them up.
+- `/cuadrilla:siguiente` runs only when you type it. «Jefe, vamos con lo siguiente» still works, through the
+  `cuadrilla` skill, and the plugin adds less to the context of every session.
+- Fixes in the method: a task's sessions stay open until it merges (they were closed before the review rounds that
+  need them), the auditor is told where to find the plan, which is deleted before the close, and the root of the
+  checkout is found also through a symbolic link.
+- The Codex template lets a worker write in `.cuadrilla/reports/`. A registry you already have keeps its command: add
+  `--add-dir '{main}/.cuadrilla/reports'` to it.
+
 ## 1.4.0
 
 ### What changes for you

@@ -138,6 +138,19 @@ test('un bloqueo huérfano se recupera', () => {
   assert.equal(fs.existsSync(dir), false)
 })
 
+test('the seconds waited for a lock go to CUADRILLA_WAIT_FILE', async t => {
+  const name = `testwait-${process.pid}`
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-wait-test-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'seconds')
+  const first = spawn('node', [script, '--lock', name, '10', 'sleep', '2'], { stdio: 'ignore' })
+  await waitFor(() => fs.existsSync(path.join(lockPath(name), 'owner.json')), 'the lock')
+  const second = spawn('node', [script, '--lock', name, '--wait', '8', '5', 'true'], { stdio: 'ignore', env: { ...process.env, CUADRILLA_WAIT_FILE: file } })
+  assert.deepEqual(await Promise.all([waitExit(first), waitExit(second)]), [0, 0])
+  const waited = Number(fs.readFileSync(file, 'utf8'))
+  assert.ok(waited >= 1 && waited < 8, `${waited}`)
+})
+
 test('cinco ejecuciones a la vez con el mismo bloqueo: solo una entra', async () => {
   const name = `testrace-${process.pid}`
   const children = Array.from({ length: 5 }, () =>

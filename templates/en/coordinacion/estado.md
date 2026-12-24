@@ -34,4 +34,4 @@ capitals: `evidence-check` rejects it as malformed. -->
 4. <<What is not done without the owner's order.>>
 
 ## Local environment
-<<How to bring the project up locally: dependencies, services, environment files, sample data, location of the worktrees (`../<project>-worktrees/`), who pushes.>>
+<<How to bring the project up locally: dependencies, services, environment files, sample data, location of the worktrees (`.cuadrilla/worktrees/`), who pushes.>>

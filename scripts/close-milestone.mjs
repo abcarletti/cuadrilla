@@ -3,8 +3,9 @@
 // `<HITO> CERRADO …` de estado.md en un commit propio. Los comandos salen de `.coordinacion/cuadrilla.json`; un `e2e` o
 // `stress` a null queda como `{pending: "H0"}` y la línea dice `CERRADO (pendiente de H0: e2e, stress)` (solo lo
 // pendiente). One set to false in the file does not apply: `{ notApplicable: true }` and no note. Without stress
-// (pending or not applicable) the check runs again until `closing.minGreenRuns` greens on the code of the close
-// (`greenRules: 2`, `checkRuns`).
+// (pending or not applicable) the check runs again until `closing.minGreenChecks` greens on the code of the close
+// (`greenRules: 3`, `checkRuns`). `open-milestone --min-green` raises either minimum for its milestone. Each stress waits
+// for a load per core of at most `closing.maxLoad`.
 //
 // Uso: node .coordinacion/scripts/close-milestone.mjs --milestone <HITO>
 //
@@ -39,6 +40,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { COMMIT_SUBJECT, ESTADO, milestoneState, openingEntry, parseE2E, tasksWithoutDone } from './lib/evidence.mjs'
 import { withCoveredNotes } from './lib/closes.mjs'
+import { waitForLoad } from './lib/load.mjs'
 import { markers } from './lib/markers.mjs'
 import { closedRowFindings } from './pendientes-check.mjs'
 import {
@@ -52,6 +54,7 @@ import {
   pendingEntries,
   readEnvFiles,
   readRuns,
+  requiredGreens,
   exitOnEnvFault,
   runAndRecord,
   runsDir,
@@ -257,12 +260,16 @@ async function main() {
   } else {
     e2e = await runCommand('e2e', { top, config, env })
   }
+  const firstOpen = entries.find(e => e.kind === 'ABIERTO' && e.label === milestone)
+  const minGreen = requiredGreens(closing, { withStress: commands.stress !== null, openMinGreen: firstOpen ? readEvidence(firstOpen)?.minGreen : undefined })
   let stress = null
   if (commands.stress !== null) {
     const greens = greenCount(readMemory(), { code, stressSuites: closing.stressSuites, commands })
-    const needed = stressRunsNeeded({ greens, minGreenRuns: closing.minGreenRuns, stressSuites: closing.stressSuites })
+    const needed = stressRunsNeeded({ greens, minGreenRuns: minGreen, stressSuites: closing.stressSuites })
     stress = { runs: [], seconds: 0 }
     for (let i = 0; i < needed; i++) {
+      const load = await waitForLoad(closing.maxLoad)
+      if (load !== null) fail(1, `${NAME}: the machine is still busy (load ${load} per core, closing.maxLoad ${closing.maxLoad}); the stress does not run and nothing is written\nnext: find what is using the machine, then rerun the close (its green e2e is reused)`)
       const result = await runCommand('stress', { top, config, env })
       stress.runs.push(result.record.id)
       stress.seconds += result.seconds
@@ -273,9 +280,9 @@ async function main() {
   // Without stress the greens come from the check: it runs again until the minimum, counting the greens already there.
   const checkRuns = []
   if (commands.stress === null) {
-    const missingGreens = closing.minGreenRuns - greenCount(readMemory(), { code, stressSuites: closing.stressSuites, commands })
+    const missingGreens = minGreen - greenCount(readMemory(), { code, stressSuites: closing.stressSuites, commands })
     for (let i = 0; i < missingGreens; i++) {
-      console.log(`\n== ${NAME}: check ${i + 1} of ${missingGreens} more, for closing.minGreenRuns (${closing.minGreenRuns})`)
+      console.log(`\n== ${NAME}: check ${i + 1} of ${missingGreens} more, for a minimum of ${minGreen} greens`)
       checkRuns.push((await runCommand('check', { top, config, env })).record.id)
     }
   }
@@ -328,7 +335,7 @@ async function main() {
   const memory = readMemory()
   const missing = []
   const greens = greenCount(memory, { code, stressSuites: closing.stressSuites, commands })
-  if (greens < closing.minGreenRuns) missing.push(`verdes sobre el código del cierre: ${greens} de ${closing.minGreenRuns}`)
+  if (greens < minGreen) missing.push(`verdes sobre el código del cierre: ${greens} de ${minGreen}`)
   for (const r of unexplainedReds(memory, code)) missing.push(`rojo sin explicar sobre el código del cierre: ${r.id} (${r.kind})`)
   for (const { run, missing: ids, block, flaky } of unresolvedReds(memory, opts())) {
     missing.push(block ? `rotura en bloque sin saldar: ${run.id}` : flaky ? `intermitente sin explicar: ${run.id}` : `pruebas sin repetir (${run.id}): ${ids.join(', ')}`)
@@ -363,7 +370,7 @@ async function main() {
     evidenceOf: ({ recordedAt, offset }) => ({
       v: 2,
       redRules: 3,
-      greenRules: 2,
+      greenRules: 3,
       repeatLoad: closing.repeatLoad,
       kind: 'milestone',
       milestone,
@@ -378,7 +385,7 @@ async function main() {
       e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, runId: e2e.record.id, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : skipped('e2e'),
       stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: stress.runs } : skipped('stress'),
       ...(closing.adverseClock === null ? {} : { clocks: clockRuns }),
-      runs: { green: greens, minGreen: closing.minGreenRuns, explained, repeats },
+      runs: { green: greens, minGreen, explained, repeats },
       env: recorded,
       envFileKeys: files,
       versions,

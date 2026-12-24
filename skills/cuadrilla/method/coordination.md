@@ -22,7 +22,7 @@ file names stay as they are (`estado.md`…). The guards read the markers of tha
 | `arquitectura.md` | Map of the system: modules, flows, invariants, dependency rules | whoever merges a change to it |
 | `flujo-agentes.md` | Only what is specific to this project's process | the lead |
 | `pendientes.md` | What is left for later milestones, with the milestone it enters and its trigger | whoever finds or defers it |
-| `auditorias/` | One audit report per milestone | the auditor |
+| `auditorias/` · `archivo/` | One audit report per milestone · old decisions by month, to search, not to read | the auditor · `archive.mjs` |
 | `evidencias/` | Evidence of every `DONE`, `ABIERTO`, `REABIERTO` and `CERRADO`; never deleted | the scripts |
 | `scripts/` | The guards, copied from cuadrilla so they run without it | `install.mjs` |
 | `hooks/` | `pre-commit` and `pre-merge-commit`, which call `scripts/hook.mjs` | `install.mjs` |
@@ -30,8 +30,8 @@ file names stay as they are (`estado.md`…). The guards read the markers of tha
 | `ATENCION.md` | Questions and blockers waiting for the owner, with their time | `attention.mjs` |
 | `encargos/` | Filled briefs, `<milestone>-<id>.md`, handed over by absolute path | the lead or coordinator |
 
-`asignaciones.jsonl`, `ATENCION.md` and `encargos/` are state of this machine: they are not versioned (the installer
-adds them to `.gitignore`) and live only in the main worktree.
+`asignaciones.jsonl`, `ATENCION.md`, `encargos/` and `.cuadrilla/` (`worktrees/`; `reports/` for reports and screenshots)
+are state of this machine, in the main worktree only and not versioned (the installer adds them to `.gitignore`).
 
 ## Rules
 
@@ -40,8 +40,8 @@ adds them to `.gitignore`) and live only in the main worktree.
 2. Short and true; the detail lives in the spec, the ADRs, `PRODUCT.md` and `DESIGN.md`, linked from here.
 3. Absolute dates; times from `date`.
 4. Decisions, not debates: what was decided and why; what was discarded, one line at most.
-5. Before any task, read `estado.md`, `arquitectura.md` and `negocio.md`. Before opening a milestone the lead also
-   reads `pendientes.md`, `flujo-agentes.md`, `decisiones.md` and the last audit.
+5. Read by role. A worker: what its brief names. Planners and reviewers: `negocio.md` and their area in
+   `arquitectura.md`. The lead, before opening: also `pendientes.md`, `flujo-agentes.md` and `decisiones.md` (not `archivo/`).
 6. `DONE`, `ABIERTO`, `REABIERTO` and `CERRADO` lines are written only by `task-done`, `open-milestone`,
    `reopen-milestone` and `close-milestone`. Below the marker, a prose line that starts with an area or a milestone
    and carries one of those words is taken as a malformed status line and `evidence-check` rejects it.
@@ -54,21 +54,21 @@ adds them to `.gitignore`) and live only in the main worktree.
 - `language`: `es` or `en`, the language of `.coordinacion/` and of the markers the guards look for.
 - `commands`: `check` (the one check: lint, types, tests, `evidence-check`, `skip-check`, the UI detector); `e2e` and
   `stress` (a command; `null`, pending H0, never green; or `false`, does not apply, with its reason in `decisiones.md`;
-  without stress the close repeats the check up to `closing.minGreenRuns`); `quietCheck` (replaces the built-in
-  `quiet-check` if set); `cleanCheck` (an extra clean check run at close); `e2eTask` (a command or `null`: the e2e of
+  without stress the close repeats the check up to `closing.minGreenChecks`); `worktreeSetup` (installs what a new
+  worktree needs: `task-open` runs it there); `quietCheck` (replaces `quiet-check` if set); `cleanCheck` (an extra clean check run at close); `e2eTask` (a command or `null`: the e2e of
   what a task touched, with `{base}`, the first parent of the merge, and `{files}`, the changed paths that still exist,
   each in single quotes and with `./` before one that starts with `-`; any other `{` is shell text, and `${base}` is
   refused). With Playwright prefer `npx playwright test --only-changed={base}` to listing files.
   `e2eTriggers`: path prefixes whose change makes `task-done` run `e2eTask` (nothing if it is `null`); the full
   `e2e` runs once per milestone, at the close.
-- `closing`: `minGreenRuns` (30), `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes`
+- `closing`: `minGreenRuns` (30, with stress), `minGreenChecks` (3, without), `maxLoad` (1: load per core above which a
+  stress waits, then refuses; `null` ignores it), `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes`
   ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed), `forbiddenEnv` (variables
   that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env
   file the project uses), `versions`, `quietPatterns` (extra process patterns that must not be running during the
   close), `repeatLoad` (`null`, or a command that keeps the machine busy until it is stopped: repeats of `js` and
   `playwright` tests run under it, and a red of such a test is settled only by a repeat made under it; example:
-  `"sh -c 'for i in 1 2 3 4; do (while :; do :; done) & done; wait'"`, or a stress tool's own command).
-  `adverseClock` (`null`, or `{ command, clocks: [{ at, tz }] }` with 1 to 6 clocks, `at` an ISO date with an offset
+  `"sh -c 'for i in 1 2 3 4; do (while :; do :; done) & done; wait'"`), `adverseClock` (`null`, or `{ command, clocks: [{ at, tz }] }` with 1 to 6 clocks, `at` an ISO date with an offset
   and `tz` an IANA zone): the close runs `command` once per clock with `CUADRILLA_CLOCK=<at>` and `TZ=<tz>` and
   refuses a red one. The project reads them in its test setup (example, Vitest, in `setupFiles`:
   `if (process.env.CUADRILLA_CLOCK) vi.useFakeTimers({ now: new Date(process.env.CUADRILLA_CLOCK), shouldAdvanceTime: true })`).
@@ -85,7 +85,7 @@ adds them to `.gitignore`) and live only in the main worktree.
 ## Guards
 
 All run as `node .coordinacion/scripts/<name>` from the main worktree unless said otherwise. Exit codes: 0 fine, 1
-check failed, 2 usage or wrong state, 3 environment fault, 75 lock busy, 124 deadline ran out. A refusal ends with a
+check failed, 2 usage or wrong state, 3 environment fault, 75 lock or machine busy, 124 deadline ran out. A refusal ends with a
 `next:` line that says what to do.
 
 | Script | Does |
@@ -93,9 +93,10 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock busy, 124 dea
 | `run.mjs check\|e2e\|e2e-task\|stress` | Runs `commands.<kind>` (`e2e-task`: for the merge at HEAD), records it |
 | `runs.mjs status` · `explain --run <id> --reason "<r>"` · `repeat.mjs --id <id> [--seed <n>]` · `--pending --milestone <H> [--list]` | Shows the memory · explains an environment red · repeats one test · what the milestone owes |
 | `run-with-deadline.mjs [--lock <name> [--wait <s>]] <seconds> <command>` | Runs a command with a deadline and an optional lock (`check`, `e2e`, `merge`, `smoke`) |
+| `task-open.mjs --branch <b> [--base <ref>]` · `archive.mjs --before <date> [--dry-run]` | Branch and worktree in `.cuadrilla/worktrees/`, prints its path · moves old decisions to `archivo/` |
 | `task-close.mjs --task <t> --milestone <H> --branch <b> --title <t> [--dry-run]` | Lock, merge guard, merge, `task-done` (`task-merge.mjs` is its deprecated alias) |
 | `task-done.mjs --task <t> [--sha <merge>] [--covered-by <task>]` · `task-verify.mjs --branch <b> --base <sha>` | `e2eTask` if triggered, evidence, `DONE` line · the branch has commits and a clean worktree |
-| `open-milestone.mjs` · `close-milestone.mjs` · `reopen-milestone.mjs --milestone <H>` | `ABIERTO` · `CERRADO` · `REABIERTO` |
+| `open-milestone.mjs [--min-green <n>]` · `close-milestone.mjs` · `reopen-milestone.mjs --milestone <H>` | `ABIERTO` · `CERRADO` · `REABIERTO` |
 | `pendientes-check.mjs [--opening <H>] [--closing <H>] [--touching <base>...<b>]` | Pending entries that this step triggers |
 | `quiet-check.mjs` | No foreign test or build process on the whole machine (`closing.quietPatterns`, `commands.quietCheck`) |
 | `evidence-check.mjs` · `skip-check.mjs [--print]` · `clean-check.mjs [--allow <wt>]` | Part of the check (evidence, no code after a close, merges with `DONE`) · skips, `.only`, retries · leftover worktrees and branches |

@@ -10,13 +10,13 @@ problem. Nothing merges with a high or medium finding open.
 ## Your assignment
 
 - Plan: {{plan}}, section of task {{task}}. The change: `git diff <base branch>...{{branch}}` in {{worktree}}.
-- Do not edit the code under review. Your report goes outside the repository.
+- Do not edit the code under review. Your report goes to `<main worktree>/.cuadrilla/reports/`.
 - Clock limit: {{deadline}}. Limits: {{limits}}.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
 **Read first.** The project's `AGENTS.md` whole; the task's section of the plan; the diff;
 `{{cuadrilla}}/method/review.md`. You did not write this code and you do not trust its report: check in the code and by
-running.
+running what is in doubt. `run.mjs check` is already green on this commit: do not repeat it.
 
 ## What to check
 

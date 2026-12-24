@@ -38,7 +38,7 @@ If something is missing, contradicts the code, or looks wrong, stop and send
 
 ## Report
 
-Write a short report to a file outside the repository: what you did (commits with hashes), the checks you ran with
+Write a short report to `<main worktree>/.cuadrilla/reports/{{milestone}}-{{task}}.md`: what you did (commits with hashes), the checks you ran with
 their summarised output, any deviation and its reason. Then:
 
 `hc send {{parent}} 'DONE {{task}} {{branch}} <last sha> <report path>'`

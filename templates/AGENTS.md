@@ -25,8 +25,8 @@ cambiar el mapa, `pendientes.md` al aplazar algo. Nunca una nota del tipo «ver 
 (roles, ciclo de hito, guardas) está en el método de cuadrilla, del que cada brief cita la ruta.
 
 ## Antes de empezar una tarea
-1. Lee `.coordinacion/estado.md`, `arquitectura.md` y `negocio.md`, la spec (al menos las secciones que afectan a tu tarea) y el plan de tu hito.
-2. Trabaja siempre en un worktree propio en `../<<proyecto>>-worktrees/<rama>/`, nunca en el árbol principal.
+1. Lee tu encargo y lo que cita: tu sección del plan, las de la spec que afectan a tu tarea y las de `.coordinacion/` que nombre. Lo demás de `.coordinacion/` se busca cuando haga falta, no se lee entero.
+2. Trabaja siempre en un worktree propio en `.cuadrilla/worktrees/`, nunca en el árbol principal; lo crea `node .coordinacion/scripts/task-open.mjs --branch <rama>`.
 3. Rama: `feat/<hito>-<tarea-corta>`, `fix/...`, `chore/...`, `docs/...`.
 4. TDD: test que falla → implementación mínima → test en verde → commit. Commits pequeños.
 

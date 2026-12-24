@@ -21,15 +21,17 @@ Look for `.coordinacion/cuadrilla.json` at the repository root (`git rev-parse -
 this method does not apply: follow the project's own process, and at most mention once that cuadrilla's `init` command
 can set it up. If it exists, its keys rule over any example in these documents.
 
-`<cuadrilla>` below means the root of the cuadrilla checkout: the folder two levels above this file. The guards live
-in the project, under `.coordinacion/scripts/`, and run with `node` from the main worktree.
+`<cuadrilla>` below means the root of the cuadrilla checkout, the folder that holds `scripts/doctor.mjs`: get it with
+`realpath <folder of this file>/../..`, because this folder may be a symbolic link. The guards live in the project,
+under `.coordinacion/scripts/`, and run with `node` from the main worktree.
 
 ## Starting as the lead
 
 1. Run `node <cuadrilla>/scripts/doctor.mjs --project .` and read every `warn` and `fail`. If the installed version is
    older than cuadrilla's, say so in one line and propose `init --update` (`method/setup.md`).
-2. Read `.coordinacion/` (`estado.md` first, with its «Por dónde continuar»), the last audit, `ATENCION.md`, the
-   project's `AGENTS.md`, `git log`, `git worktree list` and the live sessions (`hc ls`).
+2. Read `estado.md` (above its evidence marker, «Por dónde continuar» first), `ATENCION.md`, the verdict of the last
+   audit, the project's `AGENTS.md`, `git log --oneline -20`, `git worktree list` and the live sessions (`hc ls`).
+   Search the rest of `.coordinacion/` when a question comes up: read whole, it can fill the context by itself.
 3. Resume anything half done before opening something new, then follow `method/cycle.md`.
 4. If `hc` is missing, say in one line that you work with a single executor (`method/dispatch.md`).
 

@@ -31,7 +31,7 @@ test('minimal-project goes from install to a closed milestone', { timeout: 12000
     GIT_CONFIG_VALUE_1: '0',
   }
   const proj = path.join(base, 'proj')
-  const wt = path.join(base, 'proj-worktrees', 'h1-double')
+  const wt = path.join(proj, '.cuadrilla', 'worktrees', 'feat-h1-double')
   const run = (cwd, cmd, args) => spawnSync(cmd, args, { cwd, env, encoding: 'utf8' })
   const git = (cwd, ...args) => {
     const r = run(cwd, 'git', args)
@@ -58,7 +58,7 @@ test('minimal-project goes from install to a closed milestone', { timeout: 12000
   cfg.areas = ['APP']
   cfg.commands.check = 'npm test'
   cfg.commands.quietCheck = 'true' // other test runs on the machine must not fail this walk
-  cfg.closing.minGreenRuns = 1
+  cfg.closing.minGreenChecks = 1
   fs.writeFileSync(cfgFile, `${JSON.stringify(cfg, null, 2)}\n`)
   git(proj, 'add', '-A')
   git(proj, 'commit', '-q', '-m', 'chore: set up cuadrilla')
@@ -69,7 +69,7 @@ test('minimal-project goes from install to a closed milestone', { timeout: 12000
 
   node(proj, coordScript('open-milestone.mjs'), ['--milestone', 'H1'])
 
-  git(proj, 'worktree', 'add', '-q', '-b', 'feat/h1-double', wt, 'main')
+  assert.equal(node(proj, coordScript('task-open.mjs'), ['--branch', 'feat/h1-double']), `${wt}\n`)
   fs.appendFileSync(path.join(wt, 'src', 'sum.mjs'), '\nexport function double(n) {\n  return sum(n, n)\n}\n')
   fs.appendFileSync(path.join(wt, 'src', 'sum.test.mjs'), "\ntest('double doubles', async () => {\n  const { double } = await import('./sum.mjs')\n  assert.equal(double(4), 8)\n})\n")
   git(wt, 'add', '-A')

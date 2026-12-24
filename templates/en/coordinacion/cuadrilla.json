@@ -5,10 +5,12 @@
   "baseBranch": "main",
   "keepBranches": [],
   "language": "en",
-  "commands": { "check": "npm run check", "quietCheck": null, "cleanCheck": null, "e2e": null, "e2eTask": null, "stress": null },
+  "commands": { "check": "npm run check", "quietCheck": null, "cleanCheck": null, "e2e": null, "e2eTask": null, "worktreeSetup": null, "stress": null },
   "e2eTriggers": [],
   "closing": {
     "minGreenRuns": 30,
+    "minGreenChecks": 3,
+    "maxLoad": 1,
     "stressSuites": 1,
     "repeatTimes": 50,
     "maxRepeatIds": 10,

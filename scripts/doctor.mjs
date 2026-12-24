@@ -177,12 +177,31 @@ function adapterCheck() {
 }
 
 function trustChecks(main) {
-  const folders = [main, path.join(path.dirname(main), `${path.basename(main)}-worktrees`)]
-  return folders.map(folder => {
+  // The trust of a folder covers the ones below it, `.cuadrilla/worktrees/` included.
+  return [main].map(folder => {
     const trusted = isTrusted(folder)
     if (trusted === true) return check('trust', 'ok', `${folder} is trusted`)
     return check('trust', 'warn', trusted === null ? `cannot read the folder trust for ${folder}` : `${folder} is not trusted: unattended sessions would stop at the trust dialog`, `open claude once in ${folder} and accept the trust dialog`)
   })
+}
+
+// The worktrees live in `.cuadrilla/worktrees/` since 1.5: the old folder next to the project is a leftover, and an image
+// built with `COPY . .` would carry the new one.
+function worktreesCheck(main) {
+  const old = path.join(path.dirname(main), `${path.basename(main)}-worktrees`)
+  if (fs.existsSync(old)) return check('worktrees', 'warn', `${old} is where worktrees lived before 1.5`, 'move the live ones with git worktree move <old> .cuadrilla/worktrees/<name>, and ask the owner before deleting the rest')
+  const dockerignore = path.join(main, '.dockerignore')
+  if (fs.existsSync(dockerignore) && !/^\/?(\*\*\/)?\.cuadrilla(\/.*)?$|^\/?\.\*$|^\*$/m.test(fs.readFileSync(dockerignore, 'utf8'))) return check('worktrees', 'warn', '.dockerignore does not name .cuadrilla: the task worktrees would enter the build context', 'add .cuadrilla to .dockerignore in the first task of the next milestone')
+  return check('worktrees', 'ok', 'task worktrees go in .cuadrilla/worktrees/')
+}
+
+// The shared files a session reads whole: past this size they cost more context than they give.
+const LONG_KB = 100
+function sizeCheck(top) {
+  const dir = path.join(top, '.coordinacion')
+  const long = fs.readdirSync(dir).filter(f => f.endsWith('.md')).map(f => [f, Math.round(fs.statSync(path.join(dir, f)).size / 1024)]).filter(([, kb]) => kb > LONG_KB)
+  if (long.length === 0) return check('size', 'ok', `no file of .coordinacion/ is over ${LONG_KB} KB`)
+  return check('size', 'warn', `long files in .coordinacion/: ${long.map(([f, kb]) => `${f} (${kb} KB)`).join(', ')}`, 'archive old decisions (node .coordinacion/scripts/archive.mjs --before <date>) and trim the rest to what is still true')
 }
 
 export function diagnose(project) {
@@ -223,6 +242,8 @@ export function diagnose(project) {
     if (unused.length) checks.push(check('hooksfolder', 'warn', `${unused.join(', ')} holds git hooks but core.hooksPath does not point to it, so they do not run`, `git config core.hooksPath ${unused[0]}, then init --update to link the guards there, or drop the folder`))
     checks.push(scriptsCheck(top))
     checks.push(lockCheck(top))
+    checks.push(sizeCheck(top))
+    checks.push(worktreesCheck(main))
     if (config) {
       const base = config.baseBranch
       const options = git(top, 'config', '--get', `branch.${base}.mergeoptions`) ?? ''

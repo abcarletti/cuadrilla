@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { CODE_EXEMPT, isCodePath, parseE2E, porcelainPaths } from './evidence.mjs'
+import { loadPerCore } from './load.mjs'
 
 // Exit codes that mean the command could not run at all (permission denied, not found): an environment fault, not a
 // verdict on the code. Handled like `closing.notRunExitCodes` but not configurable.
@@ -337,9 +338,22 @@ export function writeRunLog(cwd, id, output) {
 // ejecución queda como `dirty`: ya no se puede atribuir al `sha` y `code` de antes.
 // Un verde con un recuento `N flaky` de Playwright es un rojo `flaky`: sus `failures` son los ficheros que además
 // pasaron al reintentar. Un `✘` sin ese recuento (un `test.fail()`) no deja huella. `record` es null si no se registró.
+// Each record also says who asked for it (`by`, the script; `role`, CUADRILLA_ROLE of the session), the load per core
+// before and after (`machineLoad`) and the seconds spent waiting for a lock (`waitSeconds`, written by run-with-deadline
+// into CUADRILLA_WAIT_FILE), so that a slow milestone can be explained afterwards. Nothing is decided on them.
 export async function runAndRecord({ kind, command, cwd, env, root, closing, extra = {} }) {
   const state = workingState(cwd)
-  const result = await runShell(command, { cwd, env })
+  const waitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-wait-'))
+  const waitFile = path.join(waitDir, 'seconds')
+  const loadBefore = loadPerCore()
+  let result
+  let waitSeconds
+  try {
+    result = await runShell(command, { cwd, env: { ...(env ?? process.env), CUADRILLA_WAIT_FILE: waitFile } })
+    waitSeconds = readWaits(waitFile)
+  } finally {
+    fs.rmSync(waitDir, { recursive: true, force: true })
+  }
   const { exitCode, seconds, output, durationMs } = result
   // An environment fault (126/127, or ENOENT launching the shell) is not registered and creates no repeat debt.
   if (!result.interrupted && ENV_FAULT_CODES.includes(exitCode)) {
@@ -360,7 +374,9 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing, ext
   }
   const after = workingState(cwd)
   const dirty = state.dirty || after.dirty || after.code !== state.code
-  const record = { ...extra, id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
+  const by = path.basename(process.argv[1] ?? '', '.mjs') || null
+  const trace = { by, role: process.env.CUADRILLA_ROLE || null, machineLoad: [loadBefore, loadPerCore()], waitSeconds }
+  const record = { ...extra, ...trace, id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
   const ratio = ok ? suspectRatio(readRuns(runsFile(cwd)).records, { kind, command, durationMs }) : null
   if (ratio !== null) {
     record.suspect = true
@@ -372,8 +388,15 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing, ext
   }
   if (!ok) {
     writeRunLog(cwd, record.id, output)
+    if (closing.maxLoad && loadBefore > closing.maxLoad) console.error(`warning: the machine was already busy when this run started (load ${loadBefore} per core); look at the environment before the code`)
   }
   return { exitCode, seconds, output, record: appendRun(runsFile(cwd), record) }
+}
+
+// Sum of the lines of the wait file (one number per lock waited for); 0 without it.
+function readWaits(file) {
+  if (!fs.existsSync(file)) return 0
+  return Math.round(fs.readFileSync(file, 'utf8').split('\n').reduce((sum, line) => sum + (Number(line) || 0), 0))
 }
 
 // Duration of a record in ms (older records only have whole seconds).
@@ -415,6 +438,13 @@ export function greenCount(records, { code, stressSuites, commands }) {
     else if (r.kind === 'stress') count += stressSuites
   }
   return count
+}
+
+// The greens a close needs on its code: `minGreenRuns` when there is a stress, whose job is to repeat, and the lower
+// `minGreenChecks` when only the check can give them. `openMinGreen` (`open-milestone --min-green`) raises it for one
+// milestone and never lowers it.
+export function requiredGreens(closing, { withStress, openMinGreen }) {
+  return Math.max(withStress ? closing.minGreenRuns : closing.minGreenChecks, openMinGreen ?? 0)
 }
 
 // Rojos sobre `code` que nadie ha explicado (las ejecuciones sobre árbol sucio no cuentan).

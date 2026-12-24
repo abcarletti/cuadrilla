@@ -3,6 +3,7 @@
 // here before launching. Written in opencode's "V1" configuration schema (D16).
 import fs from 'node:fs'
 import path from 'node:path'
+import { REPORTS_DIR } from './machine-dir.mjs'
 
 export const WORKER_CONFIG_FILE = '.coordinacion/encargos/opencode-worker.json'
 
@@ -40,7 +41,7 @@ export function skillDirs(home) {
 }
 
 // The worker's configuration: edits and commands inside the worktree are allowed; the denied commands, files outside
-// the worktree and editing the brief or the method are denied; commands that may hide a denied one ask; reading the brief and the skills is allowed; the web
+// the worktree and editing the brief or the method are denied; commands that may hide a denied one ask; reading the brief and the skills and writing reports in `.cuadrilla/reports/` is allowed; the web
 // asks. No `read` key, so opencode's own asks for `.env` files stay. `projectConfig` is the main tree's opencode.json
 // (or null): its Playwright MCP server is carried over, since the project's file does not load for the worker.
 export function workerConfig({ main, home, projectConfig }) {
@@ -52,7 +53,7 @@ export function workerConfig({ main, home, projectConfig }) {
       edit: { '*': 'allow', ...Object.fromEntries(guarded.map(p => [p, 'deny'])) },
       // The last matching rule wins: the asks go before the denials, so no ask undoes a denial.
       bash: { '*': 'allow', ...Object.fromEntries(OPENCODE_ASK_BASH.map(p => [p, 'ask'])), ...Object.fromEntries(OPENCODE_DENIED_BASH.map(p => [p, 'deny'])) },
-      external_directory: { '*': 'deny', ...Object.fromEntries(guarded.map(p => [p, 'allow'])) },
+      external_directory: { '*': 'deny', ...Object.fromEntries([...guarded, `${path.join(main, REPORTS_DIR)}/*`].map(p => [p, 'allow'])) },
       webfetch: 'ask',
       websearch: 'ask',
     },

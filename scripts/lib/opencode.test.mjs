@@ -53,7 +53,7 @@ test('workerConfig is exactly the D17 file, key by key and in order, with mcp on
         'bash -c*': 'ask', 'env *': 'ask', 'git push': 'deny', 'git push *': 'deny', 'git -* push*': 'deny',
         'rm -rf *': 'deny', 'rm -fr *': 'deny', 'sudo *': 'deny', 'docker system prune*': 'deny', 'docker volume prune*': 'deny',
       },
-      external_directory: { '*': 'deny', [`${B}/*`]: 'allow', ...Object.fromEntries(S.map(s => [`${s}/*`, 'allow'])) },
+      external_directory: { '*': 'deny', [`${B}/*`]: 'allow', ...Object.fromEntries(S.map(s => [`${s}/*`, 'allow'])), [`${B.replace('.coordinacion/encargos', '.cuadrilla/reports')}/*`]: 'allow' },
       webfetch: 'ask',
       websearch: 'ask',
     },

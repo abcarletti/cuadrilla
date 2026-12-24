@@ -26,6 +26,8 @@ const gitEnv = {
   GIT_CONFIG_VALUE_0: 'false',
   GIT_CONFIG_KEY_1: 'gc.auto',
   GIT_CONFIG_VALUE_1: '0',
+  // The tests themselves load the machine: the close must not wait for it.
+  CUADRILLA_LOAD: '0',
 }
 
 const config = {
@@ -49,8 +51,8 @@ function repo(t, commands = {}, extra = {}, branch = 'main') {
       if (f.endsWith('.mjs') && !f.endsWith('.test.mjs')) fs.copyFileSync(path.join(scriptsDir, sub, f), path.join(coord, 'scripts', sub, f))
     }
   }
-  // minGreenRuns 1 unless a test sets it: without stress every green is a run of the check.
-  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra, closing: { minGreenRuns: 1, ...extra.closing }, commands: { ...config.commands, ...commands } }))
+  // One green unless a test sets it: without stress every green is a run of the check.
+  fs.writeFileSync(path.join(coord, 'cuadrilla.json'), JSON.stringify({ ...config, ...extra, closing: { minGreenRuns: 1, minGreenChecks: 1, ...extra.closing }, commands: { ...config.commands, ...commands } }))
   fs.writeFileSync(path.join(coord, 'pendientes.md'), '# Pendientes\n')
   const estadoText = '## H1\nprevio\n| H1 | x | **Hecho** | — |\n| H1B | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n| H3 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n'
   const english = (extra.language ?? config.language) === 'en'
@@ -144,8 +146,8 @@ test('with e2e and stress null it records pending H0 and the status line says so
   assert.equal(check.status, 0, check.stderr)
 })
 
-test('e2e and stress false do not apply: no note, notApplicable evidence, and the check repeats up to minGreenRuns', t => {
-  const { dir, git } = repo(t, { e2e: false, stress: false }, { closing: { minGreenRuns: 3 } })
+test('e2e and stress false do not apply: no note, notApplicable evidence, and the check repeats up to minGreenChecks', t => {
+  const { dir, git } = repo(t, { e2e: false, stress: false }, { closing: { minGreenRuns: 30, minGreenChecks: 3 } })
   open(dir)
   const result = runIn(dir, '--milestone', 'H1')
   assert.equal(result.status, 0, result.stdout + result.stderr)
@@ -154,7 +156,7 @@ test('e2e and stress false do not apply: no note, notApplicable evidence, and th
   const evidence = closeEvidenceOf(dir, git)
   assert.deepEqual(evidence.e2e, { notApplicable: true })
   assert.deepEqual(evidence.stress, { notApplicable: true })
-  assert.equal(evidence.greenRules, 2)
+  assert.equal(evidence.greenRules, 3)
   assert.equal(evidence.runs.green, 3)
   assert.equal(evidence.checkRuns.length, 2)
   assert.equal(records(dir).filter(r => r.kind === 'check' && r.ok).length, 3)
@@ -162,8 +164,8 @@ test('e2e and stress false do not apply: no note, notApplicable evidence, and th
   assert.equal(check.status, 0, check.stdout + check.stderr)
 })
 
-test('with stress pending of H0 the close still reaches minGreenRuns with the check', t => {
-  const { dir, git } = repo(t, {}, { closing: { minGreenRuns: 4 } })
+test('with stress pending of H0 the close still reaches minGreenChecks with the check', t => {
+  const { dir, git } = repo(t, {}, { closing: { minGreenChecks: 4 } })
   open(dir)
   const result = runIn(dir, '--milestone', 'H1')
   assert.equal(result.status, 0, result.stdout + result.stderr)
@@ -174,8 +176,36 @@ test('with stress pending of H0 the close still reaches minGreenRuns with the ch
   assert.equal(evidenceCheck(dir).status, 0)
 })
 
+test('open-milestone --min-green raises the greens of its milestone, with and without stress, and never lowers them', t => {
+  const openWith = (dir, n) => assert.equal(script(dir, 'open-milestone', {}, '--milestone', 'H1', '--min-green', n).status, 0)
+  const checks = repo(t, {}, { closing: { minGreenChecks: 1 } })
+  openWith(checks.dir, '2')
+  assert.equal(runIn(checks.dir, '--milestone', 'H1').status, 0)
+  assert.equal(closeEvidenceOf(checks.dir, checks.git).runs.minGreen, 2)
+  assert.equal(evidenceCheck(checks.dir).status, 0)
+  const stress = repo(t, { stress: 'true' }, { closing: { minGreenRuns: 3, stressSuites: 2 } })
+  openWith(stress.dir, '5')
+  assert.equal(runIn(stress.dir, '--milestone', 'H1').status, 0)
+  assert.equal(closeEvidenceOf(stress.dir, stress.git).stress.runs, 2)
+  const lower = repo(t, {}, { closing: { minGreenChecks: 2 } })
+  openWith(lower.dir, '1')
+  assert.equal(runIn(lower.dir, '--milestone', 'H1').status, 0)
+  assert.equal(closeEvidenceOf(lower.dir, lower.git).runs.minGreen, 2)
+})
+
+test('a busy machine stops the close before the stress and writes nothing', t => {
+  const { dir, git } = repo(t, { stress: 'true' })
+  open(dir)
+  const head = git('rev-parse', 'HEAD')
+  const result = runWith(dir, { CUADRILLA_LOAD: '3', CUADRILLA_LOAD_WAIT_MS: '0' }, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /still busy \(load 3 per core[\s\S]*next: /)
+  assert.equal(records(dir).filter(r => r.kind === 'stress').length, 0)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+})
+
 test('a red repeated check stops the close and writes nothing', t => {
-  const { dir, git } = repo(t, { check: 'node -e "const f=require(\'fs\'),p=\'.git/n\';const n=f.existsSync(p)?+f.readFileSync(p,\'utf8\'):0;f.writeFileSync(p,String(n+1));process.exit(n>=1?1:0)"' }, { closing: { minGreenRuns: 3 } })
+  const { dir, git } = repo(t, { check: 'node -e "const f=require(\'fs\'),p=\'.git/n\';const n=f.existsSync(p)?+f.readFileSync(p,\'utf8\'):0;f.writeFileSync(p,String(n+1));process.exit(n>=1?1:0)"' }, { closing: { minGreenChecks: 3 } })
   open(dir)
   const head = git('rev-parse', 'HEAD')
   const result = runIn(dir, '--milestone', 'H1')

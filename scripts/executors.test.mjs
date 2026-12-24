@@ -141,7 +141,7 @@ test('record from a worktree writes in the main tree, and updates by milestone, 
   assert.equal(lines[0].status, 'open')
   assert.equal(lines[0].level, 'strong')
   assert.ok(!Number.isNaN(Date.parse(lines[0].at)))
-  const again = p.run([...base, '--status', 'green', '--first-try', 'true', '--findings', 'high=0,medium=1,low=2', '--minutes', '12', '--cost-usd', '0.5'], p.worktree)
+  const again = p.run([...base, '--status', 'green', '--first-try', 'true', '--findings', 'high=0,medium=1,low=2', '--rounds', '2', '--minutes', '12', '--cost-usd', '0.5'], p.worktree)
   assert.equal(again.status, 0, again.stderr)
   lines = fs.readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l))
   assert.equal(lines.length, 1)
@@ -149,6 +149,8 @@ test('record from a worktree writes in the main tree, and updates by milestone, 
   assert.equal(lines[0].firstTry, true)
   assert.deepEqual(lines[0].findings, { high: 0, medium: 1, low: 2 })
   assert.equal(lines[0].minutes, 12)
+  assert.equal(lines[0].rounds, 2)
+  assert.equal(p.run([...base, '--rounds', '0'], p.worktree).status, 2)
   assert.equal(lines[0].costUsd, 0.5)
 })
 

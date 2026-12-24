@@ -24,6 +24,7 @@ const isRelativePath = value => typeof value === 'string' && value !== '' && !va
 
 export const CLOSING_DEFAULTS = {
   minGreenRuns: 30,
+  minGreenChecks: 3,
   stressSuites: 1,
   repeatTimes: 50,
   maxRepeatIds: 10,
@@ -36,6 +37,7 @@ export const CLOSING_DEFAULTS = {
   quietPatterns: [],
   repeatLoad: null,
   adverseClock: null,
+  maxLoad: 1,
 }
 export const HEARTBEAT_DEFAULTS = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
 export const LIMITS_DEFAULTS = { reviewRounds: 3, attempts: 2 }
@@ -69,7 +71,7 @@ function validateClosing(closing) {
   }
   // Copia propia de las listas y objetos por defecto: nadie puede cambiárselos al resto del proceso.
   const merged = { ...structuredClone(CLOSING_DEFAULTS), ...closing }
-  for (const key of ['minGreenRuns', 'stressSuites', 'repeatTimes', 'maxRepeatIds']) {
+  for (const key of ['minGreenRuns', 'minGreenChecks', 'stressSuites', 'repeatTimes', 'maxRepeatIds']) {
     if (!isPositiveInt(merged[key])) throw invalid(`closing.${key} debe ser un entero mayor o igual que 1`)
   }
   if (!Array.isArray(merged.notRunExitCodes) || !merged.notRunExitCodes.every(n => Number.isInteger(n) && n >= 1 && n <= 255)) {
@@ -99,6 +101,7 @@ function validateClosing(closing) {
     throw invalid('closing.quietPatterns must be a list of strings')
   }
   if (merged.repeatLoad !== null && !isCommand(merged.repeatLoad)) throw invalid('closing.repeatLoad must be null or a non-empty command')
+  if (merged.maxLoad !== null && !(typeof merged.maxLoad === 'number' && Number.isFinite(merged.maxLoad) && merged.maxLoad > 0)) throw invalid('closing.maxLoad must be null or a number greater than 0 (load per core)')
   validateAdverseClock(merged.adverseClock)
   if (!isPlainObject(merged.versions) || !Object.entries(merged.versions).every(([k, v]) => /^[a-z0-9-]+$/.test(k) && isCommand(v))) {
     throw invalid('closing.versions debe ser un objeto de nombres (a-z, 0-9, -) a comandos no vacíos')
@@ -202,7 +205,7 @@ function validateTests(tests) {
 }
 
 // Devuelve la configuración validada de un objeto ya leído, con `baseBranch` ("main"), `keepBranches` ([]),
-// `language` ("es"), `limits`, `executors`, `closing`, `repeat`, `tests`, `heartbeat` y `commands.quietCheck`/`cleanCheck`/`e2eTask`
+// `language` ("es"), `limits`, `executors`, `closing`, `repeat`, `tests`, `heartbeat` y `commands.quietCheck`/`cleanCheck`/`e2eTask`/`worktreeSetup`
 // (null) por defecto si faltan; lanza un Error si no cumple (prefijo en español, detalle de las claves nuevas en inglés).
 export function validateConfig(config) {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) throw invalid('debe ser un objeto')
@@ -227,7 +230,7 @@ export function validateConfig(config) {
   if (config.keepBranches !== undefined && (!Array.isArray(config.keepBranches) || !config.keepBranches.every(isKeptBranch))) {
     throw invalid('keepBranches debe ser una lista de nombres de rama exactos o prefijos terminados en * (feat/*)')
   }
-  for (const key of ['quietCheck', 'cleanCheck']) {
+  for (const key of ['quietCheck', 'cleanCheck', 'worktreeSetup']) {
     if (commands[key] !== undefined && commands[key] !== null && !isCommand(commands[key])) throw invalid(`commands.${key} must be a non-empty string or null`)
   }
   if (commands.e2eTask !== undefined && commands.e2eTask !== null) {
@@ -245,6 +248,7 @@ export function validateConfig(config) {
       quietCheck: commands.quietCheck ?? null,
       cleanCheck: commands.cleanCheck ?? null,
       e2eTask: commands.e2eTask ?? null,
+      worktreeSetup: commands.worktreeSetup ?? null,
     },
     language: config.language ?? 'es',
     limits: validateLimits(config.limits),

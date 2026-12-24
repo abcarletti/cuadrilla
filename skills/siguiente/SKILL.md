@@ -1,6 +1,7 @@
 ---
 name: siguiente
-description: Opens the next milestone with cuadrilla. Use it when the owner says «jefe, vamos con lo siguiente» or asks to open the next milestone in a project that has .coordinacion/cuadrilla.json. Without that file it does not apply.
+description: Opens the next milestone with cuadrilla. Runs only when invoked as /cuadrilla:siguiente.
+disable-model-invocation: true
 ---
 
 # /cuadrilla:siguiente — «jefe, vamos con lo siguiente»
@@ -15,6 +16,7 @@ A short entry point to open the next milestone. It does not repeat the method: t
    installed version is older than cuadrilla's, say so in one line and propose `/cuadrilla:init --update`; a `fail`
    is fixed before opening anything.
 3. **Start as the lead.** Read `${CLAUDE_PLUGIN_ROOT}/skills/cuadrilla/SKILL.md` («Starting as the lead»), then
-   `method/cycle.md` §0: resume half-done work first, stop if the last close is awaiting the owner, or go to H0.
+   `method/cycle.md` §0: resume half-done work first, stop if the last close is awaiting
+   the owner (invoking this command is his go-ahead, unless the audit left him a question), or go to H0.
 4. **Open the milestone** following `method/cycle.md` §1.
 5. Tell the owner in a few lines which milestone you open and why, and ask only product or data questions.

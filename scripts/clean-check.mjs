@@ -1,6 +1,7 @@
 // Guarda de limpieza: falla si quedan worktrees o ramas locales que no estén permitidos. Se permiten la rama base
 // (`baseBranch` de `.coordinacion/cuadrilla.json`, `main` si falta), las ramas de `keepBranches` (nombre exacto o
-// prefijo terminado en `*`) con sus worktrees, y los worktrees de `--allow`. NUNCA borra nada: solo informa.
+// prefijo terminado en `*`) con sus worktrees, y los worktrees de `--allow`. A folder of `.cuadrilla/worktrees/` that is
+// no worktree is a leftover too. NUNCA borra nada: solo informa.
 //
 // Uso: node .coordinacion/scripts/clean-check.mjs [--allow <ruta>]...
 // Sin sobrantes imprime `limpio` y sale con 0; si los hay, imprime uno por línea y sale con 1; 2 si el uso o la
@@ -10,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
+import { strayWorktreeDirs } from './lib/machine-dir.mjs'
 
 // ¿`branch` está en `keepBranches`? Cada entrada es un nombre exacto o un prefijo terminado en `*`.
 export function isKept(branch, keepBranches) {
@@ -95,6 +97,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
       baseBranch,
       keepBranches,
     })
+    orphans.push(...strayWorktreeDirs(mainPath, worktrees.map(w => w.path)).map(dir => `carpeta huérfana: ${dir}`))
     if (orphans.length === 0) {
       console.log('limpio')
     } else {

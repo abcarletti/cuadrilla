@@ -103,15 +103,15 @@ test('addMissingKeys adds only the missing keys at the end of their object and s
   const { config: out, added, changed } = addMissingKeys(config, '1.0.0-alpha.1')
   assert.deepEqual(config, before, 'the input is not mutated')
   assert.equal(changed, true)
-  assert.deepEqual(added, ['language', 'limits', 'executors', 'commands.quietCheck', 'commands.cleanCheck', 'commands.e2eTask', 'closing.quietPatterns', 'closing.repeatLoad', 'closing.adverseClock'])
+  assert.deepEqual(added, ['language', 'limits', 'executors', 'commands.quietCheck', 'commands.cleanCheck', 'commands.e2eTask', 'commands.worktreeSetup', 'closing.quietPatterns', 'closing.repeatLoad', 'closing.adverseClock', 'closing.minGreenChecks', 'closing.maxLoad'])
   assert.deepEqual(Object.keys(out), ['version', 'cuadrillaVersion', 'areas', 'commands', 'closing', 'heartbeat', 'language', 'limits', 'executors'])
-  assert.deepEqual(Object.keys(out.commands), ['check', 'e2e', 'stress', 'quietCheck', 'cleanCheck', 'e2eTask'])
+  assert.deepEqual(Object.keys(out.commands), ['check', 'e2e', 'stress', 'quietCheck', 'cleanCheck', 'e2eTask', 'worktreeSetup'])
   assert.equal(out.cuadrillaVersion, '1.0.0-alpha.1')
   assert.equal(out.language, 'es')
   assert.deepEqual(out.limits, { reviewRounds: 3, attempts: 2 })
   assert.deepEqual(out.executors, { allowed: null, prefer: {} })
   assert.equal(out.commands.quietCheck, null)
-  assert.deepEqual(out.closing, { minGreenRuns: 21, quietPatterns: [], repeatLoad: null, adverseClock: null })
+  assert.deepEqual(out.closing, { minGreenRuns: 21, quietPatterns: [], repeatLoad: null, adverseClock: null, minGreenChecks: 3, maxLoad: 1 })
   assert.deepEqual(out.heartbeat, { everyMinutes: 5 })
 })
 
@@ -120,8 +120,8 @@ test('addMissingKeys never changes an existing value and reports no change when 
     version: 1,
     cuadrillaVersion: '1.0.0-alpha.1',
     language: 'en',
-    commands: { check: 'x', quietCheck: 'q', cleanCheck: null, e2eTask: null },
-    closing: { quietPatterns: ['vite'], repeatLoad: null, adverseClock: null },
+    commands: { check: 'x', quietCheck: 'q', cleanCheck: null, e2eTask: null, worktreeSetup: null },
+    closing: { quietPatterns: ['vite'], repeatLoad: null, adverseClock: null, minGreenChecks: 5, maxLoad: null },
     limits: { reviewRounds: 5 },
     executors: { allowed: ['a'] },
   }
@@ -138,21 +138,21 @@ test('addMissingKeys leaves closing alone when the project has no closing object
 })
 
 test('addGitignoreEntries appends each machine-state entry once', () => {
-  assert.deepEqual(GITIGNORE_ENTRIES, ['.coordinacion/asignaciones.jsonl', '.coordinacion/ATENCION.md', '.coordinacion/encargos/'])
+  assert.deepEqual(GITIGNORE_ENTRIES, ['.coordinacion/asignaciones.jsonl', '.coordinacion/ATENCION.md', '.coordinacion/encargos/', '.cuadrilla/'])
   const first = addGitignoreEntries('node_modules')
-  assert.equal(first.text, 'node_modules\n.coordinacion/asignaciones.jsonl\n.coordinacion/ATENCION.md\n.coordinacion/encargos/\n')
+  assert.equal(first.text, 'node_modules\n.coordinacion/asignaciones.jsonl\n.coordinacion/ATENCION.md\n.coordinacion/encargos/\n.cuadrilla/\n')
   assert.deepEqual(first.added, GITIGNORE_ENTRIES)
   const again = addGitignoreEntries(first.text)
   assert.equal(again.text, first.text)
   assert.deepEqual(again.added, [])
   const partial = addGitignoreEntries('.coordinacion/ATENCION.md\n')
-  assert.deepEqual(partial.added, ['.coordinacion/asignaciones.jsonl', '.coordinacion/encargos/'])
+  assert.deepEqual(partial.added, ['.coordinacion/asignaciones.jsonl', '.coordinacion/encargos/', '.cuadrilla/'])
   assert.equal(addGitignoreEntries('').text, `${GITIGNORE_ENTRIES.join('\n')}\n`)
 })
 
 test('addGitignoreEntries treats /x and x alike and skips what isIgnored already covers', () => {
   const slash = addGitignoreEntries('/.coordinacion/asignaciones.jsonl\n')
-  assert.deepEqual(slash.added, ['.coordinacion/ATENCION.md', '.coordinacion/encargos/'])
+  assert.deepEqual(slash.added, ['.coordinacion/ATENCION.md', '.coordinacion/encargos/', '.cuadrilla/'])
   const probed = []
   const covered = addGitignoreEntries('.coordinacion/*.md\n', {
     isIgnored: probe => {
@@ -160,6 +160,6 @@ test('addGitignoreEntries treats /x and x alike and skips what isIgnored already
       return probe === '.coordinacion/ATENCION.md'
     },
   })
-  assert.deepEqual(covered.added, ['.coordinacion/asignaciones.jsonl', '.coordinacion/encargos/'])
+  assert.deepEqual(covered.added, ['.coordinacion/asignaciones.jsonl', '.coordinacion/encargos/', '.cuadrilla/'])
   assert.ok(probed.includes('.coordinacion/encargos/probe'), 'a folder entry is probed with a path inside it')
 })

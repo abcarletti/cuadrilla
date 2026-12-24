@@ -24,6 +24,7 @@ const gitEnv = {
   GIT_CONFIG_VALUE_0: 'false',
   GIT_CONFIG_KEY_1: 'gc.auto',
   GIT_CONFIG_VALUE_1: '0',
+  CUADRILLA_LOAD: '0',
 }
 delete gitEnv.E2E_ARGS
 
@@ -481,4 +482,30 @@ test('run e2e-task expands commands.e2eTask for the merge at HEAD and records it
   assert.ok(result.stdout.includes(`${base}|`) && result.stdout.includes('|a b.txt|'), result.stdout.slice(-200))
   assert.ok(result.stdout.includes("'a b.txt'"), 'the command shows each path single-quoted')
   assert.deepEqual(records(dir).map(r => r.kind), ['e2e-task'])
+})
+
+test('a stress runs only on a quiet machine: foreign work or load exit 75, recording nothing', t => {
+  const { dir } = repo(t, { stress: 'echo stressed', quietCheck: 'test ! -f .git/busy' })
+  fs.writeFileSync(path.join(dir, '.git', 'busy'), '')
+  const foreign = runIn(dir, ['stress'])
+  assert.equal(foreign.status, 75, foreign.stderr)
+  assert.match(foreign.stderr, /somebody else is working[\s\S]*next: /)
+  fs.rmSync(path.join(dir, '.git', 'busy'))
+  const loaded = runIn(dir, ['stress'], { CUADRILLA_LOAD: '2.5', CUADRILLA_LOAD_WAIT_MS: '0' })
+  assert.equal(loaded.status, 75, loaded.stderr)
+  assert.match(loaded.stderr, /load 2\.5 per core/)
+  assert.deepEqual(records(dir), [])
+  assert.equal(runIn(dir, ['check'], { CUADRILLA_LOAD: '2.5' }).status, 0)
+  assert.equal(runIn(dir, ['stress']).status, 0)
+  assert.deepEqual(records(dir).map(r => r.kind), ['check', 'stress'])
+})
+
+test('a record says who asked for it, the load and the seconds waiting for a lock', t => {
+  const { dir } = repo(t, { check: 'echo 2.6 >> "$CUADRILLA_WAIT_FILE"; echo 1 >> "$CUADRILLA_WAIT_FILE"' })
+  assert.equal(runIn(dir, ['check'], { CUADRILLA_ROLE: 'reviewer', CUADRILLA_LOAD: '0.5' }).status, 0)
+  const [record] = records(dir)
+  assert.equal(record.by, 'run')
+  assert.equal(record.role, 'reviewer')
+  assert.deepEqual(record.machineLoad, [0.5, 0.5])
+  assert.equal(record.waitSeconds, 4)
 })

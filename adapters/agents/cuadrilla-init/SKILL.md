@@ -42,9 +42,8 @@ Spanish by default): it is product data, and `--update` cannot change it afterwa
 
 1. Base branch: on an update, `baseBranch` of `cuadrilla.json` (the installer refuses a worktree that lacks its tip);
    on a new setup, `git symbolic-ref --short refs/remotes/origin/HEAD` without `origin/`, else the main tree's branch.
-   Worktree outside the main tree:
-   `git worktree add ../<repo>-worktrees/chore-cuadrilla-init -b chore/cuadrilla-init <base>` (on an update,
-   `chore-cuadrilla-update` and `chore/cuadrilla-update`). Everything below happens there; the main tree and open
+   Worktree: `node {{cuadrilla}}/scripts/task-open.mjs --branch chore/cuadrilla-init --base <base>` (on an update,
+   `chore/cuadrilla-update`); it prints its path, in `.cuadrilla/worktrees/`. Everything below happens there; the main tree and open
    branches are not touched.
 2. Rehearse, then install:
    ```
