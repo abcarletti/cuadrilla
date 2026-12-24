@@ -43,7 +43,7 @@ function sandbox(t, files, commands = {}, hooks = {}) {
       e2e: 'true', stress: null, e2eTask: 'echo e2e {files} >> "$LOG"', worktreeSetup: 'echo setup >> "$LOG"', ...commands,
     },
   }))
-  write('.coordinacion/estado.md', '## H1\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
+  write('.coordinacion/estado.md', '## H1\n| H1 | x | **Hecho** | — |\n| H2 | x | **Hecho** | — |\n<!-- evidencia obligatoria desde aquí -->\n\n## Por dónde continuar\n1. x\n')
   write('.coordinacion/pendientes.md', '# Pendientes\n')
   fs.cpSync(here, path.join(main, '.coordinacion/scripts'), { recursive: true, filter: src => !src.endsWith('.test.mjs') })
   fs.cpSync(path.join(here, '..', 'templates', 'hooks'), path.join(main, '.coordinacion/hooks'), { recursive: true })
@@ -151,6 +151,25 @@ test('without worktreeSetup it refuses, an environment fault exits 3, and --dry-
   assert.deepEqual(s.ran(), [])
   assert.equal(s.batch([1, 2]).status, 3)
   s.untouched(head)
+})
+
+test('ids already used in another milestone merge and register, and a missing DONE is not hidden by the old one', t => {
+  const s = sandbox(t, { 1: { a: '1' }, 2: { b: '2' }, 3: { 'web/c': '3' }, 4: { d: '4' } })
+  assert.equal(s.batch([1, 2]).status, 0)
+  // The same ids in H2, with other branches.
+  const opened = s.node('open-milestone.mjs', '--milestone', 'H2')
+  assert.equal(opened.status, 0, opened.stderr)
+  const again = ['--task', 'APP TASK B1', '--branch', 'feat/h1-b3', '--title', 'x', '--task', 'APP TASK B2', '--branch', 'feat/h1-b4', '--title', 'y']
+  const second = s.node('task-batch.mjs', '--milestone', 'H2', ...again)
+  assert.equal(second.status, 0, second.stdout + second.stderr)
+  assert.equal(s.git('log', '--format=%s', '--grep=task b1 done').split('\n').length, 2)
+  assert.equal(s.node('evidence-check.mjs').status, 0)
+  const twice = s.node('task-done.mjs', '--task', 'APP TASK B1', '--sha', s.git('log', '-1', '--format=%H', '--grep=h2 app task b1'))
+  assert.match(twice.stderr, /already has a DONE line in H2/)
+  // Back to the merges of H2 without their lines: only those of H1 are left, with the same ids.
+  s.git('-c', 'core.hooksPath=/dev/null', 'reset', '-q', '--hard', s.git('log', '-1', '--format=%H', '--grep=h2 app task b2'))
+  assert.match(s.node('evidence-check.mjs').stderr, /merge: h2 app task b2 has no DONE line[\s\S]*merge: h2 app task b1 has no DONE line/)
+  assert.match(s.node('close-milestone.mjs', '--milestone', 'H2').stderr, /merges of H2 without a DONE line/)
 })
 
 test('a branch that brings nothing of its own is refused: stacked in the wrong order, or already merged', t => {

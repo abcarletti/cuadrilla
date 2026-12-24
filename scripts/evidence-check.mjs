@@ -38,7 +38,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, validateConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
-import { ESTADO, batchProblems, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isMarkerLine, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, notApplicableKeys, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
+import { ESTADO, batchProblems, checkEvidence, commitSubject, coveringEntry, evidencePath, instant, isCodePath, isMarkerLine, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, notApplicableKeys, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
 import { ancestry, blobs, commitInfos, firstParentPaths, lineCommits } from './lib/git-batch.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
@@ -173,7 +173,7 @@ export function validateWithNotes({
       continue
     }
     const commit = lineCommit(line)
-    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, expected: redRunExpected(evidence, (commit === null ? null : configAt(commit)) ?? config, commitInfo) }) : []
+    const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, position, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, expected: redRunExpected(evidence, (commit === null ? null : configAt(commit)) ?? config, commitInfo) }) : []
     if (kind === 'DONE') coveredProblems.push(...e2eRunProblems({ evidence, records, codeOf }), ...batchE2EProblems({ evidence, commit, cfg: () => (commit === null ? null : configAt(commit)) ?? config, records, commitInfo, isAncestor }))
     // Un pendiente de H0 se valida con el cuadrilla.json del commit que escribió la línea y su evidencia (null si no lo
     // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
@@ -210,12 +210,19 @@ export function validateWithNotes({
     if (problems.length > 0) errors.push(`${line}\n  ${problems.join('\n  ')}`)
   }
   const readEvidenceOf = entry => readEvidence(evidencePath(entry.label, entry.kind, entry.sha.slice(0, 7)))
+  const subjectOf = entry => {
+    try {
+      return commitInfo(readEvidenceOf(entry)?.sha ?? entry.sha).subject
+    } catch {
+      return null
+    }
+  }
   // A task merged under an open milestone needs its DONE line (a closed milestone is judged by close-milestone).
   for (const label of openMilestones(entries)) {
     const commit = lineCommit(openingEntry(entries, label).line)
     if (commit === null) continue
     const log = mergesSince(commit).filter(subject => subject.startsWith(`merge: ${label.toLowerCase()} `))
-    for (const merge of tasksWithoutDone(allLines.join('\n'), log, config.areas, config.language)) {
+    for (const merge of tasksWithoutDone(allLines.join('\n'), log, config.areas, config.language, subjectOf)) {
       const [, , area, , id] = merge.split(' ')
       errors.push(`${merge} has no DONE line in ${ESTADO}\n  next: node .coordinacion/scripts/task-done.mjs --task "${area.toUpperCase()} TASK ${id.toUpperCase()}" --sha <the merge commit> (HOTFIX instead of TASK for a hotfix; if it entered with task-batch.mjs, add --batch <the commit before the first merge of the batch>..<its last merge>, both in full)`)
     }
@@ -236,8 +243,8 @@ export function validateWithNotes({
 // Problems of a `covered-by` line: the covering task needs a DONE line whose commit comes after the merge of this task and
 // a real green e2e in its evidence (no pending, no chain of covered-by); and the red run named by `e2e.redRun`, if the
 // runs memory holds it, is a clean red e2e of the configured command on the code of this merge, before the covering DONE.
-function coveredByProblems({ label, coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, expected }) {
-  const covering = entries.findLast(e => e.kind === 'DONE' && e.label === coveredBy)
+function coveredByProblems({ label, position, coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, expected }) {
+  const covering = coveringEntry(entries, coveredBy, position)
   if (!covering) return [`${label} is covered-by ${coveredBy}, which has no DONE line`]
   const problems = []
   const coveringCommit = lineCommit(covering.line)

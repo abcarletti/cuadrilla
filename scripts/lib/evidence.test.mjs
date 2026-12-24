@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, mergeNamesTask, parseE2E, parsePorcelain, pendingKeys, porcelainPaths, statusEntries, statusLineRegex, stamp, tasksWithoutDone } from './evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, coveringEntry, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, mergeNamesTask, parseE2E, parsePorcelain, pendingKeys, porcelainPaths, statusEntries, statusLineRegex, stamp, tasksWithoutDone } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -471,6 +471,20 @@ test('tasksWithoutDone lists the merges of the log whose task has no valid DONE 
   // Prose, malformed lines and lines above the marker do not count as DONE.
   const loose = ['APP TASK B2 DONE 2026-11-11 12:00 aaaaaaa', MARKER, '* APP TASK B2 DONE (falta)', 'APP TASK B2 DONE sin hora', 'APP TASK B2 DONE 2026-11-11 12:00 xyz'].join('\n')
   assert.deepEqual(tasksWithoutDone(loose, ['merge: h1 app task b2 x'], areas), ['merge: h1 app task b2'])
+})
+
+test('a DONE line counts only for the milestone of its merge, and a covering one is the last before its line', () => {
+  const areas = ['APP']
+  const estado = [MARKER, 'APP TASK B1 DONE 2026-11-11 12:00 aaaaaaa', 'APP TASK B2 DONE 2026-11-11 12:05 bbbbbbb'].join('\n')
+  const log = ['merge: h2 app task b1 x', 'merge: h2 app task b2 y']
+  const subjects = { aaaaaaa: 'merge: h1 app task b1 x', bbbbbbb: 'merge: h2 app task b2 y' }
+  assert.deepEqual(tasksWithoutDone(estado, log, areas, undefined, e => subjects[e.sha]), ['merge: h2 app task b1'])
+  assert.deepEqual(tasksWithoutDone(estado, log, areas, undefined, () => null), [])
+  const done = (index, label) => ({ index, label, kind: 'DONE' })
+  const entries = [done(0, 'APP TASK B1'), done(1, 'APP TASK B9'), done(2, 'APP TASK B1')]
+  assert.equal(coveringEntry(entries, 'APP TASK B1', 1).index, 0)
+  assert.equal(coveringEntry(entries, 'APP TASK B9', 0).index, 1)
+  assert.equal(coveringEntry(entries, 'APP TASK B7', 2), undefined)
 })
 
 test('checkEvidence judges a DONE with e2eRules 2 by its scope and leaves the older ones to the old rules', () => {
