@@ -310,15 +310,34 @@ export function batchProblems({ base, tip, sha, commitInfo }) {
   return found ? [] : [`the merge ${sha.slice(0, 7)} is not in the batch ${base.slice(0, 7)}..${tip.slice(0, 7)}`]
 }
 
+// The DONE line of `task` in a milestone (`merge: h2`, the start of its merge subjects), or undefined. A task id may repeat
+// in another milestone, and the line does not say which one it is of: the subject of its merge does. `subjectOf(entry)`
+// gives that subject, or null when it cannot be read; then the line counts, as it did before.
+export function doneOfMilestone(entries, { task, milestone, subjectOf }) {
+  return entries.find(e => {
+    if (e.kind !== 'DONE' || e.label.toLowerCase() !== task.toLowerCase()) return false
+    const subject = subjectOf(e)
+    return !subject || !new RegExp(`^${MERGE_PREFIX}`).test(subject) || subject.startsWith(`${milestone} `)
+  })
+}
+
+// The DONE line of the task that covers the `covered-by` line at `index`: the last one before it, since the covering task is
+// registered first and its id may repeat later in another milestone.
+export function coveringEntry(entries, coveredBy, index) {
+  const dones = entries.filter(e => e.kind === 'DONE' && e.label === coveredBy)
+  return dones.findLast(e => e.index < index) ?? dones.at(-1)
+}
+
 // The task merges of `log` (subjects shaped `merge: <h> <area> task|hotfix <id> <title>`) whose task has no DONE line
 // among the valid status lines below the marker of `estado` (covered-by lines count): each as
 // `merge: <h> <area> task <id>`. Prose and malformed lines never count. The caller scopes `log` to the milestone.
-export function tasksWithoutDone(estado, log, areas, language) {
-  const done = new Set(statusEntries(linesAfterMarker(estado, language), areas).filter(e => e.kind === 'DONE').map(e => e.label.toLowerCase()))
+// `subjectOf(entry)`: as in `doneOfMilestone`.
+export function tasksWithoutDone(estado, log, areas, language, subjectOf = () => null) {
+  const entries = statusEntries(linesAfterMarker(estado, language), areas)
   const missing = []
   for (const subject of log) {
     const m = new RegExp(`^(merge: h\\d+[a-z]?) ([a-z0-9-]+ (?:task|hotfix) [a-z0-9-]+)(?:\\s|$)`).exec(subject)
-    if (m && !done.has(m[2])) missing.push(`${m[1]} ${m[2]}`)
+    if (m && !doneOfMilestone(entries, { task: m[2], milestone: m[1], subjectOf })) missing.push(`${m[1]} ${m[2]}`)
   }
   return missing
 }

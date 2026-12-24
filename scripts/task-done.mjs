@@ -39,7 +39,7 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
-import { COMMIT_SUBJECT, batchProblems, checkEvidence, insertStatusLine, mergeNamesTask, parseE2E, stamp, statusEntries, touchesE2E } from './lib/evidence.mjs'
+import { COMMIT_SUBJECT, batchProblems, checkEvidence, doneOfMilestone, insertStatusLine, mergeNamesTask, parseE2E, stamp, statusEntries, touchesE2E } from './lib/evidence.mjs'
 import { changedPaths, existingChangedPaths, lineCommit, readEvidenceOf, requireBaseBranch } from './lib/status-commit.mjs'
 import { cleanEnv, codeHash, exitOnEnvFault, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
 
@@ -143,8 +143,10 @@ async function main() {
 
   const estado = '.coordinacion/estado.md'
   const entries = statusEntries(fs.readFileSync(estado, 'utf8').split('\n'), config.areas)
-  if (args.sha !== undefined && entries.some(e => e.kind === 'DONE' && e.label === task)) {
-    refuse(2, `${task} already has a DONE line`, 'nothing to register; check estado.md')
+  const subjectOf = e => spawnSync('git', ['log', '-1', '--format=%s', e.sha], { encoding: 'utf8' }).stdout.trim() || null
+  const milestone = subject.split(' ').slice(0, 2).join(' ')
+  if (args.sha !== undefined && doneOfMilestone(entries.filter(e => e.label === task), { task, milestone, subjectOf })) {
+    refuse(2, `${task} already has a DONE line in ${milestone.slice('merge: '.length).toUpperCase()}`, 'nothing to register; check estado.md')
   }
   const evidenceFile = `.coordinacion/evidencias/tareas/${sha.slice(0, 7)}.json`
   if (fs.existsSync(evidenceFile) || entries.some(e => e.kind === 'DONE' && sha.startsWith(e.sha))) {

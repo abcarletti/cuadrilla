@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.1
+
+- A task id used in an earlier milestone can be used again. `task-batch` merged such a batch and then `task-done` refused
+  its `DONE`; worse, `evidence-check` and `close-milestone` took the `DONE` of the old milestone for the new task, so a
+  missing one went unseen. Each `DONE` now counts only for the milestone its merge names.
+- A `covered-by` line keeps looking at the `DONE` that covered it when a later milestone repeats that id.
+
 ## 1.6.0
 
 ### What changes for you

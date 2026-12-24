@@ -1,7 +1,7 @@
 // Cierres vigentes de los hitos y código que entra después de un cierre (decisiones 8, 9, 10 y 12 del plan de guardas).
 // Todo lo que lee de git y del disco entra por parámetro, para probarlo sin repositorio.
 
-import { instant } from './evidence.mjs'
+import { coveringEntry, instant } from './evidence.mjs'
 import { greenCount, requiredGreens, unexplainedReds, unresolvedReds } from './runs.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
@@ -249,7 +249,7 @@ export function withCoveredNotes({ entries, readEvidence, records, commitTime = 
   const notes = []
   for (const entry of entries) {
     if (entry.kind !== 'DONE' || entry.coveredBy === undefined) continue
-    const covering = entries.findLast(e => e.kind === 'DONE' && e.label === entry.coveredBy)
+    const covering = coveringEntry(entries, entry.coveredBy, entry.index)
     const evidence = readEvidence(entry)
     const coveringEvidence = covering ? readEvidence(covering) : null
     if (!evidence || !coveringEvidence || typeof evidence.sha !== 'string') continue
