@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { touchesE2E } from './task-done.mjs'
 import { appendRun, codeHash, runsFile } from './lib/runs.mjs'
+import { TEST_GIT_ENV } from './lib/test-git-env.mjs'
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'task-done.mjs')
 
@@ -15,11 +16,7 @@ const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'task-don
 // porque el `git maintenance --detach` de cada commit puede escribir en el repo mientras `rmSync` lo borra (ENOTEMPTY).
 const baseEnv = {
   ...process.env,
-  GIT_CONFIG_COUNT: '2',
-  GIT_CONFIG_KEY_0: 'maintenance.auto',
-  GIT_CONFIG_VALUE_0: 'false',
-  GIT_CONFIG_KEY_1: 'gc.auto',
-  GIT_CONFIG_VALUE_1: '0',
+  ...TEST_GIT_ENV,
 }
 
 const triggers = ['apps/web/', 'packages/ui/src/', 'apps/api/api/openapi.yaml']

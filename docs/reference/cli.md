@@ -377,6 +377,25 @@ Exit codes: 0 everything matches, 1 a check failed, 2 usage or wrong state.
 
 Installed: `.coordinacion/scripts/`.
 
+## task-batch.mjs
+
+```
+node .coordinacion/scripts/task-batch.mjs --milestone H2 --task "BACKEND TASK B9" --branch <branch> --title "<title>"
+    --task … --branch … --title … [--dry-run]
+```
+
+Closes 2 to 5 reviewed tasks together, under the `merge` lock. In a temporary worktree (`.cuadrilla/worktrees/task-batch`)
+it merges the branches in the given order, each with its own `--no-ff` merge, and runs `commands.worktreeSetup` (required),
+one `commands.check` and, if any task touches `e2eTriggers`, one `commands.e2eTask` for the whole batch; a green already
+recorded on that code is reused. Only with everything green does the base branch move, straight to the last merge. Then it
+removes the task worktrees and branches and runs `task-done` for each task. `--dry-run` checks the arguments and the state
+and writes nothing. Environment: the same variables as `task-close`.
+
+Exit codes: 0 done; 1 a conflict, a red (nothing is merged), the base moved, or a `task-done` check failed; 2 usage or wrong
+state; 3 environment fault; 75 the merge lock stayed busy; otherwise the code of an interrupted run or of `task-done`.
+
+Installed: `.coordinacion/scripts/`.
+
 ## task-close.mjs
 
 ```
@@ -396,12 +415,13 @@ Installed: `.coordinacion/scripts/`.
 ## task-done.mjs
 
 ```
-node .coordinacion/scripts/task-done.mjs --task "BACKEND TASK B9" [--sha <merge>] [--covered-by "<other task>"]
+node .coordinacion/scripts/task-done.mjs --task "BACKEND TASK B9" [--sha <merge> [--batch <base>..<tip>]] [--covered-by "<other task>"]
 ```
 
 Right after the merge, in the main tree on the base branch, writes the evidence and the `<task> DONE` line of
 `estado.md` in its own commit. If the task touches `e2eTriggers` paths it first runs `commands.e2eTask`. `--sha`
-records an earlier merge that was left without `DONE`; `--covered-by` records a task whose red e2e was fixed by a later
+records an earlier merge that was left without `DONE`; with `--batch`, one that entered with `task-batch`, whose e2e is the
+batch's; `--covered-by` records a task whose red e2e was fixed by a later
 task that already has its `DONE`.
 
 Exit codes: 0 done; 1 a check failed, or the e2e to reuse is missing, or the other task has no later `DONE`; 2 usage,

@@ -125,10 +125,12 @@ function runOrPending(evidence, config, key) {
   if (key === 'e2e' && typeof evidence.e2e?.coveredBy === 'string') return true
   // e2eRules 2 (a DONE written since the full e2e runs once per milestone): `scope: 'task'` is a green run of
   // commands.e2eTask; `scope: 'milestone'` defers to the full e2e of the close, which is only allowed while no
-  // commands.e2eTask was configured (with `config` null, nothing says which one ruled: it is allowed).
+  // commands.e2eTask was configured (with `config` null, nothing says which one ruled: it is allowed). `scope: 'batch'`
+  // is one green run of it for several tasks merged together (`task-batch.mjs`), on the code of the last merge (`tip`).
   if (key === 'e2e' && evidence.kind === 'task' && evidence.e2eRules === 2) {
     if (evidence.e2e?.scope === 'milestone') return config === null || !config.commands.e2eTask
-    if (evidence.e2e?.scope !== 'task') return false
+    if (evidence.e2e?.scope === 'batch' && ![evidence.e2e.base, evidence.e2e.tip].every(sha => /^[0-9a-f]{40}$/.test(sha))) return false
+    if (!['task', 'batch'].includes(evidence.e2e?.scope)) return false
   }
   return runPassed(evidence[key])
 }
@@ -285,6 +287,27 @@ const MERGE_PREFIX = 'merge: h\\d+[a-z]? '
 // /^[A-Z0-9-]+ (TASK|HOTFIX) [A-Za-z0-9-]+$/: it has no RegExp special characters.
 export function mergeNamesTask(subject, task) {
   return new RegExp(`^${MERGE_PREFIX}${task.toLowerCase()}(?:\\s|$)`).test(subject)
+}
+
+// Problems of a batch `base`..`tip` that claims to hold the merge `sha`: going back from `tip` by first parents, every
+// commit is a task merge until `base`, and `sha` is one of them. `commitInfo(sha)` gives { subject, parents } or throws.
+export function batchProblems({ base, tip, sha, commitInfo }) {
+  let found = false
+  let at = tip
+  while (at !== base) {
+    let info
+    try {
+      info = commitInfo(at)
+    } catch {
+      return [`the batch ${base.slice(0, 7)}..${tip.slice(0, 7)} names a commit that does not exist (${at.slice(0, 7)})`]
+    }
+    if (info.parents.length !== 2 || !new RegExp(`^${MERGE_PREFIX}[a-z0-9-]+ (?:task|hotfix) [a-z0-9-]+(?:\\s|$)`).test(info.subject)) {
+      return [`the batch ${base.slice(0, 7)}..${tip.slice(0, 7)} holds ${at.slice(0, 7)}, which is not the merge of a task`]
+    }
+    if (at === sha) found = true
+    at = info.parents[0]
+  }
+  return found ? [] : [`the merge ${sha.slice(0, 7)} is not in the batch ${base.slice(0, 7)}..${tip.slice(0, 7)}`]
 }
 
 // The task merges of `log` (subjects shaped `merge: <h> <area> task|hotfix <id> <title>`) whose task has no DONE line

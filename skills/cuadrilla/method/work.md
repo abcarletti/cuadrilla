@@ -5,7 +5,7 @@
 **Why.** Work that is tested first, verified with real output and kept on its own branch can be reviewed and merged by
 someone who was not there. Guessing where the plan is silent is the most expensive mistake a worker can make.
 
-**Done when** the branch has the task's commits, the package's tests and `run.mjs check` are green in the worktree,
+**Done when** the branch has the task's commits, the package's tests and `run.mjs check` (not in a `batch` task) are green in the worktree,
 `task-verify.mjs` passes, and the parent has the `DONE` line.
 
 ## How to work

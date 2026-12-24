@@ -46,7 +46,7 @@ then only the method files the brief names. Work only where the brief says.
 | Role | Does | Does not |
 |---|---|---|
 | Owner | Decides product and data; gives the go-ahead to set cuadrilla up | Get technical questions or merge approvals |
-| Lead | Plans or commissions plans, dispatches, checks, merges with `task-close`, closes, summarises | Implement plan tasks |
+| Lead | Plans or commissions plans, dispatches, checks, merges with `task-batch` or `task-close`, closes, summarises | Implement plan tasks |
 | Coordinator | Runs one area's plan task by task, only with 2+ areas in parallel and more than 6 tasks per area | Close a milestone |
 | Planner | Writes the closed plan of one area (`briefs/plan.md`) | Implement |
 | Plan reviewer | Finds what would make a literal executor build the wrong thing (`briefs/plan-review.md`) | Edit the plan |

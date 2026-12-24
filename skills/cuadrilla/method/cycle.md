@@ -49,17 +49,18 @@ areas in parallel and more than six tasks per area; it then does steps 1 to 7 fo
 Per task, one call per step:
 
 1. `task-open.mjs --branch feat|fix|chore|docs/<milestone>-<short-task>`: worktree in `.cuadrilla/worktrees/`, never elsewhere.
-2. Fill `briefs/task.md`, then `executors.mjs pick`, `record` and launch (`method/dispatch.md`).
+2. Fill `briefs/task.md` (`batch` in its limits if it will merge with others, step 5), then `executors.mjs pick`, `record` and launch (`method/dispatch.md`).
 3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it.
 4. Independent review (`briefs/review.md`), plus a design review if the task creates or rebuilds a screen (a small UI
    task gets one reviewer for both, `method/design.md`). High and medium findings go back to the worker; the same
    reviewer confirms (`method/review.md`). Low findings never open a round on their own.
-5. If step 6 with `--dry-run` finds no green check (the base moved), merge the base into the worktree and `run.mjs check`.
-6. On the main worktree, clean and on the base branch:
-   `node .coordinacion/scripts/task-close.mjs --task "<AREA> TASK <id>" --milestone <H> --branch <branch> --title "<t>"`.
-   It takes the `merge` lock, checks that the merged tree
-   has a green check, merges, and runs `task-done`, which writes the `DONE` line. If it exits saying the merge is in
-   but `task-done` failed, run `task-done.mjs --task "<AREA> TASK <id>"` before any other merge.
+5. **Together**, the default if `commands.worktreeSetup` is set, with 2 to 5 reviewed tasks ready, or ready within one check's time: `task-batch.mjs --milestone
+   <H>` with `--task`, `--branch` and `--title` for each: one check and one `e2e-task` for all. A red merges nothing: send
+   the task at fault back and rerun with the rest. Never hold back a task others wait for.
+6. **Alone** otherwise: `task-close.mjs --task "<AREA> TASK <id>" --milestone <H> --branch <branch> --title "<t>"`. If
+   `--dry-run` finds no green check, first merge the base into the worktree and `run.mjs check`. Both run on the main
+   worktree, clean, on the base branch, take the `merge` lock and write the `DONE` lines; if one says the merge is in but
+   `task-done` failed, run what its `next:` says before any other merge.
 7. Record the result (`executors.mjs record --status green|red`), close the sessions you opened, and go on.
 
 **Limits.** A task gets at most `limits.reviewRounds` review rounds and `limits.attempts` implementation attempts.
@@ -114,8 +115,7 @@ with ordinary tasks and close again.
 ## 6. Run memory and intermittent tests
 
 A `CERRADO` means «stable and unchanged since it was checked», and the run memory proves it. It lives in
-`<git common dir>/cuadrilla/`, shared by every worktree, outside version control. Only `run.mjs`, `task-done`,
-`close-milestone` and `repeat.mjs` write to it; each record carries the code it ran on.
+`<git common dir>/cuadrilla/`, shared by every worktree, not versioned; only the scripts write to it.
 
 - A test that failed and then passed with the same code is intermittent: medium severity at least. It is never fixed
   by running it again; the red stays in the memory and the close requires it settled.

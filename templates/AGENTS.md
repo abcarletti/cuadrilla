@@ -38,6 +38,7 @@ Salen de `.coordinacion/cuadrilla.json`; si cambian allí, se cambian aquí en e
 - Arranque en local: <<comandos para levantar dependencias, API, web o app móvil>>.
 - Guardas de cuadrilla, desde la raíz del árbol principal:
   - `node .coordinacion/scripts/task-close.mjs --task "<ÁREA> TASK <id>" --milestone <H#> --branch <rama> --title "<título>"`: cierre de una tarea revisada, en la rama base; toma el cerrojo `merge`, exige un check verde sobre el código que deja el merge, mergea con el asunto correcto, borra worktree y rama y lanza `task-done` (`task-merge.mjs` es su alias obsoleto).
+  - `node .coordinacion/scripts/task-batch.mjs --milestone <H#> --task … --branch … --title … --task …`: lo mismo para varias tareas revisadas a la vez, con un solo check.
   - `node .coordinacion/scripts/task-done.mjs --task "<ÁREA> TASK <id>"`: justo tras cada merge, en la rama base; escribe la línea `DONE` con evidencia (`task-close` ya lo lanza; a mano solo si `task-close` dice que el merge entró y `task-done` falló).
   - `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>`: cierre de hito, lo lanza el jefe y rechaza un hito no abierto; escribe la evidencia y la línea `CERRADO`.
   - `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>`: apertura de hito, la lanza el jefe en la rama base antes de crear las ramas de las tareas; escribe la línea `ABIERTO` con su evidencia.
