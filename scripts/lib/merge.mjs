@@ -100,9 +100,12 @@ export function mergeTask(opts) {
       message: `task-close: merging ${opts.branch} failed and was aborted:\n${merge.stdout}${merge.stderr}next: integrate the base branch into the task worktree, run the check again and rerun`,
     }
   }
-  const lines = [`task-close: ${subject}`]
+  return { code: 0, subject, lines: [`task-close: ${subject}`, `task-close: ${removeTask({ top, worktree, branch: opts.branch })}`] }
+}
+
+// Removes the worktree and the branch of a merged task (`branch -d` refuses one that is not merged). → what it did
+export function removeTask({ top, worktree, branch }) {
   if (worktree) git(top, 'worktree', 'remove', worktree)
-  git(top, 'branch', '-d', opts.branch)
-  lines.push(`task-close: removed ${worktree ? `the worktree ${worktree} and ` : ''}the branch ${opts.branch}`)
-  return { code: 0, subject, lines }
+  git(top, 'branch', '-d', branch)
+  return `removed ${worktree ? `the worktree ${worktree} and ` : ''}the branch ${branch}`
 }

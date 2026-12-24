@@ -58,8 +58,8 @@ to `.cuadrilla/reports/` of the main worktree; the reviewer answers only with
 ## When a task can merge
 
 When the review has no open high or medium finding, the merged code has a green `run.mjs check`,
-and `task-close.mjs` accepts it (`method/cycle.md` §2, step 6). `task-close` is the only way a task merges: it
-holds the `merge` lock and refuses a tree without a green check.
+and `task-close.mjs` or `task-batch.mjs` accepts it (`method/cycle.md` §2). They are the only ways a task merges: they
+hold the `merge` lock and refuse a tree without a green check.
 
 ## Reviews at the edges of a milestone
 

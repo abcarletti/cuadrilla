@@ -38,7 +38,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, validateConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
-import { ESTADO, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isMarkerLine, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, notApplicableKeys, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
+import { ESTADO, batchProblems, checkEvidence, commitSubject, evidencePath, instant, isCodePath, isMarkerLine, isStatusCandidate, linesAfterMarker, mergeNamesTask, milestoneState, notApplicableKeys, openMilestones, openingEntry, parsePorcelain, pendingKeys, statusEntries, statusLineRegex, tasksWithoutDone, touchesE2E } from './lib/evidence.mjs'
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
 import { ancestry, blobs, commitInfos, firstParentPaths, lineCommits } from './lib/git-batch.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
@@ -174,7 +174,7 @@ export function validateWithNotes({
     }
     const commit = lineCommit(line)
     const coveredProblems = m.groups.coveredBy ? coveredByProblems({ label, coveredBy: m.groups.coveredBy, evidence, entries, commit, lineCommit, commitInfo, isAncestor, readEvidence, records, codeOf, expected: redRunExpected(evidence, (commit === null ? null : configAt(commit)) ?? config, commitInfo) }) : []
-    if (kind === 'DONE') coveredProblems.push(...e2eRunProblems({ evidence, records, codeOf }))
+    if (kind === 'DONE') coveredProblems.push(...e2eRunProblems({ evidence, records, codeOf }), ...batchE2EProblems({ evidence, commit, cfg: () => (commit === null ? null : configAt(commit)) ?? config, records, commitInfo, isAncestor }))
     // Un pendiente de H0 se valida con el cuadrilla.json del commit que escribió la línea y su evidencia (null si no lo
     // tiene o no es válido: el pendiente vale): configurar el comando después no deja en rojo un DONE o CERRADO antiguo.
     // Solo esa regla; el resto, con la configuración de hoy. Una línea sin commitear usa la de hoy, que es la que se
@@ -292,17 +292,35 @@ function e2eRunProblems({ evidence, records, codeOf }) {
   if (!run || typeof evidence.sha !== 'string') return []
   const problems = []
   // A run of the per-task command never stands for the full e2e, nor the other way round.
-  const kind = evidence.e2e.scope === 'task' ? 'e2e-task' : 'e2e'
+  const kind = ['task', 'batch'].includes(evidence.e2e.scope) ? 'e2e-task' : 'e2e'
+  // The run of a batch is on the code of its last merge, which holds this one.
+  const ranOn = evidence.e2e.scope === 'batch' ? evidence.e2e.tip : evidence.sha
   if (run.kind !== kind) problems.push(`the run ${id} in the runs memory is of kind ${run.kind}, and the evidence needs a ${kind} run`)
   let code = null
   try {
-    code = codeOf(evidence.sha)
+    code = codeOf(ranOn)
   } catch {}
   if (run.dirty === true) problems.push(`the e2e run ${id} in the runs memory ran on a dirty tree, so it proves nothing about the merge`)
   if (run.suspect === true) problems.push(`the e2e run ${id} in the runs memory is marked suspect, so it cannot back the stored result`)
-  if (code !== null && run.code !== code) problems.push(`the e2e run ${id} in the runs memory ran on other code than the merge ${evidence.sha.slice(0, 7)}`)
+  if (code !== null && run.code !== code) problems.push(`the e2e run ${id} in the runs memory ran on other code than the merge ${String(ranOn).slice(0, 7)}`)
   if (run.ok !== (evidence.e2e.exitCode === 0)) problems.push(`the e2e run ${id} in the runs memory was ${run.ok ? 'green' : 'red'}, but the evidence says exitCode ${evidence.e2e.exitCode}`)
   return problems
+}
+
+// An `e2e.scope: 'batch'` holds only if the batch is made of task merges, this one among them, it entered the branch before
+// the line, and the run (if the memory has it) is the per-task command for the whole batch.
+function batchE2EProblems({ evidence, commit, cfg, records, commitInfo, isAncestor }) {
+  const { scope, base, tip, runId } = evidence.e2e ?? {}
+  if (scope !== 'batch') return []
+  if (![base, tip, evidence.sha].every(sha => /^[0-9a-f]{40}$/.test(sha))) return ['a batch e2e needs the full base and tip of its batch']
+  const problems = batchProblems({ base, tip, sha: evidence.sha, commitInfo })
+  if (problems.length > 0) return problems
+  if (commit !== null && !isAncestor(tip, commit)) return [`the batch tip ${tip.slice(0, 7)} did not enter the branch before this line`]
+  const run = records.find(r => r.id === runId)
+  const template = run ? cfg().commands.e2eTask : null
+  if (!template) return []
+  const command = expandE2ETask(template, { base, paths: existingChangedPaths(base, tip) })
+  return run.command === command ? [] : [`the run ${runId} is not commands.e2eTask for the batch ${base.slice(0, 7)}..${tip.slice(0, 7)}`]
 }
 
 // Líneas de estado.md de antes del marcador.
@@ -349,6 +367,16 @@ function evidenceFilesEver() {
 }
 
 const CONFIG = '.coordinacion/cuadrilla.json'
+
+// Subjects of the first-parent merges since `commit` that are already in the base branch: `task-batch.mjs` runs the check on
+// merges that have not entered it yet, and their DONE comes after. Without a local base branch (CI) all of them count.
+function mergesInBase(commit, baseBranch) {
+  const base = `refs/heads/${baseBranch}`
+  const known = git(['for-each-ref', '--format=%(refname)', base]).trim() === base
+  const outside = new Set(known ? git(['rev-list', `${base}..HEAD`]).split('\n').filter(Boolean) : [])
+  const merges = git(['log', '--first-parent', '--merges', '--format=%H %s', `${commit}..HEAD`]).split('\n').filter(Boolean)
+  return merges.filter(line => !outside.has(line.slice(0, line.indexOf(' ')))).map(line => line.slice(line.indexOf(' ') + 1))
+}
 
 // What validation will read from git for these entries, in a few processes (`lib/git-batch.mjs`).
 function prefetch(entries, readEvidence) {
@@ -419,7 +447,7 @@ function main() {
     },
     codeOf: sha => codeHash(sha),
     records,
-    mergesSince: commit => git(['log', '--first-parent', '--merges', '--format=%s', `${commit}..HEAD`]).split('\n').filter(Boolean),
+    mergesSince: commit => mergesInBase(commit, config.baseBranch),
     commitExists: sha => {
       try {
         git(['cat-file', '-e', `${sha}^{commit}`])

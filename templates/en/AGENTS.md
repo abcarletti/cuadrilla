@@ -37,6 +37,7 @@ They come from `.coordinacion/cuadrilla.json`; if they change there, they are ch
 - Local start: <<commands to bring up dependencies, API, web or mobile app>>.
 - Cuadrilla guards, from the root of the main tree:
   - `node .coordinacion/scripts/task-close.mjs --task "<AREA> TASK <id>" --milestone <H#> --branch <branch> --title "<title>"`: closes a reviewed task, on the base branch; takes the `merge` lock, demands a green check on the code the merge leaves, merges with the right subject, deletes worktree and branch and launches `task-done` (`task-merge.mjs` is its obsolete alias).
+  - `node .coordinacion/scripts/task-batch.mjs --milestone <H#> --task … --branch … --title … --task …`: the same for several reviewed tasks at once, with a single check.
   - `node .coordinacion/scripts/task-done.mjs --task "<AREA> TASK <id>"`: right after each merge, on the base branch; writes the `DONE` line with evidence (`task-close` already launches it; by hand only if `task-close` says the merge went in and `task-done` failed).
   - `node .coordinacion/scripts/close-milestone.mjs --milestone <H#>`: milestone closing, launched by the lead, rejects a milestone that is not open; writes the evidence and the `CERRADO` line.
   - `node .coordinacion/scripts/open-milestone.mjs --milestone <H#>`: milestone opening, launched by the lead on the base branch before creating the task branches; writes the `ABIERTO` line with its evidence.

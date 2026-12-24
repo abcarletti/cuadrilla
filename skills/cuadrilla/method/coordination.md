@@ -94,7 +94,7 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock or machine bu
 | `runs.mjs status` · `explain --run <id> --reason "<r>"` · `repeat.mjs --id <id> [--seed <n>]` · `--pending --milestone <H> [--list]` | Shows the memory · explains an environment red · repeats one test · what the milestone owes |
 | `run-with-deadline.mjs [--lock <name> [--wait <s>]] <seconds> <command>` | Runs a command with a deadline and an optional lock (`check`, `e2e`, `merge`, `smoke`) |
 | `task-open.mjs --branch <b> [--base <ref>]` · `archive.mjs --before <date> [--dry-run]` | Branch and worktree in `.cuadrilla/worktrees/`, prints its path · moves old decisions to `archivo/` |
-| `task-close.mjs --task <t> --milestone <H> --branch <b> --title <t> [--dry-run]` | Lock, merge guard, merge, `task-done` (`task-merge.mjs` is its deprecated alias) |
+| `task-close.mjs --task <t> --milestone <H> --branch <b> --title <t> [--dry-run]` | Lock, merge guard, merge, `task-done` (`task-merge.mjs`: deprecated alias). `task-batch.mjs`: the same for 2 to 5 tasks, one check |
 | `task-done.mjs --task <t> [--sha <merge>] [--covered-by <task>]` · `task-verify.mjs --branch <b> --base <sha>` | `e2eTask` if triggered, evidence, `DONE` line · the branch has commits and a clean worktree |
 | `open-milestone.mjs [--min-green <n>]` · `close-milestone.mjs` · `reopen-milestone.mjs --milestone <H>` | `ABIERTO` · `CERRADO` · `REABIERTO` |
 | `pendientes-check.mjs [--opening <H>] [--closing <H>] [--touching <base>...<b>]` | Pending entries that this step triggers |

@@ -23,15 +23,15 @@ import { USAGE, mergeTask, parseArgs, preflight } from './lib/merge.mjs'
 import { checkBranch } from './merge-check-guard.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const LOCK = 'merge'
+export const LOCK = 'merge'
 const SIGNAL_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }
 
-function seconds(name, fallback) {
+export function seconds(name, fallback, script = 'task-close') {
   const raw = process.env[name]
   if (raw === undefined || raw === '') return fallback
   const value = Number(raw)
   if (!Number.isFinite(value) || value < 0) {
-    console.error(`task-close: ${name} must be a number of seconds, not ${JSON.stringify(raw)}\nnext: unset it or give it a number`)
+    console.error(`${script}: ${name} must be a number of seconds, not ${JSON.stringify(raw)}\nnext: unset it or give it a number`)
     process.exit(2)
   }
   return value
@@ -39,7 +39,7 @@ function seconds(name, fallback) {
 
 const sleep = s => new Promise(resolve => setTimeout(resolve, s * 1000))
 
-async function takeLock(cwd, waitSeconds) {
+export async function takeLock(cwd, waitSeconds, script = 'task-close') {
   const deadline = Date.now() + waitSeconds * 1000
   let told = false
   for (;;) {
@@ -47,7 +47,7 @@ async function takeLock(cwd, waitSeconds) {
     if (Date.now() >= deadline) return false
     if (!told) {
       const owner = holder(LOCK, cwd)
-      console.error(`task-close: the merge lock is held${owner ? ` by pid ${owner.pid} since ${owner.startedAt}` : ''}; waiting up to ${waitSeconds} s`)
+      console.error(`${script}: the merge lock is held${owner ? ` by pid ${owner.pid} since ${owner.startedAt}` : ''}; waiting up to ${waitSeconds} s`)
       told = true
     }
     await sleep(Math.min(1, Math.max(0, (deadline - Date.now()) / 1000)))
@@ -78,10 +78,21 @@ function dryRun(args, cwd) {
   return 0
 }
 
-function taskDone(task, cwd) {
-  const r = spawnSync(process.execPath, [path.join(here, 'task-done.mjs'), '--task', task], { cwd, stdio: 'inherit' })
+function taskDone(args, cwd) {
+  const r = spawnSync(process.execPath, [path.join(here, 'task-done.mjs'), ...args], { cwd, stdio: 'inherit' })
   if (r.status !== null) return r.status
   return SIGNAL_CODES[r.signal] ?? 1
+}
+
+// Runs task-done, again every `retry` seconds while it exits 75, without releasing the merge lock. → its exit code
+export async function finishTask(args, cwd, retry, script = 'task-close') {
+  let code = taskDone(args, cwd)
+  while (code === 75) {
+    console.error(`${script}: task-done exited 75 (a lock it needs is busy); retrying in ${retry} s, holding the merge lock`)
+    await sleep(retry)
+    code = taskDone(args, cwd)
+  }
+  return code
 }
 
 async function close(args, cwd, retry) {
@@ -99,12 +110,7 @@ async function close(args, cwd, retry) {
     return merged.code
   }
   for (const line of merged.lines) console.log(line)
-  let code = taskDone(args.task, pre.top)
-  while (code === 75) {
-    console.error(`task-close: task-done exited 75 (a lock it needs is busy); retrying in ${retry} s, holding the merge lock`)
-    await sleep(retry)
-    code = taskDone(args.task, pre.top)
-  }
+  const code = await finishTask(['--task', args.task], pre.top, retry)
   if (code !== 0) {
     console.error(`task-close: task-done exited ${code}; not retried\nnext: the merge is in; run task-done.mjs --task "${args.task}" before any other merge`)
   }

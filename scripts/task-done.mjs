@@ -10,6 +10,9 @@
 //     tarea). Si hace falta e2e, reutiliza un e2e-task verde y limpio de la memoria sobre el código exacto de ese merge
 //     (con el mismo comando); si no lo hay, sale con 1 y dice cómo obtenerlo. La línea lleva el sha de ese merge y su
 //     commit cuelga de HEAD.
+//   --batch <base>..<tip> (with --sha; `task-batch.mjs` passes it): the merge entered with others of the same batch and
+//     its e2e is the one green run of the per-task command, expanded for `base`..`tip`, on the code of `tip`. It never
+//     runs anything. The evidence stores `e2e: { scope: 'batch', base, tip, … }`.
 //   --covered-by "<otra tarea>": la tarea tuvo un e2e rojo que arregla otra tarea que ya tiene DONE, posterior al
 //     merge de esta, y que tiene un e2e verde propio (ni pendiente ni cubierto). Exige en la memoria un e2e rojo, limpio,
 //     del mismo comando y sobre el código exacto del merge, anterior a ese DONE. Escribe `<tarea> DONE <hora> <sha>
@@ -36,24 +39,29 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
-import { COMMIT_SUBJECT, checkEvidence, insertStatusLine, mergeNamesTask, parseE2E, stamp, statusEntries, touchesE2E } from './lib/evidence.mjs'
+import { COMMIT_SUBJECT, batchProblems, checkEvidence, insertStatusLine, mergeNamesTask, parseE2E, stamp, statusEntries, touchesE2E } from './lib/evidence.mjs'
 import { changedPaths, existingChangedPaths, lineCommit, readEvidenceOf, requireBaseBranch } from './lib/status-commit.mjs'
 import { cleanEnv, codeHash, exitOnEnvFault, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
 
-const USAGE = 'usage: task-done.mjs --task "BACKEND TASK B9" [--sha <merge>] [--covered-by "<other task>"]\nnext: pass --task and, if needed, --sha and --covered-by once each with their value'
+const USAGE = 'usage: task-done.mjs --task "BACKEND TASK B9" [--sha <merge> [--batch <base>..<tip>]] [--covered-by "<other task>"]\nnext: pass --task and, if needed, --sha, --batch and --covered-by once each with their value'
 const TASK_RE = /^([A-Z0-9-]+) (TASK|HOTFIX) [A-Za-z0-9-]+$/
 
 export { mergeNamesTask, touchesE2E } from './lib/evidence.mjs'
 
-// `--task <t>` once, plus optional `--sha <v>` and `--covered-by <t>` once each, in any order; null if anything else.
+// `--task <t>` once, plus optional `--sha <v>`, `--batch <a>..<b>` and `--covered-by <t>` once each, in any order; null
+// if anything else. A batch needs its merge and cannot be covered.
 export function parseArgs(argv) {
-  const keys = ['--task', '--sha', '--covered-by']
+  const keys = ['--task', '--sha', '--batch', '--covered-by']
   const args = {}
   for (let i = 0; i < argv.length; i += 2) {
     if (!keys.includes(argv[i]) || argv[i + 1] === undefined || argv[i] in args || argv[i + 1].startsWith('-')) return null
     args[argv[i]] = argv[i + 1]
   }
-  return '--task' in args ? { task: args['--task'], sha: args['--sha'], coveredBy: args['--covered-by'] } : null
+  if (!('--task' in args)) return null
+  const parsed = { task: args['--task'], sha: args['--sha'], coveredBy: args['--covered-by'] }
+  if (!('--batch' in args)) return parsed
+  const m = /^([0-9a-f]{40})\.\.([0-9a-f]{40})$/.exec(args['--batch'])
+  return m && parsed.sha !== undefined && parsed.coveredBy === undefined ? { ...parsed, batch: { base: m[1], tip: m[2] } } : null
 }
 
 // Refusal with the exit code and the action to take.
@@ -70,9 +78,9 @@ function git(...args) {
 
 // The e2e a task of this merge runs (D14): the per-task command `commands.e2eTask`, expanded for the merge, as kind
 // `e2e-task`; with none configured, the full `commands.e2e` as kind `e2e` (what only a `--covered-by` can still need).
-function taskE2E(config, sha) {
+function taskE2E(config, sha, base = `${sha}^1`) {
   if (config.commands.e2eTask === null) return { kind: 'e2e', command: config.commands.e2e }
-  return { kind: 'e2e-task', command: expandE2ETask(config.commands.e2eTask, { base: git('rev-parse', `${sha}^1`), paths: existingChangedPaths(`${sha}^1`, sha) }) }
+  return { kind: 'e2e-task', command: expandE2ETask(config.commands.e2eTask, { base: git('rev-parse', base), paths: existingChangedPaths(base, sha) }) }
 }
 
 async function main() {
@@ -123,6 +131,16 @@ async function main() {
     }
   }
 
+  if (args.batch) {
+    const { base, tip } = args.batch
+    const commitInfo = c => {
+      const [title, parents] = git('show', '-s', '--format=%s%n%P', c).split('\n')
+      return { subject: title, parents: (parents ?? '').split(' ').filter(Boolean) }
+    }
+    const wrong = isAncestor(tip, head, top) ? batchProblems({ base, tip, sha, commitInfo }) : [`the batch tip ${tip.slice(0, 7)} is not an ancestor of HEAD`]
+    if (wrong.length > 0) refuse(2, wrong[0], 'pass the --batch that task-batch.mjs printed')
+  }
+
   const estado = '.coordinacion/estado.md'
   const entries = statusEntries(fs.readFileSync(estado, 'utf8').split('\n'), config.areas)
   if (args.sha !== undefined && entries.some(e => e.kind === 'DONE' && e.label === task)) {
@@ -171,6 +189,14 @@ async function main() {
   } else if (screens && config.commands.e2eTask === null) {
     // D14: the full e2e runs once per milestone, at the close; with no per-task command nothing runs here.
     e2e = { scope: 'milestone' }
+  } else if (screens && args.batch) {
+    const { base, tip } = args.batch
+    const { kind, command } = taskE2E(config, tip, base)
+    const code = codeHash(tip, top)
+    const green = readRuns(runsFile(top)).records.findLast(r => r.kind === kind && r.ok === true && r.dirty === false && r.flaky !== true && r.suspect !== true && r.command === command && r.code === code)
+    if (!green) refuse(1, `no green clean run of «${command}» on the exact code of the batch tip ${tip.slice(0, 7)} is in the run memory; nothing is written`, `git worktree add --detach <dir> ${sha}, run node .coordinacion/scripts/run.mjs e2e-task there, remove that worktree and rerun with --sha and without --batch`)
+    console.log(`\n== task-done: the green ${kind} ${green.id} of the batch covers ${sha.slice(0, 7)}`)
+    e2e = { scope: 'batch', base, tip, exitCode: 0, seconds: green.seconds, runId: green.id }
   } else if (screens) {
     const { kind, command } = taskE2E(config, sha)
     // With --sha, a green clean run of the same command on the exact code of that merge is reused.

@@ -14,7 +14,8 @@ Only then report `DONE`.
 
 - Plan: {{plan}}, section of task {{task}}. Read only that section and what it cites.
 - Work only in {{worktree}}, on {{branch}}. Never in the main worktree or another one.
-- Clock limit: {{deadline}}. Limits: {{limits}}.
+- Clock limit: {{deadline}}. Limits: {{limits}}. If they say `batch`, the check runs once for several tasks at the merge:
+  leave `run.mjs check` out and run the lint, types and tests of every package you touched, or that uses one.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
 **Read first** the project's `AGENTS.md` whole; the task's section of the plan;
@@ -26,8 +27,7 @@ Only then report `DONE`.
 - Test first: a failing test, the least code to pass it, a commit. Small commits, Conventional Commits, in English.
 - No AI attribution of any kind in commits: the history is the owner's.
 - No `rm -rf` with variables. Times from `date`.
-- Long output to a file; read the summary.
-- `run.mjs` exit 3 is an environment fault, not your failure: say so in your report.
+- Long output to a file; read the summary. `run.mjs` exit 3 is an environment fault, not your failure: report it.
 - A test that fails and then passes is intermittent: report it, do not rerun to hide it.
 - Do not touch `.coordinacion/` unless the task says so. No merge, no push, no pull request.
 

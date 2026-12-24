@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0
+
+### What changes for you
+
+- **Reviewed tasks merge in batches.** The new `task-batch.mjs` closes 2 to 5 tasks with one check and one
+  `commands.e2eTask` instead of one of each per task. They run in a temporary worktree on the code of all the merges, and
+  the base branch moves only if everything is green, so it never holds a state nobody checked. Each task keeps its own
+  review, its own `merge:` commit and its own `DONE`; the evidence of its e2e says `scope: "batch"` with the range it
+  covers, and `evidence-check` verifies it. A red merges nothing: send the task at fault back and rerun with the rest.
+- **It needs `commands.worktreeSetup`**, the command that installs the dependencies in a new worktree (`"true"` if there is
+  nothing to install). Without it, `task-batch` refuses and tasks close one by one as before.
+- A worker whose brief says `batch` runs the lint, types and tests of what it touched and leaves the full check to the
+  batch.
+- `evidence-check` asks for the `DONE` of the task merges that are already in the base branch, not of the ones a batch is
+  still checking.
+
 ## 1.5.0
 
 ### What changes for you
