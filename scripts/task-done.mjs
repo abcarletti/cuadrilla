@@ -235,8 +235,16 @@ async function main() {
   fs.mkdirSync('.coordinacion/evidencias/tareas', { recursive: true })
   fs.writeFileSync(evidenceFile, JSON.stringify(evidence) + '\n')
   fs.writeFileSync(estado, updated)
-  git('add', evidenceFile, estado)
-  git('commit', '-m', COMMIT_SUBJECT.task(task), '--', estado, evidenceFile)
+  try {
+    git('add', evidenceFile, estado)
+    git('commit', '-m', COMMIT_SUBJECT.task(task), '--', estado, evidenceFile)
+  } catch (error) {
+    // A refused commit (a hook) leaves the tree as it was, so that the same command can run again.
+    spawnSync('git', ['restore', '--staged', '--worktree', '--', estado])
+    spawnSync('git', ['rm', '-q', '--cached', '--ignore-unmatch', '--', evidenceFile])
+    fs.rmSync(evidenceFile, { force: true })
+    refuse(1, `the commit of the DONE line failed and is undone: ${String(error.message).split('\n')[0]}`, 'fix what the message above says and rerun the same command')
+  }
   console.log(`\ntask-done: ${line} (${evidenceFile})`)
 }
 

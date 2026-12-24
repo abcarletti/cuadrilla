@@ -15,7 +15,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const flags = n => ['--task', `APP TASK B${n}`, '--branch', `feat/h1-b${n}`, '--title', `add ${n}`]
 
 // `files`: task number -> { path: text } of its branch.
-function sandbox(t, files, commands = {}) {
+function sandbox(t, files, commands = {}, hooks = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-task-batch-')))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const main = path.join(dir, 'main')
@@ -47,6 +47,10 @@ function sandbox(t, files, commands = {}) {
   write('.coordinacion/pendientes.md', '# Pendientes\n')
   fs.cpSync(here, path.join(main, '.coordinacion/scripts'), { recursive: true, filter: src => !src.endsWith('.test.mjs') })
   fs.cpSync(path.join(here, '..', 'templates', 'hooks'), path.join(main, '.coordinacion/hooks'), { recursive: true })
+  for (const [name, text] of Object.entries(hooks)) {
+    write(`.coordinacion/hooks/${name}`, `#!/bin/sh\n${text}\n`)
+    fs.chmodSync(path.join(main, '.coordinacion/hooks', name), 0o755)
+  }
   write('base.txt', 'base\n')
   git('add', '-A')
   git('commit', '-q', '-m', 'chore: first')
@@ -71,7 +75,7 @@ function sandbox(t, files, commands = {}) {
     assert.equal(git('status', '--porcelain'), '')
     assert.deepEqual(fs.readdirSync(tmp).filter(f => f.endsWith('merge.lock')), [])
   }
-  return { main, git, node, batch, ran, evidence, untouched, runsLog: path.join(main, '.git/cuadrilla/runs.jsonl') }
+  return { main, env, git, node, batch, ran, evidence, untouched, runsLog: path.join(main, '.git/cuadrilla/runs.jsonl') }
 }
 
 test('merges three tasks with one check and one e2e, each with its merge and its DONE, and evidence-check accepts it', t => {
@@ -147,6 +151,91 @@ test('without worktreeSetup it refuses, an environment fault exits 3, and --dry-
   assert.deepEqual(s.ran(), [])
   assert.equal(s.batch([1, 2]).status, 3)
   s.untouched(head)
+})
+
+test('a branch that brings nothing of its own is refused: stacked in the wrong order, or already merged', t => {
+  const s = sandbox(t, { 1: { a: '1' }, 2: { b: '2' }, 3: { c: '3' } })
+  s.git('switch', '-q', 'feat/h1-b2')
+  s.git('rebase', '-q', 'feat/h1-b1')
+  s.git('switch', '-q', 'main')
+  const head = s.git('rev-parse', 'HEAD')
+  for (const extra of [['--dry-run'], []]) {
+    const wrong = s.batch([2, 1], ...extra)
+    assert.equal(wrong.status, 2, wrong.stdout)
+    assert.match(wrong.stderr, /feat\/h1-b1 brings nothing that is not already in feat\/h1-b2/)
+  }
+  s.untouched(head)
+  const right = s.batch([1, 2])
+  assert.equal(right.status, 0, right.stderr)
+  s.git('branch', 'feat/h1-b4', 'HEAD~2')
+  assert.match(s.batch([3, 4]).stderr, /feat\/h1-b4 brings nothing that is not already in main/)
+})
+
+test('a branch that gets a commit during the check merges nothing', t => {
+  const s = sandbox(t, { 1: { a: '1' }, 2: { b: '2' } }, { check: 'git branch -f feat/h1-b1 "$(git commit-tree -p feat/h1-b1 -m late feat/h1-b1^{tree})"' })
+  const head = s.git('rev-parse', 'HEAD')
+  const r = s.batch([1, 2])
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stderr, /feat\/h1-b1 got new commits/)
+  s.untouched(head)
+})
+
+test('a task-done that fails halfway is finished with the commands of next:', t => {
+  const s = sandbox(t, { 1: { 'web/a': '1' }, 2: { 'web/b': '2' }, 3: { 'web/c': '3' } }, {}, { 'commit-msg': 'if grep -q "task b2 done" "$1" && test ! -f "$LOG.ok"; then exit 1; fi' })
+  const r = s.batch([1, 2, 3])
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.equal(s.git('status', '--porcelain'), '')
+  assert.match(s.node('evidence-check.mjs').stderr, /task b2 has no DONE line[\s\S]*--batch/)
+  fs.writeFileSync(path.join(s.main, '..', 'log.ok'), '')
+  const next = /next: before any other merge, run: (.*)/.exec(r.stderr)[1]
+  const fixed = spawnSync('sh', ['-c', next], { cwd: s.main, env: s.env, encoding: 'utf8' })
+  assert.equal(fixed.status, 0, fixed.stderr)
+  assert.equal(s.evidence(3).e2e.scope, 'batch')
+  assert.equal(s.node('evidence-check.mjs').status, 0)
+})
+
+test('a signal once the merges are in does not stop the DONE lines', t => {
+  const s = sandbox(t, { 1: { a: '1' }, 2: { b: '2' } }, {}, { 'post-commit': 'if git log -1 --format=%s | grep -q "task b1 done"; then kill -TERM "$(node -p \'JSON.parse(require("fs").readFileSync(process.argv[1])).pid\' "$TMPDIR"/*merge.lock/owner.json)" && echo killed >> "$LOG"; fi' })
+  const r = s.batch([1, 2])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.ok(s.ran().includes('killed'))
+  assert.equal(s.git('log', '--format=%s', '--grep=task b2 done'), 'docs: record app task b2 done')
+  assert.match(r.stdout, /run the ones still missing:\nnode \S+task-done\.mjs --task "APP TASK B1"/)
+  assert.equal(s.node('evidence-check.mjs').status, 0)
+})
+
+test('a leftover folder that is no worktree is not deleted, and one that git still lists is', t => {
+  const s = sandbox(t, { 1: { a: '1' }, 2: { b: '2' } })
+  const dir = path.join(s.main, '.cuadrilla/worktrees/task-batch')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(s.main, '.cuadrilla/.gitignore'), '*\n')
+  fs.writeFileSync(path.join(dir, 'mine'), 'x')
+  const kept = s.batch([1, 2])
+  assert.equal(kept.status, 2, kept.stdout)
+  assert.match(kept.stderr, /is not a worktree\nnext: /)
+  assert.equal(fs.readFileSync(path.join(dir, 'mine'), 'utf8'), 'x')
+  fs.rmSync(dir, { recursive: true })
+  s.git('worktree', 'add', '-q', '--detach', dir)
+  fs.rmSync(dir, { recursive: true })
+  assert.equal(s.batch([1, 2]).status, 0)
+})
+
+test('task-done refuses a --batch that does not hold the merge, or without --sha', t => {
+  const s = sandbox(t, { 1: { 'web/a': '1' }, 2: { 'web/b': '2' } })
+  const start = s.git('rev-parse', 'HEAD')
+  s.git('-c', 'core.hooksPath=/dev/null', 'merge', '-q', '--no-ff', '-m', 'merge: h1 app task b1 x', 'feat/h1-b1')
+  const sha = s.git('rev-parse', 'HEAD')
+  const done = (...a) => s.node('task-done.mjs', '--task', 'APP TASK B1', ...a)
+  assert.equal(done('--batch', `${start}..${sha}`).status, 2)
+  assert.match(done('--sha', sha, '--batch', `${sha}..${sha}`).stderr, /is not in the batch/)
+  assert.match(done('--sha', sha, '--batch', `${start}..${s.git('rev-parse', 'feat/h1-b2')}`).stderr, /is not an ancestor of HEAD/)
+  const noRun = done('--sha', sha, '--batch', `${start}..${sha}`)
+  assert.equal(noRun.status, 1)
+  assert.match(noRun.stderr, /no green clean run/)
+  // Without a local base branch, as in CI, the merge without DONE still counts.
+  s.git('switch', '-q', '--detach')
+  s.git('branch', '-D', 'main')
+  assert.match(s.node('evidence-check.mjs').stderr, /task b1 has no DONE line/)
 })
 
 test('evidence-check rejects a batch run of another command, and a batch that does not hold the merge', t => {

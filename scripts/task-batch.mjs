@@ -5,7 +5,8 @@
 //   3. there, on the code of the last merge, runs `commands.check` and, if any task touches `e2eTriggers`,
 //      `commands.e2eTask` for the whole batch. A green already recorded on that exact code is reused;
 //   4. only with everything green, moves the base branch to the last merge (`git merge --ff-only`): the base never holds
-//      a state nobody checked. Then removes the task worktrees and branches and runs task-done for each task.
+//      a state nobody checked. Then removes the task worktrees and branches and runs task-done for each task. The task-done
+//      commands are printed before the base moves, and a signal does not stop the batch between that and the last DONE.
 // On a conflict or a red nothing is merged. The temporary worktree is removed on every way out.
 //
 // Usage: node .coordinacion/scripts/task-batch.mjs --milestone H2 --task "<AREA> TASK <id>" --branch <b> --title "<t>" \
@@ -23,13 +24,14 @@ import { touchesE2E } from './lib/evidence.mjs'
 import { release } from './lib/lock.mjs'
 import { WORKTREES_DIR, ensureMachineDir } from './lib/machine-dir.mjs'
 import { parseArgs as parseTask, preflight, removeTask } from './lib/merge.mjs'
-import { cleanEnv, codeHash, forbiddenEnvProblems, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
+import { cleanEnv, codeHash, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
 import { changedPaths, existingChangedPaths } from './lib/status-commit.mjs'
 import { checkGreenFor } from './merge-check-guard.mjs'
 import { LOCK, finishTask, seconds, takeLock } from './task-close.mjs'
 
 const NAME = 'task-batch'
 const MAX = 5
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP']
 const USAGE = `usage: ${NAME}.mjs --milestone H2 --task "BACKEND TASK B9" --branch <branch> --title "<title>" --task … --branch … --title … [--dry-run]`
 
 class Stop extends Error {
@@ -68,7 +70,12 @@ function preflightAll(tasks, cwd) {
       const [message, next] = last.error.message.replace(/^task-close: /, '').split('\nnext: ')
       throw new Stop(last.error.code, message, next)
     }
-    return { ...task, worktree: last.worktree, subject: last.subject }
+    return { ...task, worktree: last.worktree, subject: last.subject, head: git(last.top, 'rev-parse', `refs/heads/${task.branch}`) }
+  })
+  // A branch already inside the base, or inside one before it, would leave no merge of its own to register.
+  ready.forEach(({ branch, head }, i) => {
+    const before = [last.config.baseBranch, ...ready.slice(0, i).map(t => t.branch)].find(name => isAncestor(head, `refs/heads/${name}`, last.top))
+    if (before) throw new Stop(2, `${branch} brings nothing that is not already in ${before}`, `leave it out, or put it before ${before} if it is stacked under it`)
   })
   if (last.config.commands.worktreeSetup === null) {
     throw new Stop(2, 'commands.worktreeSetup is null, and the check of the batch runs in a new worktree', 'set it in .coordinacion/cuadrilla.json to what installs the dependencies there ("true" if nothing does), or close the tasks one by one with task-close.mjs')
@@ -77,6 +84,8 @@ function preflightAll(tasks, cwd) {
 }
 
 function removeWorktree(top, dir) {
+  // One whose folder is gone stays registered until a prune.
+  spawnSync('git', ['worktree', 'prune'], { cwd: top })
   if (!fs.existsSync(dir)) return
   const r = spawnSync('git', ['worktree', 'remove', '--force', dir], { cwd: top, encoding: 'utf8' })
   if (r.status !== 0) console.error(`${NAME}: could not remove ${dir}: ${r.stderr.trim()}`)
@@ -84,12 +93,13 @@ function removeWorktree(top, dir) {
 
 // Merges every task in the temporary worktree, in order. → the sha of each merge
 function buildMerges(dir, base, tasks) {
-  return tasks.map(({ branch, subject }) => {
-    const r = spawnSync('git', ['merge', '--no-ff', '--no-edit', '-m', subject, branch], { cwd: dir, encoding: 'utf8' })
+  return tasks.map(({ branch, subject, head }) => {
+    const before = git(dir, 'rev-parse', 'HEAD')
+    const r = spawnSync('git', ['merge', '--no-ff', '--no-edit', '-m', subject, head], { cwd: dir, encoding: 'utf8' })
     if (r.status !== 0) throw new Stop(1, `${branch} does not merge cleanly after the ones before it; nothing is merged:\n${r.stdout}${r.stderr}`.trimEnd(), `leave ${branch} out of the batch; once the others are in, integrate ${base} into it and close it`)
-    const parents = git(dir, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ')
-    if (parents.length !== 3) throw new Stop(2, `${branch} brings nothing that is not already in the batch`, 'leave it out of the batch')
-    return parents[0]
+    const [merge, first, second] = git(dir, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ')
+    if (first !== before || second !== head) throw new Stop(2, `${branch} left no merge of its own; nothing is merged`, 'leave it out of the batch')
+    return merge
   })
 }
 
@@ -134,28 +144,49 @@ async function close(args, cwd, retry) {
     ensureMachineDir(top)
     // Only a batch that was killed leaves it, and this one holds the lock.
     removeWorktree(top, dir)
+    if (fs.existsSync(dir)) throw new Stop(2, `${dir} exists and is not a worktree`, 'look at what it holds, move it elsewhere and rerun')
     git(top, 'worktree', 'add', '--detach', dir, base)
     merges = buildMerges(dir, config.baseBranch, tasks)
     const setup = loadConfig(dir).commands.worktreeSetup ?? config.commands.worktreeSetup
     console.log(`${NAME}: ${setup}`)
     if (spawnSync('sh', ['-c', setup], { cwd: dir, stdio: 'inherit', env: cleanEnv() }).status !== 0) throw new Stop(3, `commands.worktreeSetup failed: ${setup}; nothing is merged`, 'environment fault: fix it and rerun')
     await validate({ dir, base, merges, tasks })
-    // The main tree may have changed while the checks ran.
-    preflightAll(args.tasks, top)
-    const tip = merges.at(-1)
-    const moved = spawnSync('git', ['merge', '--ff-only', tip], { cwd: top, encoding: 'utf8' })
-    if (moved.status !== 0 || git(top, 'rev-parse', 'HEAD') !== tip) throw new Stop(1, `${config.baseBranch} moved while the batch was being checked; nothing is merged:\n${moved.stderr}`.trimEnd(), 'rerun the batch')
+    // The main tree or a branch may have changed while the checks ran.
+    const moved = preflightAll(args.tasks, top).tasks.find((now, i) => now.head !== tasks[i].head)
+    if (moved) throw new Stop(1, `${moved.branch} got new commits while the batch was being checked; nothing is merged`, 'have them reviewed and rerun the batch')
   } finally {
     removeWorktree(top, dir)
   }
-  const range = `${base}..${merges.at(-1)}`
-  const registers = tasks.map(({ task }, i) => ['--task', task, '--sha', merges[i], '--batch', range])
-  for (const task of tasks) console.log(`${NAME}: ${task.subject}\n${NAME}: ${removeTask({ top, ...task })}`)
-  for (const [i, register] of registers.entries()) {
-    const code = await finishTask(register, top, retry, NAME)
-    if (code === 0) continue
-    const missing = registers.slice(i).map(([, task, ...rest]) => `node .coordinacion/scripts/task-done.mjs --task "${task}" ${rest.join(' ')}`)
-    throw new Stop(code, `task-done exited ${code} for ${tasks[i].task}; the merges are in`, `before any other merge, run: ${missing.join(' && ')}`)
+
+  const tip = merges.at(-1)
+  const registers = tasks.map(({ task }, i) => ['--task', task, '--sha', merges[i], '--batch', `${base}..${tip}`])
+  const commandOf = ([, task, ...rest]) => `node .coordinacion/scripts/task-done.mjs --task "${task}" ${rest.join(' ')}`
+  console.log(`\n== ${NAME}: moving ${config.baseBranch} to ${tip.slice(0, 7)}. If this stops before the end, run the ones still missing:\n${registers.map(commandOf).join('\n')}`)
+  // The merges and their DONE lines go together: having a listener is what keeps the signal from ending the process.
+  const ignore = () => {}
+  for (const signal of SIGNALS) process.on(signal, ignore)
+  try {
+    const forward = spawnSync('git', ['merge', '--ff-only', tip], { cwd: top, encoding: 'utf8' })
+    if (forward.status !== 0 || git(top, 'rev-parse', 'HEAD') !== tip) throw new Stop(1, `${config.baseBranch} moved while the batch was being checked; nothing is merged:\n${forward.stderr}`.trimEnd(), 'rerun the batch')
+    for (const task of tasks) {
+      console.log(`${NAME}: ${task.subject}`)
+      clean(top, task)
+    }
+    for (const [i, register] of registers.entries()) {
+      const code = await finishTask(register, top, retry, NAME)
+      if (code !== 0) throw new Stop(code, `task-done exited ${code} for ${tasks[i].task}; the merges are in`, `before any other merge, run: ${registers.slice(i).map(commandOf).join(' && ')}`)
+    }
+  } finally {
+    for (const signal of SIGNALS) process.off(signal, ignore)
+  }
+}
+
+// What cannot be removed is only a leftover, which clean-check shows: it never stops the DONE lines.
+function clean(top, task) {
+  try {
+    console.log(`${NAME}: ${removeTask({ top, ...task })}`)
+  } catch (error) {
+    console.error(`${NAME}: could not remove ${task.branch}: ${error.message}\nnext: look at it, then remove it by hand`)
   }
 }
 

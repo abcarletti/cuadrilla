@@ -49,12 +49,12 @@ areas in parallel and more than six tasks per area; it then does steps 1 to 7 fo
 Per task, one call per step:
 
 1. `task-open.mjs --branch feat|fix|chore|docs/<milestone>-<short-task>`: worktree in `.cuadrilla/worktrees/`, never elsewhere.
-2. Fill `briefs/task.md` (`batch` in its limits if the task will likely merge with others, step 5), then `executors.mjs pick`, `record` and launch (`method/dispatch.md`).
+2. Fill `briefs/task.md` (`batch` in its limits if it will merge with others, step 5), then `executors.mjs pick`, `record` and launch (`method/dispatch.md`).
 3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it.
 4. Independent review (`briefs/review.md`), plus a design review if the task creates or rebuilds a screen (a small UI
    task gets one reviewer for both, `method/design.md`). High and medium findings go back to the worker; the same
    reviewer confirms (`method/review.md`). Low findings never open a round on their own.
-5. **Together**, the default with 2 to 5 reviewed tasks ready, or ready within one check's time: `task-batch.mjs --milestone
+5. **Together**, the default if `commands.worktreeSetup` is set, with 2 to 5 reviewed tasks ready, or ready within one check's time: `task-batch.mjs --milestone
    <H>` with `--task`, `--branch` and `--title` for each: one check and one `e2e-task` for all. A red merges nothing: send
    the task at fault back and rerun with the rest. Never hold back a task others wait for.
 6. **Alone** otherwise: `task-close.mjs --task "<AREA> TASK <id>" --milestone <H> --branch <branch> --title "<t>"`. If

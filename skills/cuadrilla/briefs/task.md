@@ -6,7 +6,7 @@
 plan is silent costs more than a question.
 
 **Done when** {{branch}} has the task's commits, the tests of the packages you touched and
-`node .coordinacion/scripts/run.mjs check` are green in your worktree, and
+`node .coordinacion/scripts/run.mjs check` (not in a `batch` task) are green in your worktree, and
 `node <main worktree>/.coordinacion/scripts/task-verify.mjs --branch {{branch}} --base <base sha>` exits 0.
 Only then report `DONE`.
 

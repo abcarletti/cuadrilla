@@ -217,7 +217,7 @@ export function validateWithNotes({
     const log = mergesSince(commit).filter(subject => subject.startsWith(`merge: ${label.toLowerCase()} `))
     for (const merge of tasksWithoutDone(allLines.join('\n'), log, config.areas, config.language)) {
       const [, , area, , id] = merge.split(' ')
-      errors.push(`${merge} has no DONE line in ${ESTADO}\n  next: node .coordinacion/scripts/task-done.mjs --task "${area.toUpperCase()} TASK ${id.toUpperCase()}" --sha <the merge commit> (HOTFIX instead of TASK for a hotfix)`)
+      errors.push(`${merge} has no DONE line in ${ESTADO}\n  next: node .coordinacion/scripts/task-done.mjs --task "${area.toUpperCase()} TASK ${id.toUpperCase()}" --sha <the merge commit> (HOTFIX instead of TASK for a hotfix; if it entered with task-batch.mjs, add --batch <the commit before the first merge of the batch>..<its last merge>, both in full)`)
     }
   }
   errors.push(...codeAfterCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, codePathsBetween }))
