@@ -7,7 +7,7 @@
 - **A close does not repeat a stress its code already has.** A green recorded stress counts under the same rules as the
   e2e: clean, neither flaky nor suspect, of `commands.stress`, on the exact code of the close, not from before the opening
   and not cited by an earlier close of the same milestone. Then the close launches only the runs missing for the minimum,
-  maybe none, so two milestones closed on the same code, or a `run.mjs stress` made before the close, cost one stress.
+  maybe none, so two milestones closed on the same code, both open when it ran, or a `run.mjs stress` made before the close, cost one stress.
   With nothing to reuse it still runs at least one, and a reopened milestone runs its own again.
 - The evidence cites reused and new runs in `stress.runIds` and names the reused ones in `reused`; `stress.runs` counts
   the runs of that close, which may be 0.

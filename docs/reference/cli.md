@@ -82,8 +82,9 @@ and only if everything passes commits the v2 evidence and the `CERRADO` line of 
 reused instead of run again if it is green, clean, neither flaky nor suspect, of the configured command, on the exact
 code of the close, not from before the opening and not cited by an earlier close of the same milestone (another
 milestone's close does not count). With a stress to reuse, only the runs missing for the minimum are launched, maybe
-none; the evidence lists the reused ids in `stress.reused`, and `stress.runs` counts those launched. Run it in the main tree,
-clean and on the base branch, with the milestone open.
+none; the evidence lists the reused ids in `stress.reused`, and `stress.runs` counts those launched. The minimum counts
+every clean green on that code, reusable or not; the reuse conditions only decide whether at least one run is needed.
+Run it in the main tree, clean and on the base branch, with the milestone open.
 
 Exit codes: 0 done; 1 a check failed or something is left unsettled; 2 usage, configuration, wrong tree or branch,
 milestone not open or already closed, or forbidden variables; the signal code if a run was interrupted or exited with
