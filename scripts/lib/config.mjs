@@ -38,6 +38,7 @@ export const CLOSING_DEFAULTS = {
   repeatLoad: null,
   adverseClock: null,
   maxLoad: 2,
+  testOnly: null,
 }
 export const HEARTBEAT_DEFAULTS = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
 export const LIMITS_DEFAULTS = { reviewRounds: 3, attempts: 2 }
@@ -61,6 +62,29 @@ function validateAdverseClock(value) {
     if (typeof clock.at !== 'string' || !CLOCK_AT.test(clock.at) || Number.isNaN(Date.parse(clock.at))) throw invalid(`${where}.clocks[${i}].at must be an ISO date with an offset`)
     if (clock.tz !== 'UTC' && !(typeof clock.tz === 'string' && CLOCK_TZ.test(clock.tz))) throw invalid(`${where}.clocks[${i}].tz must be an IANA zone`)
   })
+}
+
+// `closing.testOnly`: null, or what tells a diff of tests only and the command that replaces the stress for it.
+function validateTestOnly(value) {
+  if (value === null) return
+  const where = 'closing.testOnly'
+  const keys = ['paths', 'exclude', 'requires', 'times', 'command']
+  if (!isPlainObject(value)) throw invalid(`${where} must be null or { ${keys.join(', ')} }`)
+  for (const key of Object.keys(value)) if (!keys.includes(key)) throw invalid(`${where}.${key} does not exist (only ${keys.join(', ')})`)
+  for (const key of ['paths', 'exclude']) {
+    if (!Array.isArray(value[key])) throw invalid(`${where}.${key} must be a list of regular expressions`)
+    value[key].forEach((source, i) => checkRegex(source, `${where}.${key}[${i}]`))
+  }
+  if (value.paths.length === 0) throw invalid(`${where}.paths must not be empty`)
+  if (!isPlainObject(value.requires)) throw invalid(`${where}.requires must be an object of path expression to content expression`)
+  for (const [file, content] of Object.entries(value.requires)) {
+    checkRegex(file, `${where}.requires key "${file}"`)
+    checkRegex(content, `${where}.requires["${file}"]`)
+  }
+  if (!isPositiveInt(value.times)) throw invalid(`${where}.times must be an integer greater than or equal to 1`)
+  if (!isCommand(value.command)) throw invalid(`${where}.command must be a non-empty command`)
+  if (hasShellLookalike(value.command)) throw invalid(`${where}.command: write {base} and {files}, not \${base} or \${files} (a shell parameter would stay empty)`)
+  for (const name of ['{base}', '{files}']) if (!value.command.includes(name)) throw invalid(`${where}.command must have ${name}`)
 }
 
 // Completa y valida `closing`: un objeto parcial se rellena clave a clave.
@@ -103,6 +127,7 @@ function validateClosing(closing) {
   if (merged.repeatLoad !== null && !isCommand(merged.repeatLoad)) throw invalid('closing.repeatLoad must be null or a non-empty command')
   if (merged.maxLoad !== null && !(typeof merged.maxLoad === 'number' && Number.isFinite(merged.maxLoad) && merged.maxLoad > 0)) throw invalid('closing.maxLoad must be null or a number greater than 0 (load per core)')
   validateAdverseClock(merged.adverseClock)
+  validateTestOnly(merged.testOnly)
   if (!isPlainObject(merged.versions) || !Object.entries(merged.versions).every(([k, v]) => /^[a-z0-9-]+$/.test(k) && isCommand(v))) {
     throw invalid('closing.versions debe ser un objeto de nombres (a-z, 0-9, -) a comandos no vacíos')
   }

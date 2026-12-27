@@ -25,6 +25,7 @@ function root(t, config) {
 }
 
 const closingDefaults = {
+  testOnly: null,
   minGreenRuns: 30,
   minGreenChecks: 3,
   stressSuites: 1,
@@ -331,4 +332,25 @@ test('commands.e2eTask rejects an empty string, a non-string and ${base} or ${fi
 test('commands.e2eTask accepts other braces: shell parameters and awk blocks', t => {
   const command = "pw {base} ${CI:+--retries=2} $(echo x | awk '{print}') {files}"
   assert.equal(loadConfig(root(t, { ...valid, commands: { ...valid.commands, e2eTask: command } })).commands.e2eTask, command)
+})
+
+test('closing.testOnly is null or a complete object, and a bad one is named', () => {
+  const good = { paths: ['_test\\.go$'], exclude: [], requires: { '_test\\.go$': '^func Test' }, times: 2, command: 'run {base} {files} {seed} {times}' }
+  const check = testOnly => validateConfig({ ...valid, closing: { testOnly } })
+  assert.deepEqual(check(good).closing.testOnly, good)
+  const bad = [
+    [{ ...good, paths: [] }, /testOnly\.paths/],
+    [{ ...good, paths: ['('] }, /testOnly\.paths\[0\]/],
+    [{ ...good, exclude: ['('] }, /testOnly\.exclude\[0\]/],
+    [{ ...good, requires: { '(': 'x' } }, /testOnly\.requires/],
+    [{ ...good, requires: { x: '(' } }, /testOnly\.requires\["x"\]/],
+    [{ ...good, times: 0 }, /testOnly\.times/],
+    [{ ...good, command: 'run {base}' }, /\{files\}/],
+    [{ ...good, command: 'run {files}' }, /\{base\}/],
+    [{ ...good, command: 'run {base} {files} ${base}' }, /\$\{base\}/],
+    [{ ...good, extra: 1 }, /testOnly\.extra/],
+    [{ paths: good.paths }, /testOnly\.exclude/],
+    ['x', /closing\.testOnly/],
+  ]
+  for (const [value, message] of bad) assert.throws(() => check(value), message, JSON.stringify(value))
 })

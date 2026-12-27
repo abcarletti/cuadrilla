@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.0
+
+### What changes for you
+
+- **A close whose changes are tests only need not repeat the stress** (`closing.testOnly`, off by default). When the last
+  stress of `commands.stress` on an ancestor is green and only test files changed since, the close runs
+  `closing.testOnly.command` on those files instead (kind `test-only`) and the evidence names the stress in
+  `stress.reusedFrom` and the run in `stress.testOnly`. `evidence-check` recomputes the diff. It only applies when one
+  stress reaches the minimum of greens, and a green stress of the very code of the close still comes first.
+
 ## 1.7.0
 
 ### What changes for you

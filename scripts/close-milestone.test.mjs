@@ -1128,3 +1128,109 @@ test('with a stress to reuse and a higher minimum only the missing runs are laun
   assert.equal(runs.green, 5)
   assert.equal(evidenceCheck(dir).status, 0)
 })
+
+// ---- closing.testOnly: only test files changed since a green stress ----
+
+const GO_TEST = 'package x\n\nfunc TestX(t *testing.T) {}\n'
+
+// A green stress on A, then `changes` on B. `test-only` leaves its `{files}` in a file outside the repository.
+function testOnlyRepo(t, changes, { exit = 0, testOnly = true, closing = {} } = {}) {
+  const only = path.join(os.tmpdir(), `cuadrilla-close-only-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const mark = `${only}-stress`
+  t.after(() => {
+    fs.rmSync(only, { force: true })
+    fs.rmSync(mark, { force: true })
+  })
+  const stress = `echo run >> ${mark}`
+  const cfg = testOnly ? { paths: ['_test\\.go$'], exclude: ['helpers_test\\.go$'], requires: { '_test\\.go$': '^func Test' }, times: 2, command: `printf '%s\\n' {files} > ${only}; : {base} {seed} {times}; exit ${exit}` } : null
+  const made = repo(t, { check: 'true', stress }, { closing: { ...closing, testOnly: cfg } })
+  const { dir, git } = made
+  for (const file of ['x.go', 'x_test.go', 'y_test.go', 'helpers_test.go']) commitFile(dir, git, file, file.endsWith('_test.go') ? GO_TEST : 'package x\n', `add ${file}`)
+  open(dir)
+  const base = git('rev-parse', 'HEAD').trim()
+  const earlier = appendRun(runsFile(dir), { kind: 'stress', command: stress, sha: base, code: codeHash(base, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 900, failures: [], unidentified: [] })
+  for (const [file, text] of Object.entries(changes)) {
+    if (text === null) fs.rmSync(path.join(dir, file))
+    else fs.writeFileSync(path.join(dir, file), text)
+  }
+  git('add', '-A')
+  git('commit', '-q', '-m', 'test: change')
+  const files = () => (fs.existsSync(only) ? fs.readFileSync(only, 'utf8').split('\n').filter(Boolean) : null)
+  const stressed = () => fs.existsSync(mark)
+  return { ...made, base, earlier, files, stressed }
+}
+const CHANGED = `${GO_TEST}// changed\n`
+
+test('only a test file changed since a green stress: test-only runs instead and the evidence says so', t => {
+  const { dir, git, earlier, files, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(stressed(), false)
+  assert.deepEqual(files(), ['x_test.go'])
+  assert.match(result.stdout, /test-only instead of the stress \(seed \d+\)/)
+  const run = records(dir).find(r => r.kind === 'test-only')
+  assert.equal(run.reusedFrom, earlier.id)
+  const { stress, runs } = closeEvidenceOf(dir, git)
+  assert.deepEqual(stress, { exitCode: 0, seconds: 0, runs: 0, runIds: [earlier.id], reusedFrom: earlier.id, testOnly: { runId: run.id, files: ['x_test.go'], deleted: [], seed: run.seed, seconds: run.seconds } })
+  // One green of the check and `stressSuites` of the reused stress.
+  assert.equal(runs.green, 2)
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('other code, a test helper, no closing.testOnly or only deleted tests: the stress runs', t => {
+  for (const [changes, options] of [
+    [{ 'x.go': 'package x // changed\n' }, {}],
+    [{ 'helpers_test.go': CHANGED }, {}],
+    [{ 'x_test.go': CHANGED }, { testOnly: false }],
+    [{ 'y_test.go': null }, {}],
+  ]) {
+    const { dir, git, files, stressed } = testOnlyRepo(t, changes, options)
+    const result = runIn(dir, '--milestone', 'H1')
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.equal(stressed(), true, JSON.stringify(changes))
+    assert.equal(files(), null)
+    assert.equal('reusedFrom' in closeEvidenceOf(dir, git).stress, false)
+    if (options.testOnly !== false) assert.match(result.stdout, /the stress runs: since the stress/)
+  }
+})
+
+test('a red test-only run stops the close and writes nothing', t => {
+  const { dir, git, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED }, { exit: 1 })
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /the test-only run failed/)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(git('status', '--porcelain'), '')
+  assert.equal(stressed(), false)
+})
+
+test('a test-only command that exits with a not-run code leaves the stress to run', t => {
+  const { dir, git, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED }, { exit: 75, closing: { notRunExitCodes: [75] } })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(stressed(), true)
+  assert.match(result.stdout, /exited with 75/)
+  assert.equal('reusedFrom' in closeEvidenceOf(dir, git).stress, false)
+  assert.equal(records(dir).some(r => r.kind === 'test-only'), false)
+})
+
+test('a deleted test file is not passed to the test-only command', t => {
+  const { dir, git, files, stressed } = testOnlyRepo(t, { 'y_test.go': null, 'x_test.go': CHANGED })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(stressed(), false)
+  assert.deepEqual(files(), ['x_test.go'])
+  assert.deepEqual(closeEvidenceOf(dir, git).stress.testOnly.deleted, ['y_test.go'])
+})
+
+test('a minimum that one reused stress does not reach runs the stress', t => {
+  const { dir, git, files, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED }, { closing: { minGreenRuns: 3 } })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(stressed(), true)
+  assert.equal(files(), null)
+  assert.match(result.stdout, /does not reach the minimum of 3 greens/)
+  assert.equal(closeEvidenceOf(dir, git).stress.runs, 2)
+})

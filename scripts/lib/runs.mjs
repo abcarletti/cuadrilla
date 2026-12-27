@@ -14,7 +14,7 @@ import { loadPerCore } from './load.mjs'
 // Exit codes that mean the command could not run at all (permission denied, not found): an environment fault, not a
 // verdict on the code. Handled like `closing.notRunExitCodes` but not configurable.
 export const ENV_FAULT_CODES = [126, 127]
-export const RESULT_KINDS = ['check', 'e2e', 'e2e-task', 'stress', 'repeat']
+export const RESULT_KINDS = ['check', 'e2e', 'e2e-task', 'stress', 'repeat', 'test-only']
 // Variables con las que `make` pasa a sus hijos las variables de la línea de órdenes (`make x X=…`).
 export const STRIPPED_ENV = ['MAKEFLAGS', 'MFLAGS', 'MAKEOVERRIDES', 'MAKELEVEL']
 
@@ -360,7 +360,7 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing, ext
     return { exitCode, seconds, output, record: null, envFault: true }
   }
   if (result.interrupted || closing.notRunExitCodes.includes(exitCode)) {
-    return { exitCode, seconds, output, record: null }
+    return { exitCode, seconds, output, record: null, interrupted: result.interrupted }
   }
   const flaky = exitCode === 0 && parseE2E(output).flaky > 0
   const ok = exitCode === 0 && !flaky

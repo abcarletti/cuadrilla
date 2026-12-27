@@ -86,6 +86,11 @@ none; the evidence lists the reused ids in `stress.reused`, and `stress.runs` co
 every clean green on that code, reusable or not; the reuse conditions only decide whether at least one run is needed.
 Run it in the main tree, clean and on the base branch, with the milestone open.
 
+With `closing.testOnly`, when no stress of the code of the close can be reused and only test files changed since the last
+green stress of an ancestor, its command repeats those files (`test-only`) in place of the stress; the evidence says
+`stress.reusedFrom` and `stress.testOnly`. A red one stops the close; one that exits with a `closing.notRunExitCodes`
+code is not recorded and the stress runs.
+
 Exit codes: 0 done; 1 a check failed or something is left unsettled; 2 usage, configuration, wrong tree or branch,
 milestone not open or already closed, or forbidden variables; the signal code if a run was interrupted or exited with
 a `closing.notRunExitCodes` code (nothing is recorded); 3 environment fault (126 or 127; nothing is recorded).

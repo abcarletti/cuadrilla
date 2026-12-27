@@ -235,8 +235,9 @@ const v2 = (over = {}) => ({
   ...over,
 })
 const goodRecords = () => [run('c1'), run('s1', { kind: 'stress', command: 's' }), run('s2', { kind: 'stress', command: 's' })]
-const strict = ({ lines = closeLines, evidence = {}, records = goodRecords(), cfg = cfgAt, openEvidence, closeEvidence, commits = {}, codeOf = sha => `code-${sha[0]}`, isAncestor = () => true, commitExists = () => true } = {}) =>
+const strict = ({ lines = closeLines, evidence = {}, records = goodRecords(), cfg = cfgAt, openEvidence, closeEvidence, commits = {}, codeOf = sha => `code-${sha[0]}`, isAncestor = () => true, commitExists = () => true, testOnlyDiffOf } = {}) =>
   strictCloseProblems({
+    testOnlyDiffOf,
     entries: statusEntries(lines, AREAS),
     readEvidence: entry => {
       if (entry.kind === 'CERRADO') return closeEvidence === undefined ? v2(evidence) : closeEvidence
@@ -551,4 +552,25 @@ test('withCoveredNotes explains the red e2e of a covered task when the covering 
   assert.deepEqual(timed.slice(sameMinute.length).map(n => n.run), ['s1'])
   // Without a covering DONE nothing is explained.
   assert.equal(withCoveredNotes({ entries: entries.slice(0, 1), readEvidence, records }).length, records.length)
+})
+
+test('a close that takes the stress of an earlier code needs it green, only tests changed and a green test-only run', () => {
+  const cfg = { ...cfgAt, closing: { ...cfgAt.closing, testOnly: { paths: ['x'] } } }
+  const earlier = over => run('s0', { kind: 'stress', command: 's', code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', ...over })
+  const only = over => run('t1', { kind: 'test-only', command: 'o', ...over })
+  const judge = ({ base = {}, test = {}, config = cfg, blockers = [] } = {}) =>
+    strict({
+      cfg: config,
+      records: [run('c1'), run('c2'), earlier(base), only(test)],
+      evidence: { stress: { exitCode: 0, seconds: 0, runs: 0, runIds: ['s0'], reusedFrom: 's0', testOnly: { runId: 't1' } } },
+      testOnlyDiffOf: () => ({ files: ['x_test.go'], deleted: [], blockers }),
+    }).problems.join('\n')
+  // Two checks and the reused stress make the three greens.
+  assert.equal(judge(), '')
+  assert.match(judge({ blockers: ['x.go'] }), /not test files: x\.go/)
+  assert.match(judge({ test: { ok: false } }), /test-only run t1 is not green/)
+  assert.match(judge({ test: { code: 'code-1' } }), /test-only run t1 is not green/)
+  assert.match(judge({ base: { ok: false } }), /not a green stress/)
+  assert.match(judge({ base: { command: 'other' } }), /not a green stress/)
+  assert.match(judge({ config: cfgAt }), /no closing\.testOnly/)
 })
