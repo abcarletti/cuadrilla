@@ -7,7 +7,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { codeHash } from './lib/runs.mjs'
-import { branchExists, checkGreenFor, greenCheckFor, mergeTree } from './merge-check-guard.mjs'
+import { branchExists, checkGreenFor, greenCheckFor, mergeTree, fullCheckState } from './merge-check-guard.mjs'
 import './lib/test-git-env.mjs'
 
 const guard = path.join(path.dirname(fileURLToPath(import.meta.url)), 'merge-check-guard.mjs')
@@ -532,4 +532,32 @@ test('the next: line names check-task while no full check is due', t => {
   assert.match(guardRun(dir, '--branch', 'feat/x').stderr, /next: .*run\.mjs check-task in its worktree/)
   const due = taskRepo(t, 8).dir
   assert.match(guardRun(due, '--branch', 'feat/x').stderr, /next: .*run\.mjs check in its worktree/)
+})
+
+test('a red full check of the very code being merged refuses the check-task of it', t => {
+  const { dir } = taskRepo(t, 1)
+  record(dir, { id: 'red', ok: false, exitCode: 1, code: mergedCode(dir) })
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, /a full check is due \(red is red on the code being merged\)/)
+})
+
+test('once that red is explained the check-task of the merged code counts', t => {
+  const { dir } = taskRepo(t, 1)
+  record(dir, { id: 'red', ok: false, exitCode: 1, code: mergedCode(dir) })
+  record(dir, { kind: 'note', run: 'red', reason: 'environment' })
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 0, r.stderr)
+})
+
+test('the ancestors of the base are listed once, whatever the number of green checks', () => {
+  const records = Array.from({ length: 50 }, (_, i) => ({ id: `g${i}`, kind: 'check', command: CHECK, dirty: false, ok: true, sha: `s${i}`, at: '2026-12-08T10:00:00.000Z' }))
+  const calls = []
+  const git = (...args) => {
+    calls.push(args.join(' '))
+    if (args.includes('--count')) return { status: 0, stdout: '0\n' }
+    return { status: 0, stdout: records.map(r => r.sha).join('\n') }
+  }
+  assert.equal(fullCheckState({ records, base: 'develop', command: CHECK, fullCheckEvery: 8, git }).run.id, 'g49')
+  assert.deepEqual(calls.filter(c => !c.includes('--count')), ['rev-list develop'])
 })

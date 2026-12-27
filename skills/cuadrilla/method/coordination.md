@@ -63,7 +63,7 @@ are state of this machine, in the main worktree only and not versioned (the inst
   so with documentation elsewhere say `partial`. A green one of the merged code lets the merge in until a full `check` is
   due: none green on an ancestor of the base, `closing.fullCheckEvery` (8) merges since it (a batch adds its own), code
   in the base outside a merge since it, or an unexplained red one on its first-parent line (lifted by a green that
-  contains it, or a later one of that commit). It never counts for a close.
+  contains it, or a later one of that commit). Nor with an unexplained red `check` of that code. It never counts for a close.
 - `closing`: `minGreenRuns` (30, with stress), `minGreenChecks` (3, without), `maxLoad` (2: load per core above which a stress waits, then refuses; `null` ignores it),
   `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes` ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed),
   `forbiddenEnv` (variables that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env file the project uses),

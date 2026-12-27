@@ -14,8 +14,8 @@
   `closing.fullCheckEvery` (8) merges have entered since the last full check on an ancestor of the base, and the `DONE`
   evidence says which check it was (`check.kind`, `check.scope`). Closes still count only `check` and `stress`. A full
   check is also due after code entered the base outside a merge, or after an unexplained red `check` on the first-parent
-  line of the base that no green containing it has lifted. A `scope: docs` with code changed is red.
-- A reopened milestone closing the same code runs its stress again. `{files}` with a quote next to it is now refused in
+  line of the base that no green containing it has lifted, or of the very code being merged. A `scope: docs` with code changed is red.
+- A reopened milestone closing the same code runs its stress again. `{files}` next to a quote or inside a quoted string is now refused in
   `commands.e2eTask` and `closing.testOnly.command`. The merge guard says when a merge changes `closing.fullCheckEvery`
   or `closing.testOnly`, and a submodule that moves counts as changed even when git is told to ignore it. A `suspect` run
   is compared only with greens of its own `scope`.

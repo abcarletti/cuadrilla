@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-import { expandE2ETask, hasShellLookalike, shellQuote } from './e2e-task.mjs'
+import { expandE2ETask, hasShellLookalike, quotesFiles, shellQuote } from './e2e-task.mjs'
 
 test('hasShellLookalike spots ${base} and ${files} only', () => {
   assert.equal(hasShellLookalike('pw ${base}'), true)
@@ -32,4 +32,9 @@ test('shellQuote escapes single quotes', () => {
 
 test('a placeholder inside a substituted path is not expanded again', () => {
   assert.equal(expandE2ETask('echo {files}', { base: 'x', paths: ['{base}'] }), "echo '{base}'")
+})
+
+test('quotesFiles spots {files} inside a quoted string or next to a quote', () => {
+  for (const bad of ['sh -c "run {files} x"', "sh -c 'run {files}'", 'a "b" "c {files}', `echo "it's" "x {files}"`, 'run "{files}"', 'run {files}"x"']) assert.equal(quotesFiles(bad), true, bad)
+  for (const ok of ['run {files}', 'run "a b" {files}', `run 'a"b' {files} "c"`, 'run \\" {files}', 'run "a\\"b" {files}', 'sh -c "x" ${files}']) assert.equal(quotesFiles(ok), false, ok)
 })

@@ -10,8 +10,19 @@ const SHELL_LOOKALIKE = /\$\{(base|files)\}/
 // Does the template contain `${base}` or `${files}`?
 export const hasShellLookalike = template => SHELL_LOOKALIKE.test(template)
 
-// `{files}` next to a quote would undo the quoting of each path and let its name run in `sh`.
-export const quotesFiles = template => /["']\{files\}|\{files\}["']/.test(template)
+// `{files}` next to a quote or inside a quoted string would undo the quoting of each path and let its name run in `sh`.
+export function quotesFiles(template) {
+  if (/["']\{files\}|\{files\}["']/.test(template)) return true
+  // Outside single quotes a backslash escapes the next character; a quote only closes its own kind.
+  let open = null
+  for (const [token] of template.matchAll(/\$?\{files\}|\\.|["']|[^]/g)) {
+    if (token === '{files}' && open !== null) return true
+    if (token === open) open = null
+    else if (open === null && (token === '"' || token === "'")) open = token
+    else if (open === "'" && token === "\\'") open = null
+  }
+  return false
+}
 
 // One path as a single `sh` word: single quotes, with each `'` closed, escaped and reopened.
 export const shellQuote = path => `'${path.replaceAll("'", `'\\''`)}'`
