@@ -520,3 +520,20 @@ test('a check-task without a scope line is red', t => {
   const [record] = records(dir)
   assert.deepEqual([record.ok, record.failures, 'scope' in record], [false, ['no scope line'], false])
 })
+
+test('a check-task that says scope docs with code since the base is red', t => {
+  const { dir, git } = repo(t, { checkTask: 'echo "scope: docs"; : {base}' })
+  git('checkout', '-q', '-b', 'task')
+  const change = file => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+    fs.writeFileSync(path.join(dir, file), 'x')
+    git('add', '-A')
+    git('commit', '-q', '-m', file)
+    return runIn(dir, ['check-task'])
+  }
+  for (const file of ['README.md', 'docs/a.md']) { const r = change(file); assert.equal(r.status, 0, file + r.stdout + r.stderr) }
+  const result = change('src/a.js')
+  assert.equal(result.status, 1, result.stdout)
+  assert.match(result.stdout, /scope docs, but the code changed: src\/a\.js/)
+  assert.deepEqual(records(dir).at(-1).failures, ['docs scope with code'])
+})

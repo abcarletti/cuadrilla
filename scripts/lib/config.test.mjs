@@ -362,3 +362,11 @@ test('commands.checkTask needs {base} and closing.fullCheckEvery is at least 1',
   for (const [value, message] of [['t', /checkTask must have \{base\}/], ['t {base} ${base}', /\$\{base\}/], ['', /checkTask must be/]]) assert.throws(() => withTask(value), message)
   assert.throws(() => validateConfig({ ...valid, closing: { fullCheckEvery: 0 } }), /fullCheckEvery/)
 })
+
+test('{files} next to a quote is refused in e2eTask and closing.testOnly.command', () => {
+  const testOnly = command => ({ paths: ['x'], exclude: [], requires: {}, times: 1, command })
+  for (const quoted of ['"{files}"', "'{files}'", 'a "{files} b"']) {
+    assert.throws(() => validateConfig({ ...valid, commands: { ...valid.commands, e2eTask: `t {base} ${quoted}` } }), /e2eTask.*\{files\}.*quote/)
+    assert.throws(() => validateConfig({ ...valid, closing: { testOnly: testOnly(`t {base} ${quoted}`) } }), /testOnly\.command.*\{files\}.*quote/)
+  }
+})

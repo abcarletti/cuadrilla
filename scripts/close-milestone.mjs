@@ -323,7 +323,8 @@ async function main() {
       if (load !== null) fail(1, `${NAME}: the machine is still busy (load ${load} per core, closing.maxLoad ${closing.maxLoad}); the stress does not run and nothing is written\nnext: find what is using the machine, then rerun the close (its green e2e is reused)`)
       // A stress of this very code comes first; the test-only run stands for one stress, so the minimum must fit it.
       if (closing.testOnly !== null && reused.length === 0) {
-        if (greens + closing.stressSuites >= minGreen) substitute = await runTestOnly({ top, config, env, sha, records: readMemory() })
+        if (earlierCloses.some(evidence => evidence?.code === code)) console.log(`\n== ${NAME}: the stress runs: an earlier close of ${milestone} was on this same code`)
+        else if (greens + closing.stressSuites >= minGreen) substitute = await runTestOnly({ top, config, env, sha, records: readMemory() })
         else console.log(`\n== ${NAME}: the stress runs: one test-only run does not reach the minimum of ${minGreen} greens (${greens} recorded, closing.stressSuites ${closing.stressSuites})`)
       }
     }

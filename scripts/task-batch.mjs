@@ -24,7 +24,7 @@ import { touchesE2E } from './lib/evidence.mjs'
 import { release } from './lib/lock.mjs'
 import { WORKTREES_DIR, ensureMachineDir } from './lib/machine-dir.mjs'
 import { parseArgs as parseTask, preflight, removeTask } from './lib/merge.mjs'
-import { NO_SCOPE, cleanEnv, codeHash, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
+import { DOCS_SCOPE, NO_SCOPE, cleanEnv, codeHash, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
 import { changedPaths, existingChangedPaths } from './lib/status-commit.mjs'
 import { dueMessage, judgeMergeCode } from './merge-check-guard.mjs'
 import { LOCK, finishTask, seconds, takeLock } from './task-close.mjs'
@@ -109,7 +109,7 @@ async function runGreen({ kind, command, recordAs, extra, dir, config, tasks }) 
   if (result.envFault) throw new Stop(3, `«${command}» could not run (exit ${result.exitCode}); nothing is merged`, 'environment fault: fix commands.worktreeSetup or the environment and rerun; this does not count against any task')
   if (result.record === null) throw new Stop(result.exitCode, `«${command}» was interrupted (exit ${result.exitCode}); nothing is merged`, 'rerun the batch')
   if (!result.record.ok || result.record.dirty) {
-    const why = result.record.flaky ? 'passed only on a retry' : result.record.failures.includes(NO_SCOPE) ? 'printed no "scope:" line' : result.record.ok ? 'left the code changed' : `failed (exit ${result.exitCode})`
+    const why = result.record.flaky ? 'passed only on a retry' : result.record.failures.includes(NO_SCOPE) ? 'printed no "scope:" line' : result.record.failures.includes(DOCS_SCOPE) ? 'said "scope: docs" with code changed' : result.record.ok ? 'left the code changed' : `failed (exit ${result.exitCode})`
     throw new Stop(1, `«${command}» ${why} on the batch of ${tasks.map(t => t.task).join(', ')} (run ${result.record.id}); nothing is merged`, `find the task at fault in the log, send it back to its worker and rerun with the rest (or close them one by one with task-close.mjs); if the close asks for the red ${result.record.id}, its code was never merged: explain it with runs.mjs explain once fixed`)
   }
 }
@@ -123,7 +123,7 @@ async function validate({ dir, base, merges, tasks }) {
   if (forbidden.length > 0) throw new Stop(2, `nothing runs:\n  ${forbidden.join('\n  ')}`, 'unset them and rerun')
   const tip = merges.at(-1)
   const code = codeHash(tip, dir)
-  const judge = () => judgeMergeCode({ code, tree: tip, base, top: dir })
+  const judge = () => judgeMergeCode({ code, tree: tip, base, top: dir, incoming: merges.length - 1 })
   const { green, due } = judge()
   if (green) console.log(`${NAME}: reusing the green ${green.kind} already recorded on this code`)
   else if (config.commands.checkTask !== null && !due) await runGreen({ kind: 'check-task', command: expandCheckTask(config.commands.checkTask, base), recordAs: config.commands.checkTask, extra: { base }, dir, config, tasks })

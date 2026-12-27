@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { ESTADO, LOCK_FILE, isCodePath, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
+import { ESTADO, LOCK_FILE, isMilestoneCode, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
 import { hooksDirOf, installerChange } from './lib/installer-commit.mjs'
 import { checkIndex } from './merge-check-guard.mjs'
 import { lockRefusal } from './merge-lock-guard.mjs'
@@ -32,9 +32,6 @@ function git(cwd, ...args) {
 }
 
 const result = (code, out = '', err = '') => ({ code, out, err })
-
-// Code for the milestone rule: what `codeHash` counts, minus markdown at the repository root (README.md, AGENTS.md…).
-const isMilestoneCode = p => isCodePath(p) && !(!p.includes('/') && p.endsWith('.md'))
 
 // Is a merge being committed: a MERGE_HEAD, or the SQUASH_MSG a `git merge --squash` leaves until its commit?
 function mergeInProgress(top) {

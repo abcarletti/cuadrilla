@@ -54,12 +54,16 @@ are state of this machine, in the main worktree only and not versioned (the inst
 - `commands`: `check` (the one check: lint, types, tests, `evidence-check`, `skip-check`, the UI detector); `e2e` and `stress` (a command; `null`, pending H0, never
   green; or `false`, does not apply, with its reason in `decisiones.md`; without stress the close repeats the check up to `closing.minGreenChecks`); `worktreeSetup`
   (installs what a new worktree needs: `task-open` runs it there); `quietCheck` (replaces `quiet-check` if set); `cleanCheck` (an extra clean check run at close);
-  `e2eTask` (a command or `null`: the e2e of what a task touched, with `{base}`, the first parent of the merge, and `{files}`, the changed paths that still exist, each in
-  single quotes and with `./` before one that starts with `-`; any other `{` is shell text, and `${base}` is refused). `checkTask` (a command with `{base}`, the merge
-  base of `baseBranch` and HEAD, or `null`): the check of what a task affects; its output ends saying `scope: docs|partial|full`. A green one of the merged code lets the
-  merge in like a `check`, until `closing.fullCheckEvery` (8) merges have entered since the last green `check` on an ancestor of the base, or there is none: then only
-  `check` counts. It never counts for a close. With Playwright prefer `npx playwright test --only-changed={base}` to listing files. `e2eTriggers`: path prefixes whose
-  change makes `task-done` run `e2eTask` (nothing if it is `null`); the full `e2e` runs once per milestone, at the close.
+  `e2eTask` (a command or `null`: the e2e of what a task touched, with `{base}`, the first parent of the merge, and
+  `{files}`, the changed paths that still exist, each in single quotes (write none around it) and with `./` before one that
+  starts with `-`; any other `{` is shell text, and `${base}` is refused). With Playwright prefer
+  `npx playwright test --only-changed={base}`. `e2eTriggers`: path prefixes whose change makes `task-done` run it.
+  `checkTask` (`null`, or a command with `{base}`, the merge base of `baseBranch` and HEAD): the check of what a task
+  affects, ending `scope: docs|partial|full`; `docs` with code (outside `docs/`, `.coordinacion/` and root `.md`) is red,
+  so with documentation elsewhere say `partial`. A green one of the merged code lets the merge in until a full `check` is
+  due: none green on an ancestor of the base, `closing.fullCheckEvery` (8) merges since it (a batch adds its own), code
+  in the base outside a merge since it, or an unexplained red one on its first-parent line (lifted by a green that
+  contains it, or a later one of that commit). It never counts for a close.
 - `closing`: `minGreenRuns` (30, with stress), `minGreenChecks` (3, without), `maxLoad` (2: load per core above which a stress waits, then refuses; `null` ignores it),
   `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes` ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed),
   `forbiddenEnv` (variables that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env file the project uses),
@@ -68,11 +72,14 @@ are state of this machine, in the main worktree only and not versioned (the inst
   do (while :; do :; done) & done; wait'"`), `adverseClock` (`null`, or `{ command, clocks: [{ at, tz }] }` with 1 to 6 clocks, `at` an ISO date with an offset and `tz`
   an IANA zone): the close runs `command` once per clock with `CUADRILLA_CLOCK=<at>` and `TZ=<tz>` and refuses a red one. The project reads them in its test setup
   (example, Vitest, in `setupFiles`: `if (process.env.CUADRILLA_CLOCK) vi.useFakeTimers({ now: new Date(process.env.CUADRILLA_CLOCK), shouldAdvanceTime: true })`).
-- `closing.testOnly` (`null`, or `{ paths, exclude, requires, times, command }`): a file is a test if its path matches one of `paths` and none of `exclude`, and its
-  content matches (flag `m`) each `requires` value whose key matches the path. When the close needs a stress, the last one on an ancestor is green and only tests changed
-  since (outside `.coordinacion/` and `docs/`), it runs `command` instead, with `{base}` (that commit), `{files}` (the tests that still exist, quoted) and optionally
-  `{seed}` and `{times}`, under `repeatLoad`. That green stress then stands for `stressSuites` greens; a command that exits with a `notRunExitCodes` code leaves the
-  stress to run. A stress of the very code of the close comes first, and e2e is only reused on the same code.
+- `closing.testOnly` (`null`, or `{ paths, exclude, requires, times, command }`): a file is a test if its path matches
+  one of `paths` and none of `exclude`, and its content matches (flag `m`) each `requires` value whose key matches the
+  path. When the close needs a stress, the last one on an ancestor is green and only tests changed since (outside
+  `.coordinacion/` and `docs/`), it runs `command` instead, with `{base}` (that commit), `{files}` (the changed tests
+  that still exist; write no quotes around it) and optionally `{seed}` and `{times}`, under `repeatLoad`. `{files}` are
+  not the affected tests: where a package shares helpers, `command` runs each file's whole package. That green stress
+  then stands for `stressSuites` greens; an exit of `notRunExitCodes` leaves the stress to run. A stress of the very code
+  of the close comes first, and a reopened milestone on the same code runs it again.
 - `repeat`: per runner (`go`, `js`, `node`, `playwright`), the command that repeats one test, with `{pkg}`, `{test}`,
   `{file}`, `{project}`, `{times}` and `{seed}`.
 - `tests.expectedSkips`: test file to number of expected skips (`skip-check.mjs --print` prints it).

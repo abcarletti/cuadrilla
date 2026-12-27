@@ -57,7 +57,7 @@ to `.cuadrilla/reports/` of the main worktree; the reviewer answers only with
 
 ## When a task can merge
 
-When the review has no open high or medium finding, the merged code has a green `run.mjs check`,
+When the review has no open high or medium finding, the merged code has a green `run.mjs check` or `check-task`,
 and `task-close.mjs` or `task-batch.mjs` accepts it (`method/cycle.md` §2). They are the only ways a task merges: they
 hold the `merge` lock and refuse a tree without a green check.
 

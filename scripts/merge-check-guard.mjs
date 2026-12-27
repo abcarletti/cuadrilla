@@ -20,7 +20,8 @@
 // writing nothing). A fast-forward runs no hook and is not covered.
 //
 // With `commands.checkTask`, a green `check-task` of that command on the merged code also counts, unless a full check
-// is due (`closing.fullCheckEvery` merges since the last one on an ancestor of the base).
+// is due: `closing.fullCheckEvery` merges since the last green one on an ancestor of the base, code that entered the base
+// without a merge since then, or a red one on the first-parent line that no green containing it has lifted.
 //
 // Usage: node .coordinacion/scripts/merge-check-guard.mjs --branch <branch> | --index
 // Exit codes: 0 ok or not applicable; 1 no green check, or a conflict; 2 usage or error.
@@ -29,7 +30,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONFIG_FILE, loadConfig, validateConfig } from './lib/config.mjs'
-import { codeHash, readRuns, runsFile } from './lib/runs.mjs'
+import { codeHash, explanationOf, readRuns, runsFile } from './lib/runs.mjs'
 
 const USAGE = 'usage: merge-check-guard.mjs --branch <branch> | --index'
 export const GUARDED_PATHS = ['.coordinacion/scripts', '.coordinacion/hooks', '.coordinacion/cuadrilla.json']
@@ -83,33 +84,53 @@ function configOf(tree, top) {
 
 export const checkCommandOf = (tree, top) => configOf(tree, top).commands.check
 
-// Is a full check due on `base`? The last clean green `command` whose commit is an ancestor of `base` is missing, or
-// `fullCheckEvery` merges or more have entered the first parent of `base` since it. `git(...args)` → { status, stdout }.
-export function fullCheckState({ records, base, command, fullCheckEvery, git }) {
-  const run = records
-    .filter(r => r.kind === 'check' && r.ok === true && r.dirty === false && r.command === command)
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-    .findLast(r => git('merge-base', '--is-ancestor', r.sha, base).status === 0)
+// Is a full check due on `base`? Only clean runs of `command` count. It is due with an unexplained red on the
+// first-parent line of `base` that no green containing it has lifted (a later green of the same commit, or a green of a
+// descendant); without a green on an ancestor of `base`; with `fullCheckEvery` merges or more on its first parent since
+// that green (`incoming`: the merges a batch puts before the one judged); or with code there outside a merge since then.
+// `git(...args)` → { status, stdout }.
+export function fullCheckState({ records, base, command, fullCheckEvery, git, incoming = 0 }) {
+  const out = (...args) => {
+    const r = git(...args)
+    if (r.status !== 0) throw new Error(`git ${args[0]} exited with ${r.status}`)
+    return r.stdout.trim()
+  }
+  const isAncestor = (a, b) => git('merge-base', '--is-ancestor', a, b).status === 0
+  const checks = records.filter(r => r.kind === 'check' && r.dirty === false && r.command === command).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  const greens = checks.filter(r => r.ok === true && isAncestor(r.sha, base))
+  let line
+  const onBase = sha => (line ??= new Set(out('rev-list', '--first-parent', base).split('\n'))).has(sha)
+  const lifts = (green, red) => (green.sha === red.sha ? Date.parse(green.at) > Date.parse(red.at) : isAncestor(red.sha, green.sha))
+  const red = checks.findLast(r => r.ok === false && explanationOf(records, r.id) === null && onBase(r.sha) && !greens.some(green => lifts(green, r)))
+  if (red) return { due: true, red, run: null, merges: null }
+  const run = greens.at(-1)
   if (!run) return { due: true, run: null, merges: null }
-  const counted = git('rev-list', '--first-parent', '--merges', '--count', `${run.sha}..${base}`)
-  if (counted.status !== 0) throw new Error(`git rev-list exited with ${counted.status}`)
-  const merges = Number(counted.stdout.trim())
-  return { due: merges >= fullCheckEvery, run, merges }
+  const merges = Number(out('rev-list', '--first-parent', '--merges', '--count', `${run.sha}..${base}`))
+  if (merges + incoming >= fullCheckEvery) return { due: true, run, merges, incoming }
+  const direct = Number(out('rev-list', '--first-parent', '--no-merges', '--count', `${run.sha}..${base}`, '--', '.', ':(exclude).coordinacion', ':(exclude)docs'))
+  return { due: direct > 0, run, merges, direct }
 }
 
 export const fullCheckDue = options => fullCheckState(options).due
 
-export const dueMessage = ({ run, merges }, base) => `a full check is due (${run === null ? `no green check on an ancestor of ${base}` : `${merges} merges since ${run.id}`})`
+export function dueMessage({ red, run, merges, direct, incoming }, base) {
+  let why
+  if (red) why = `${red.id} is red on ${base}`
+  else if (run === null) why = `no green check on an ancestor of ${base}`
+  else if (direct > 0) why = `code entered ${base} without a merge since ${run.id}`
+  else why = `${merges} merges since ${run.id}${incoming > 0 ? ` and ${incoming} more in this batch` : ''}`
+  return `a full check is due (${why})`
+}
 
 // What lets `code`, the merge of `tree` on `base`, in: `green`, the record (a full check, or a `check-task` while no full
 // one is due) or null; `due`, the state of the full check when that is why there is none.
-export function judgeMergeCode({ code, tree, base, top }) {
+export function judgeMergeCode({ code, tree, base, top, incoming = 0 }) {
   const config = configOf(tree, top)
   const records = readRuns(runsFile(top)).records
   const full = greenCheckFor({ code, records, checkCommand: config.commands.check })
   if (full || config.commands.checkTask === null) return { green: full, due: null, config }
   const git = (...args) => spawnSync('git', args, { cwd: top, encoding: 'utf8' })
-  const state = fullCheckState({ records, base, command: config.commands.check, fullCheckEvery: config.closing.fullCheckEvery, git })
+  const state = fullCheckState({ records, base, command: config.commands.check, fullCheckEvery: config.closing.fullCheckEvery, git, incoming })
   if (state.due) return { green: null, due: state, config }
   return { green: greenCheckFor({ code, records, checkCommand: config.commands.checkTask, kind: 'check-task' }), due: null, config }
 }
@@ -122,12 +143,16 @@ export function checkGreenFor(code, tree, cwd = process.cwd()) {
 
 const named = green => `${green.kind} ${green.id}${green.scope === undefined ? '' : ` (scope ${green.scope})`}`
 
-// One stderr line per check command the merge changes, so the review sees the bar change; '' otherwise.
-function commandChange(before, after) {
+// One stderr line per check command or `closing` key of the bar that the merge changes, so the review sees it; '' otherwise.
+function barChange(before, after) {
   if (before === null) return ''
-  return ['check', 'checkTask']
-    .filter(key => before[key] !== after[key])
-    .map(key => `merge-check-guard: this merge changes commands.${key} from ${JSON.stringify(before[key])} to ${JSON.stringify(after[key])}; the green must be of the new one and the review must accept it\n`)
+  const changes = [
+    ...['check', 'checkTask'].map(key => [`commands.${key}`, before.commands[key], after.commands[key], 'the green must be of the new one and the review must accept it']),
+    ...['fullCheckEvery', 'testOnly'].map(key => [`closing.${key}`, before.closing[key], after.closing[key], 'the review must accept it']),
+  ]
+  return changes
+    .filter(([, from, to]) => JSON.stringify(from) !== JSON.stringify(to))
+    .map(([name, from, to, then]) => `merge-check-guard: this merge changes ${name} from ${JSON.stringify(from)} to ${JSON.stringify(to)}; ${then}\n`)
     .join('')
 }
 
@@ -149,12 +174,12 @@ export function checkBranch(branch, cwd = process.cwd()) {
     const code = codeHash(merged.tree, top)
     if (code === codeHash(base, top) && !touchesGuards(top, base, merged.tree)) return result(0, `merge-check-guard: ok (merging ${branch} leaves the same code as ${base}; no check needed)\n`)
     const { green, due, config } = judgeMergeCode({ code, tree: merged.tree, base, top })
-    const change = commandChange(configOf(base, top).commands, config.commands)
+    const change = barChange(configOf(base, top), config)
     if (!green) {
       return withNote(change, refusal(
         1,
         `${due ? `${dueMessage(due, base)}: ` : ''}no green check on the code that merging ${branch} into ${base} would leave (code ${code.slice(0, 12)})`,
-        `integrate ${base} into the branch, run node .coordinacion/scripts/run.mjs check in its worktree, then close again`,
+        `integrate ${base} into the branch, run node .coordinacion/scripts/run.mjs ${due || config.commands.checkTask === null ? 'check' : 'check-task'} in its worktree, then close again`,
       ))
     }
     return result(0, `merge-check-guard: ok (${named(green)} of ${green.at} on the code of merging ${branch} into ${base})\n`, change)
@@ -180,7 +205,7 @@ export function checkIndex(cwd = process.cwd()) {
     const headCode = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: top }).status === 0 ? codeHash('HEAD', top) : null
     if (code === headCode && !touchesGuards(top, '--cached', 'HEAD')) return result(0, `merge-check-guard: ok (this merge leaves the same code as ${base}; no check needed)\n`)
     const { green, due, config } = judgeMergeCode({ code, tree, base: 'HEAD', top })
-    const change = commandChange(headCode === null ? null : configOf('HEAD', top).commands, config.commands)
+    const change = barChange(headCode === null ? null : configOf('HEAD', top), config)
     if (!green) {
       return withNote(change, refusal(
         1,

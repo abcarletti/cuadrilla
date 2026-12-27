@@ -21,13 +21,13 @@ export function fail(code, message) {
 // Rutas que cambian entre dos commits. `-z` evita que git entrecomille los nombres con tildes y `--no-renames` lista las
 // dos rutas de un movimiento: mover código a `docs/` también es cambiar código.
 export function changedPaths(from, to) {
-  return git('diff', '--name-only', '-z', '--no-renames', from, to).split('\0').filter(Boolean)
+  return git('diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', from, to).split('\0').filter(Boolean)
 }
 
 // The paths changed between two commits that still exist in `to` (no deletions): what `{files}` of `commands.e2eTask`
 // expands to. `changedPaths` keeps the deleted ones, which `screens` needs.
 export function existingChangedPaths(from, to) {
-  return git('diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', from, to).split('\0').filter(Boolean)
+  return git('diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', '--diff-filter=d', from, to).split('\0').filter(Boolean)
 }
 
 // The code paths (everything outside `.coordinacion/` and `docs/`) that change between two commits, leaving out those

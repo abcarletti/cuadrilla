@@ -9,6 +9,8 @@ export const CODE_EXEMPT = ['.coordinacion/', 'docs/']
 export function isCodePath(p) {
   return !CODE_EXEMPT.some(prefix => p.startsWith(prefix))
 }
+// Code for the milestone rule and for a `scope: docs`: `isCodePath` minus markdown at the repository root.
+export const isMilestoneCode = p => isCodePath(p) && !(!p.includes('/') && p.endsWith('.md'))
 
 // The lock `install.mjs` writes; a commit that changes it may be the installer's own (`installer-commit.mjs`, D11).
 export const LOCK_FILE = '.coordinacion/cuadrilla-lock.json'

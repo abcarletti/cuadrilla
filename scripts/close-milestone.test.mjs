@@ -1134,7 +1134,7 @@ test('with a stress to reuse and a higher minimum only the missing runs are laun
 const GO_TEST = 'package x\n\nfunc TestX(t *testing.T) {}\n'
 
 // A green stress on A, then `changes` on B. `test-only` leaves its `{files}` in a file outside the repository.
-function testOnlyRepo(t, changes, { exit = 0, testOnly = true, closing = {} } = {}) {
+function testOnlyRepo(t, changes, { exit = 0, testOnly = true, closing = {}, before = '' } = {}) {
   const only = path.join(os.tmpdir(), `cuadrilla-close-only-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   const mark = `${only}-stress`
   t.after(() => {
@@ -1142,7 +1142,7 @@ function testOnlyRepo(t, changes, { exit = 0, testOnly = true, closing = {} } = 
     fs.rmSync(mark, { force: true })
   })
   const stress = `echo run >> ${mark}`
-  const cfg = testOnly ? { paths: ['_test\\.go$'], exclude: ['helpers_test\\.go$'], requires: { '_test\\.go$': '^func Test' }, times: 2, command: `printf '%s\\n' {files} > ${only}; : {base} {seed} {times}; exit ${exit}` } : null
+  const cfg = testOnly ? { paths: ['_test\\.go$'], exclude: ['helpers_test\\.go$'], requires: { '_test\\.go$': '^func Test' }, times: 2, command: `${before}printf '%s\\n' {files} > ${only}; : {base} {seed} {times}; exit ${exit}` } : null
   const made = repo(t, { check: 'true', stress }, { closing: { ...closing, testOnly: cfg } })
   const { dir, git } = made
   for (const file of ['x.go', 'x_test.go', 'y_test.go', 'helpers_test.go']) commitFile(dir, git, file, file.endsWith('_test.go') ? GO_TEST : 'package x\n', `add ${file}`)
@@ -1233,4 +1233,28 @@ test('a minimum that one reused stress does not reach runs the stress', t => {
   assert.equal(files(), null)
   assert.match(result.stdout, /does not reach the minimum of 3 greens/)
   assert.equal(closeEvidenceOf(dir, git).stress.runs, 2)
+})
+
+test('the test-only run goes under closing.repeatLoad', t => {
+  const loaded = path.join(os.tmpdir(), `cuadrilla-close-load-${process.pid}-${Date.now()}`)
+  t.after(() => fs.rmSync(loaded, { force: true }))
+  const { dir } = testOnlyRepo(t, { 'x_test.go': CHANGED }, { before: `sleep 1; test -f ${loaded} || exit 9; `, closing: { repeatLoad: `touch ${loaded}; sleep 600` } })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+})
+
+test('a reopened milestone closing the same code runs its stress again', t => {
+  const { dir, git, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED })
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  assert.equal(stressed(), false)
+  // A red on that code, reopen, and explain it.
+  const sha = closeEvidenceOf(dir, git).sha
+  const red = appendRun(runsFile(dir), { kind: 'check', command: 'true', sha, code: codeHash(sha, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 1, failures: ['node:x'], unidentified: [] })
+  const reopened = spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts/reopen-milestone.mjs'), '--milestone', 'H1'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(reopened.status, 0, reopened.stdout + reopened.stderr)
+  appendRun(runsFile(dir), { kind: 'note', run: red.id, reason: 'environment' })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /the stress runs: an earlier close of H1 was on this same code/)
+  assert.equal(stressed(), true)
 })

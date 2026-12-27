@@ -3,6 +3,7 @@
 
 import { coveringEntry, instant } from './evidence.mjs'
 import { greenCount, requiredGreens, unexplainedReds, unresolvedReds } from './runs.mjs'
+import { expandTestOnly, findReusableStress } from './tests-only.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
 
@@ -118,23 +119,25 @@ export function redRunProblems({ entries, readEvidence, codeOf, records }) {
   return problems
 }
 
-// Why the stress of an earlier code (`stress.reusedFrom`) does not stand for the one of this close, or null: that run is
-// a green stress of the configured command, only test files changed since, and the test-only run is green on the code.
-function reusedStressProblem(evidence, cfg, records, testOnlyDiffOf) {
+// Why the stress of an earlier code (`stress.reusedFrom`) does not stand for the one of this close, or null: it is the
+// one the close had to take from `records` (`findReusableStress`), and the test-only run it cites is green on the code and
+// is the repetition of that diff.
+function reusedStressProblem(evidence, cfg, records, testOnlyDiffOf, isAncestor) {
   const { reusedFrom, testOnly } = evidence.stress
-  const green = r => r !== undefined && r.ok === true && r.dirty === false && r.flaky !== true
-  const base = records.find(r => r.id === reusedFrom)
-  if (!green(base) || base.suspect === true || base.kind !== 'stress' || base.command !== cfg.commands.stress) return 'it is not a green stress of commands.stress in the runs memory'
   if (!cfg.closing.testOnly) return 'the cuadrilla.json of the close commit has no closing.testOnly'
-  let changes
+  let found
   try {
-    changes = testOnlyDiffOf(base.sha, evidence.sha, cfg.closing.testOnly)
+    found = findReusableStress(records, { headSha: evidence.sha, command: cfg.commands.stress, isAncestor, diff: sha => testOnlyDiffOf(sha, evidence.sha, cfg.closing.testOnly) })
   } catch (error) {
     return `the diff since it cannot be read: ${String(error.message).split('\n')[0]}`
   }
-  if (changes.blockers.length > 0) return `since it these are not test files: ${changes.blockers.join(', ')}`
+  if (found.record === null) return found.reason
+  if (found.record.id !== reusedFrom) return `the stress to reuse was ${found.record.id}`
   const run = records.find(r => r.id === testOnly?.runId)
-  if (!green(run) || run.kind !== 'test-only' || run.code !== evidence.code) return `the test-only run ${testOnly?.runId} is not green on the code of the close`
+  if (run === undefined || run.kind !== 'test-only' || run.ok !== true || run.dirty !== false || run.flaky === true || run.suspect === true || run.code !== evidence.code) return `the test-only run ${testOnly?.runId} is not green on the code of the close`
+  const { files, deleted } = found
+  const command = expandTestOnly(cfg.closing.testOnly.command, { base: found.record.sha, files, seed: run.seed, times: cfg.closing.testOnly.times })
+  if (run.reusedFrom !== reusedFrom || JSON.stringify([run.files, run.deleted]) !== JSON.stringify([files, deleted]) || run.command !== command) return `the test-only run ${run.id} is not the repetition of this diff`
   return null
 }
 
@@ -214,7 +217,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     const reusedFrom = withStress ? evidence.stress.reusedFrom : undefined
     let substituted = false
     if (reusedFrom !== undefined) {
-      const why = reusedStressProblem(evidence, cfg, before, testOnlyDiffOf)
+      const why = reusedStressProblem(evidence, cfg, before, testOnlyDiffOf, isAncestor)
       substituted = why === null
       if (why !== null) problem(`the close takes the stress ${reusedFrom} for its own, but ${why}`)
     }

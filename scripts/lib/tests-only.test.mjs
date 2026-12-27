@@ -85,3 +85,16 @@ test('expandTestOnly fills the placeholders, quotes the files and leaves shell t
   const out = expandTestOnly("t {base} {files} {seed} {times} ${CI:+x} '{print}'", { base: 'abc', files: ["a b_test.go", '-x.test.ts'], seed: 7, times: 3 })
   assert.equal(out, "t abc 'a b_test.go' './-x.test.ts' 7 3 ${CI:+x} '{print}'")
 })
+
+test('a submodule that moves is a blocker even when git is told to ignore it', t => {
+  const { git, commit, diff } = repo(t)
+  const gitlink = sha => {
+    git('update-index', '--add', '--cacheinfo', `160000,${sha},sub`)
+    git('commit', '-q', '-m', 'sub')
+    return git('rev-parse', 'HEAD').trim()
+  }
+  commit({ 'x_test.go': GO })
+  const base = gitlink('1'.repeat(40))
+  git('config', 'diff.ignoreSubmodules', 'all')
+  assert.deepEqual(diff(base, gitlink('2'.repeat(40))).blockers, ['sub'])
+})

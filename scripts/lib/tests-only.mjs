@@ -21,7 +21,7 @@ function git(cwd, args) {
 // What changes between two commits, outside `.coordinacion/` and `docs/`: the test files that stay, the deleted ones
 // (they cannot be run) and everything else, which blocks. A rename is a deletion and an addition.
 export function testOnlyDiff({ base, head, cwd, cfg }) {
-  const fields = git(cwd, ['diff', '--name-status', '--no-renames', '-z', base, head]).split('\0')
+  const fields = git(cwd, ['diff', '--name-status', '--no-renames', '--ignore-submodules=none', '-z', base, head]).split('\0')
   const files = []
   const deleted = []
   const blockers = []

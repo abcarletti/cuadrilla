@@ -289,7 +289,8 @@ test('parseArgs wants one milestone and 2 to 5 different tasks', () => {
 })
 
 test('with checkTask the batch runs it until a full check is due', t => {
-  for (const [merges, kind] of [[2, 'check-task'], [8, 'check']]) {
+  // The merges of the batch itself count: with 7 before it, the second of its two is the ninth.
+  for (const [merges, kind] of [[2, 'check-task'], [6, 'check-task'], [7, 'check'], [8, 'check']]) {
     const s = sandbox(t, { 1: { a: '1' }, 2: { b: '2' } }, { checkTask: 'echo check-task {base} >> "$LOG"; echo "scope: partial"' })
     assert.equal(s.node('run.mjs', 'check').status, 0)
     for (let i = 0; i < merges; i++) {

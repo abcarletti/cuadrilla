@@ -1,7 +1,7 @@
 // Lectura y validación de `.coordinacion/cuadrilla.json`, la configuración de cuadrilla de cada proyecto.
 import fs from 'node:fs'
 import path from 'node:path'
-import { hasShellLookalike } from './e2e-task.mjs'
+import { hasShellLookalike, quotesFiles } from './e2e-task.mjs'
 
 export const CONFIG_FILE = '.coordinacion/cuadrilla.json'
 
@@ -86,6 +86,7 @@ function validateTestOnly(value) {
   if (!isCommand(value.command)) throw invalid(`${where}.command must be a non-empty command`)
   if (hasShellLookalike(value.command)) throw invalid(`${where}.command: write {base} and {files}, not \${base} or \${files} (a shell parameter would stay empty)`)
   for (const name of ['{base}', '{files}']) if (!value.command.includes(name)) throw invalid(`${where}.command must have ${name}`)
+  if (quotesFiles(value.command)) throw invalid(`${where}.command: write {files} with no quote next to it (each file is already quoted)`)
 }
 
 // Completa y valida `closing`: un objeto parcial se rellena clave a clave.
@@ -262,6 +263,7 @@ export function validateConfig(config) {
   if (commands.e2eTask !== undefined && commands.e2eTask !== null) {
     if (!isCommand(commands.e2eTask)) throw invalid('commands.e2eTask must be a non-empty string or null')
     if (hasShellLookalike(commands.e2eTask)) throw invalid('commands.e2eTask: write {base} and {files}, not ${base} or ${files} (a shell parameter would stay empty)')
+    if (quotesFiles(commands.e2eTask)) throw invalid('commands.e2eTask: write {files} with no quote next to it (each path is already quoted)')
   }
   if (commands.checkTask !== undefined && commands.checkTask !== null) {
     if (!isCommand(commands.checkTask)) throw invalid('commands.checkTask must be a non-empty string or null')

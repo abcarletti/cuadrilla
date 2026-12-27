@@ -232,7 +232,9 @@ A task merges into the base branch only if there is a green, clean `check` with 
 merge will leave. `--branch` is used by `task-close` inside the `merge` lock; `--index` by the `pre-merge-commit` hook.
 A change to the guards, the hooks or the check command needs a green check even when it touches no other code.
 With `commands.checkTask`, a green `check-task` of that command on the merged code also counts, unless a full check is
-due: no green `check` on an ancestor of the base, or `closing.fullCheckEvery` (8) first-parent merges since the last one.
+due: no green `check` on an ancestor of the base, `closing.fullCheckEvery` (8) first-parent merges since the last one
+(a batch adds its own), code in the base outside a merge since it, or an unexplained red `check` on its first-parent line
+that no green containing it (or later one of the same commit) has lifted.
 
 Exit codes: 0 ok or not applicable, 1 no green check or a conflict, 2 usage or error.
 
@@ -350,7 +352,7 @@ node .coordinacion/scripts/run.mjs check|check-task|e2e|e2e-task|stress
 
 Runs a command of `cuadrilla.json` (`commands.<type>`; `e2e-task` expands `commands.e2eTask` for the merge that is
 HEAD; `check-task` fills `{base}` of `commands.checkTask` with the merge base of `baseBranch` and HEAD, and is red
-without a `scope: docs|partial|full` line in its output, the last one counting) and records it in the run memory with the code it ran on. It refuses an unknown type, a command set to null and
+without a `scope: docs|partial|full` line in its output, the last one counting, or with `docs` while code changed) and records it in the run memory with the code it ran on. It refuses an unknown type, a command set to null and
 the variables of `closing.forbiddenEnv`. A green with a flaky test is recorded as red; a green more than 3 times slower
 than the median of the last 5 is recorded as `suspect`. A `stress` needs a load per core of at most
 `closing.maxLoad`, waiting up to 5 minutes for it. Each record keeps the script and role that asked for

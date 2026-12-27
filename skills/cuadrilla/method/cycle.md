@@ -58,7 +58,7 @@ Per task, one call per step:
    <H>` with `--task`, `--branch` and `--title` for each: one check and one `e2e-task` for all. A red merges nothing: send
    the task at fault back and rerun with the rest. Never hold back a task others wait for.
 6. **Alone** otherwise: `task-close.mjs --task "<AREA> TASK <id>" --milestone <H> --branch <branch> --title "<t>"`. If
-   `--dry-run` finds no green check, first merge the base into the worktree and `run.mjs check`. Both run on the main
+   `--dry-run` finds no green check, first merge the base into the worktree and run the one its `next:` names. Both run on the main
    worktree, clean, on the base branch, take the `merge` lock and write the `DONE` lines; if one says the merge is in but
    `task-done` failed, run what its `next:` says before any other merge.
 7. Record the result (`executors.mjs record --status green|red`), close the sessions you opened, and go on.
@@ -78,13 +78,13 @@ In this order, because each step relies on the one before:
    after checking their area in a clean worktree with `run.mjs check` and `clean-check`).
 2. If the milestone has UI: the global design review (`method/design.md`). Its high and medium findings are fixed as
    ordinary tasks, merged with `task-close`.
-3. Mark the milestone row in `estado.md` as done (the project's `done` marker, **Hecho** or **Done**, in bold) and
-   commit. Then `node .coordinacion/scripts/close-milestone.mjs --milestone <H>` on the main worktree, clean and on
-   the base branch. It checks that every merge has its `DONE` (or a line in `decisiones.md` naming the merge subject),
-   that no plan of the milestone is left under `docs/`, `pendientes-check --closing`, `quiet-check` before and after
-   its runs, `clean-check`, `skip-check`, `commands.cleanCheck`, and the green runs it requires. An e2e or stress
-   already green on that code since the opening, and not cited by its previous close, is cited, not repeated. With `closing.testOnly`, when only test
-   files changed since the last green stress, those files are repeated instead of the stress. Each refusal ends with a `next:` line; do that and run it again.
+3. Mark the milestone row in `estado.md` as done (the project's `done` marker, **Hecho** or **Done**, in bold) and commit.
+   Then `node .coordinacion/scripts/close-milestone.mjs --milestone <H>` on the main worktree, clean and on the base
+   branch. It checks that every merge has its `DONE` (or a line in `decisiones.md` naming the merge subject), that no plan
+   of the milestone is left under `docs/`, `pendientes-check --closing`, `quiet-check` before and after its runs,
+   `clean-check`, `skip-check`, `commands.cleanCheck`, and the green runs it requires. An e2e or stress already green on
+   that code since the opening, and not cited by its previous close, is cited, not repeated. `closing.testOnly` may repeat
+   only the changed tests instead of the stress.
 4. After the close, `evidence-check.mjs` and `clean-check.mjs`: the close has just run the check and the `e2e` on this
    code, so cite their `runId` and do not repeat them; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`, with
    the summary of `measure.mjs --milestone <H>` (cost, hours per role, minutes of validation and of waiting, reviews).
@@ -115,13 +115,11 @@ with ordinary tasks and close again.
 
 ## 6. Run memory and intermittent tests
 
-A `CERRADO` means «stable and unchanged since it was checked», and the run memory proves it. It lives in
-`<git common dir>/cuadrilla/`, shared by every worktree, not versioned; only the scripts write to it.
+A `CERRADO` means «stable and unchanged since it was checked», and the run memory, written only by scripts, proves it.
 
 - A test that failed and then passed with the same code is intermittent: medium severity at least. It is never fixed
   by running it again; the red stays in the memory and the close requires it settled.
 - Settle a red with new code, or with `runs.mjs explain --run <id> --reason "<why>"` only when it came from the
   environment, a test that no longer exists, or an abandoned branch. The auditor reads every reason.
 - `repeat.mjs --pending --milestone <H>` repeats what the milestone owes; a stress red needs its own seed (`--seed`).
-- `run.mjs` exit 3 is an environment fault, not a red. A run marked `suspect` took far longer than usual, and
-  `machineLoad` in its record says how busy the machine was: look at that before the code.
+- A run marked `suspect` took far longer than usual (`machineLoad` says how busy it was): look at that before the code.
