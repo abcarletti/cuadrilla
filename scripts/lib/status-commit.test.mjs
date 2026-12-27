@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changedPaths, codePathsBetween } from './status-commit.mjs'
+import { changedPaths, codePathsBetween, existingChangedPaths } from './status-commit.mjs'
 
 const gitEnv = {
   ...process.env,
@@ -80,4 +80,19 @@ test('the temporary-repo gitEnv keeps a commit from launching git maintenance', 
   git('commit', '-q', '-m', 'first')
   assert.ok(fs.readFileSync(trace, 'utf8').includes('git commit'), 'el rastro debe recoger el commit')
   assert.doesNotMatch(fs.readFileSync(trace, 'utf8'), /git maintenance|gc --auto/)
+})
+
+test('changedPaths and existingChangedPaths list a submodule that git is told to ignore', t => {
+  const { dir } = twoCommits(t)
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: gitEnv }).trim()
+  const gitlink = sha => {
+    git('update-index', '--add', '--cacheinfo', `160000,${sha},sub`)
+    git('commit', '-q', '-m', 'sub')
+    return git('rev-parse', 'HEAD')
+  }
+  const from = gitlink('1'.repeat(40))
+  const to = gitlink('2'.repeat(40))
+  git('config', 'diff.ignoreSubmodules', 'all')
+  assert.deepEqual(inDir(dir, () => changedPaths(from, to)), ['sub'])
+  assert.deepEqual(inDir(dir, () => existingChangedPaths(from, to)), ['sub'])
 })

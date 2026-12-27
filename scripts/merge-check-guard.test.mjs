@@ -7,7 +7,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { codeHash } from './lib/runs.mjs'
-import { branchExists, checkGreenFor, greenCheckFor, mergeTree } from './merge-check-guard.mjs'
+import { branchExists, checkGreenFor, greenCheckFor, mergeTree, fullCheckState } from './merge-check-guard.mjs'
 import './lib/test-git-env.mjs'
 
 const guard = path.join(path.dirname(fileURLToPath(import.meta.url)), 'merge-check-guard.mjs')
@@ -370,4 +370,194 @@ test('--index: a merge that changes commands.check is judged with the check comm
   const r = guardRun(dir, '--index')
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stderr, /changes commands\.check from "npm run check" to "node \.coordinacion\/scripts\/run-with-deadline\.mjs 600 -- npm run check"/)
+})
+
+// ---- commands.checkTask ----
+
+const TASK = 'npm run check:task -- {base}'
+const taskConfig = { ...CONFIG, commands: { ...CONFIG.commands, checkTask: TASK } }
+
+// develop with `checkTask`, a full check recorded on its head, then `merges` merges, each with six plain commits of its
+// branch (so that counting commits differs from counting first-parent merges); and a `check-task` of the next merge.
+function taskRepo(t, merges, { full = {}, task = {} } = {}) {
+  const dir = withRepo(t)
+  write(dir, '.coordinacion/cuadrilla.json', JSON.stringify(taskConfig))
+  commit(dir, 'chore: checkTask')
+  const fullRun = full === null ? null : record(dir, { id: 'full', sha: git(dir, 'rev-parse', 'HEAD'), at: '2026-12-08T09:00:00.000Z', ...full })
+  for (let i = 0; i < merges; i++) {
+    git(dir, 'checkout', '-q', '-b', `m${i}`)
+    for (let j = 0; j < 6; j++) {
+      write(dir, `m${i}.txt`, `${j}\n`)
+      commit(dir, `feat: ${i}.${j}`)
+    }
+    git(dir, 'checkout', '-q', 'develop')
+    git(dir, 'merge', '-q', '--no-ff', '-m', `merge ${i}`, `m${i}`)
+  }
+  record(dir, { kind: 'check-task', command: TASK, scope: 'partial', code: mergedCode(dir), ...task })
+  return { dir, fullRun }
+}
+
+test('a green check-task of the merged code counts while no full check is due', t => {
+  const { dir } = taskRepo(t, 3)
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /ok \(check-task r\d+ \(scope partial\)/)
+})
+
+test('after fullCheckEvery merges only a full check counts', t => {
+  const { dir } = taskRepo(t, 8)
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, /a full check is due \(8 merges since full\)/)
+  record(dir, { code: mergedCode(dir) })
+  assert.equal(guardRun(dir, '--branch', 'feat/x').status, 0)
+})
+
+test('a check-task of another command or on a dirty tree does not count, nor any without a full check on an ancestor', t => {
+  for (const task of [{ command: 'other {base}' }, { dirty: true }]) {
+    const { dir } = taskRepo(t, 1, { task })
+    const r = guardRun(dir, '--branch', 'feat/x')
+    assert.equal(r.status, 1, JSON.stringify(task))
+    assert.match(r.stderr, /no green check/)
+  }
+  for (const full of [null, { sha: 'b'.repeat(40) }, { dirty: true }, { command: 'other' }]) {
+    const { dir } = taskRepo(t, 1, { full })
+    const r = guardRun(dir, '--branch', 'feat/x')
+    assert.equal(r.status, 1, JSON.stringify(full))
+    assert.match(r.stderr, /a full check is due \(no green check on an ancestor of develop\)/)
+  }
+})
+
+test('--index follows the same rule', t => {
+  for (const [merges, status] of [[1, 0], [8, 1]]) {
+    const { dir } = taskRepo(t, merges)
+    git(dir, 'merge', '-q', '--no-ff', '--no-commit', 'feat/x')
+    const r = guardRun(dir, '--index')
+    assert.equal(r.status, status, r.stdout + r.stderr)
+  }
+})
+
+const head = dir => git(dir, 'rev-parse', 'HEAD')
+// Records the check-task of merging feat/x now, and runs the guard.
+function guardTask(dir) {
+  record(dir, { kind: 'check-task', command: TASK, scope: 'partial', code: mergedCode(dir) })
+  return guardRun(dir, '--branch', 'feat/x')
+}
+// A branch from `from` with one commit; → its head.
+function sideBranch(dir, name, from = 'develop') {
+  git(dir, 'checkout', '-q', '-b', name, from)
+  write(dir, `${name}.txt`, 'x\n')
+  commit(dir, `feat: ${name}`)
+  const sha = head(dir)
+  git(dir, 'checkout', '-q', 'develop')
+  return sha
+}
+const mergeIn = (dir, name) => git(dir, 'merge', '-q', '--no-ff', '-m', `merge ${name}`, name)
+const red = (dir, over = {}) => record(dir, { id: 'red', ok: false, exitCode: 1, sha: head(dir), at: '2026-12-08T10:00:00.000Z', ...over })
+const later = '2026-12-08T11:00:00.000Z'
+
+test('code that entered the base without a merge needs a full check; .coordinacion/ and docs/ do not', t => {
+  const { dir } = taskRepo(t, 1)
+  write(dir, 'docs/a.md', 'x\n')
+  write(dir, '.coordinacion/n.md', 'x\n')
+  commit(dir, 'docs: a')
+  assert.equal(guardTask(dir).status, 0)
+  git(dir, 'revert', '--no-edit', '-m', '1', 'HEAD~1')
+  const r = guardTask(dir)
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, /a full check is due \(code entered develop without a merge since full\)/)
+})
+
+test('a red full check on the first-parent line of the base makes the full one due', t => {
+  const { dir } = taskRepo(t, 1)
+  red(dir)
+  const r = guardTask(dir)
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, /a full check is due \(red is red on develop\)/)
+  record(dir, { kind: 'note', run: 'red', reason: 'environment' })
+  assert.equal(guardTask(dir).status, 0)
+})
+
+test('a red full check inside a branch, or on a dirty tree, does not count', t => {
+  const { dir } = taskRepo(t, 1)
+  red(dir, { sha: git(dir, 'rev-parse', 'm0~1') })
+  red(dir, { dirty: true })
+  assert.equal(guardTask(dir).status, 0)
+})
+
+test('a later green of a branch that left before the break does not lift the red', t => {
+  const { dir } = taskRepo(t, 1)
+  const old = sideBranch(dir, 'old')
+  sideBranch(dir, 'breaks')
+  mergeIn(dir, 'breaks')
+  red(dir)
+  record(dir, { sha: old, at: later })
+  mergeIn(dir, 'old')
+  const r = guardTask(dir)
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, /red is red on develop/)
+})
+
+test('a green that contains the red lifts it, and one of the same commit only if it is later', t => {
+  const { dir } = taskRepo(t, 1)
+  red(dir)
+  record(dir, { sha: head(dir), at: '2026-12-08T09:30:00.000Z' })
+  assert.equal(guardTask(dir).status, 1)
+  record(dir, { sha: head(dir), at: later })
+  assert.equal(guardTask(dir).status, 0)
+  const other = taskRepo(t, 1).dir
+  red(other)
+  const fix = sideBranch(other, 'fix')
+  record(other, { sha: fix })
+  mergeIn(other, 'fix')
+  assert.equal(guardTask(other).status, 0)
+})
+
+test('a merge that relaxes closing.fullCheckEvery or closing.testOnly says so', t => {
+  const dir = withRepo(t)
+  git(dir, 'checkout', '-q', 'feat/x')
+  const testOnly = { paths: ['_test'], exclude: [], requires: {}, times: 1, command: 'r {base} {files}' }
+  write(dir, '.coordinacion/cuadrilla.json', JSON.stringify({ ...CONFIG, closing: { fullCheckEvery: 9999, testOnly } }))
+  commit(dir, 'chore: relax')
+  git(dir, 'checkout', '-q', 'develop')
+  record(dir, { code: mergedCode(dir) })
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, /changes closing\.fullCheckEvery from 8 to 9999/)
+  assert.match(r.stderr, /changes closing\.testOnly from null to \{/)
+})
+
+test('the next: line names check-task while no full check is due', t => {
+  const { dir } = taskRepo(t, 1, { task: { code: 'other' } })
+  assert.match(guardRun(dir, '--branch', 'feat/x').stderr, /next: .*run\.mjs check-task in its worktree/)
+  const due = taskRepo(t, 8).dir
+  assert.match(guardRun(due, '--branch', 'feat/x').stderr, /next: .*run\.mjs check in its worktree/)
+})
+
+test('a red full check of the very code being merged refuses the check-task of it', t => {
+  const { dir } = taskRepo(t, 1)
+  record(dir, { id: 'red', ok: false, exitCode: 1, code: mergedCode(dir) })
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stderr, /a full check is due \(red is red on the code being merged\)/)
+})
+
+test('once that red is explained the check-task of the merged code counts', t => {
+  const { dir } = taskRepo(t, 1)
+  record(dir, { id: 'red', ok: false, exitCode: 1, code: mergedCode(dir) })
+  record(dir, { kind: 'note', run: 'red', reason: 'environment' })
+  const r = guardRun(dir, '--branch', 'feat/x')
+  assert.equal(r.status, 0, r.stderr)
+})
+
+test('the ancestors of the base are listed once, whatever the number of green checks', () => {
+  const records = Array.from({ length: 50 }, (_, i) => ({ id: `g${i}`, kind: 'check', command: CHECK, dirty: false, ok: true, sha: `s${i}`, at: '2026-12-08T10:00:00.000Z' }))
+  const calls = []
+  const git = (...args) => {
+    calls.push(args.join(' '))
+    if (args.includes('--count')) return { status: 0, stdout: '0\n' }
+    return { status: 0, stdout: records.map(r => r.sha).join('\n') }
+  }
+  assert.equal(fullCheckState({ records, base: 'develop', command: CHECK, fullCheckEvery: 8, git }).run.id, 'g49')
+  assert.deepEqual(calls.filter(c => !c.includes('--count')), ['rev-list develop'])
 })

@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.8.0
+
+### What changes for you
+
+- **A close whose changes are tests only need not repeat the stress** (`closing.testOnly`, off by default). When the last
+  stress of `commands.stress` on an ancestor is green and only test files changed since, the close runs
+  `closing.testOnly.command` on those files instead (kind `test-only`) and the evidence names the stress in
+  `stress.reusedFrom` and the run in `stress.testOnly`. `evidence-check` recomputes the diff. It only applies when one
+  stress reaches the minimum of greens, and a green stress of the very code of the close still comes first.
+- **The check of what a task affects can let its merge in** (`commands.checkTask`, off by default). `run.mjs check-task`
+  records it with the `scope:` its output says; the merge guard and `task-batch` accept it until
+  `closing.fullCheckEvery` (8) merges have entered since the last full check on an ancestor of the base, and the `DONE`
+  evidence says which check it was (`check.kind`, `check.scope`). Closes still count only `check` and `stress`. A full
+  check is also due after code entered the base outside a merge, or after an unexplained red `check` on the first-parent
+  line of the base that no green containing it has lifted, or of the very code being merged. A `scope: docs` with code changed is red.
+- A reopened milestone closing the same code runs its stress again. `{files}` next to a quote or inside a quoted string is now refused in
+  `commands.e2eTask` and `closing.testOnly.command`. The merge guard says when a merge changes `closing.fullCheckEvery`
+  or `closing.testOnly`, and a submodule that moves counts as changed even when git is told to ignore it. A `suspect` run
+  is compared only with greens of its own `scope`.
+
+## 1.7.0
+
+### What changes for you
+
+- **A close does not repeat a stress its code already has.** A green recorded stress counts under the same rules as the
+  e2e: clean, neither flaky nor suspect, of `commands.stress`, on the exact code of the close, not from before the opening
+  and not cited by an earlier close of the same milestone. Then the close launches only the runs missing for the minimum,
+  maybe none, so two milestones closed on the same code, both open when it ran, or a `run.mjs stress` made before the close, cost one stress.
+  With nothing to reuse it still runs at least one, and a reopened milestone runs its own again.
+- The evidence cites reused and new runs in `stress.runIds` and names the reused ones in `reused`; `stress.runs` counts
+  the runs of that close, which may be 0.
+- `evidence-check` refuses a close with stress whose `stress.runIds` is empty.
+
 ## 1.6.1
 
 - A task id used in an earlier milestone can be used again. `task-batch` merged such a batch and then `task-done` refused

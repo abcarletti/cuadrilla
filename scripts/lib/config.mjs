@@ -1,7 +1,7 @@
 // Lectura y validación de `.coordinacion/cuadrilla.json`, la configuración de cuadrilla de cada proyecto.
 import fs from 'node:fs'
 import path from 'node:path'
-import { hasShellLookalike } from './e2e-task.mjs'
+import { hasShellLookalike, quotesFiles } from './e2e-task.mjs'
 
 export const CONFIG_FILE = '.coordinacion/cuadrilla.json'
 
@@ -38,6 +38,8 @@ export const CLOSING_DEFAULTS = {
   repeatLoad: null,
   adverseClock: null,
   maxLoad: 2,
+  testOnly: null,
+  fullCheckEvery: 8,
 }
 export const HEARTBEAT_DEFAULTS = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
 export const LIMITS_DEFAULTS = { reviewRounds: 3, attempts: 2 }
@@ -63,6 +65,30 @@ function validateAdverseClock(value) {
   })
 }
 
+// `closing.testOnly`: null, or what tells a diff of tests only and the command that replaces the stress for it.
+function validateTestOnly(value) {
+  if (value === null) return
+  const where = 'closing.testOnly'
+  const keys = ['paths', 'exclude', 'requires', 'times', 'command']
+  if (!isPlainObject(value)) throw invalid(`${where} must be null or { ${keys.join(', ')} }`)
+  for (const key of Object.keys(value)) if (!keys.includes(key)) throw invalid(`${where}.${key} does not exist (only ${keys.join(', ')})`)
+  for (const key of ['paths', 'exclude']) {
+    if (!Array.isArray(value[key])) throw invalid(`${where}.${key} must be a list of regular expressions`)
+    value[key].forEach((source, i) => checkRegex(source, `${where}.${key}[${i}]`))
+  }
+  if (value.paths.length === 0) throw invalid(`${where}.paths must not be empty`)
+  if (!isPlainObject(value.requires)) throw invalid(`${where}.requires must be an object of path expression to content expression`)
+  for (const [file, content] of Object.entries(value.requires)) {
+    checkRegex(file, `${where}.requires key "${file}"`)
+    checkRegex(content, `${where}.requires["${file}"]`)
+  }
+  if (!isPositiveInt(value.times)) throw invalid(`${where}.times must be an integer greater than or equal to 1`)
+  if (!isCommand(value.command)) throw invalid(`${where}.command must be a non-empty command`)
+  if (hasShellLookalike(value.command)) throw invalid(`${where}.command: write {base} and {files}, not \${base} or \${files} (a shell parameter would stay empty)`)
+  for (const name of ['{base}', '{files}']) if (!value.command.includes(name)) throw invalid(`${where}.command must have ${name}`)
+  if (quotesFiles(value.command)) throw invalid(`${where}.command: write {files} outside quotes, with none next to it (each file is already quoted)`)
+}
+
 // Completa y valida `closing`: un objeto parcial se rellena clave a clave.
 function validateClosing(closing) {
   if (closing !== undefined && !isPlainObject(closing)) throw invalid('closing debe ser un objeto')
@@ -71,7 +97,7 @@ function validateClosing(closing) {
   }
   // Copia propia de las listas y objetos por defecto: nadie puede cambiárselos al resto del proceso.
   const merged = { ...structuredClone(CLOSING_DEFAULTS), ...closing }
-  for (const key of ['minGreenRuns', 'minGreenChecks', 'stressSuites', 'repeatTimes', 'maxRepeatIds']) {
+  for (const key of ['minGreenRuns', 'minGreenChecks', 'stressSuites', 'repeatTimes', 'maxRepeatIds', 'fullCheckEvery']) {
     if (!isPositiveInt(merged[key])) throw invalid(`closing.${key} debe ser un entero mayor o igual que 1`)
   }
   if (!Array.isArray(merged.notRunExitCodes) || !merged.notRunExitCodes.every(n => Number.isInteger(n) && n >= 1 && n <= 255)) {
@@ -103,6 +129,7 @@ function validateClosing(closing) {
   if (merged.repeatLoad !== null && !isCommand(merged.repeatLoad)) throw invalid('closing.repeatLoad must be null or a non-empty command')
   if (merged.maxLoad !== null && !(typeof merged.maxLoad === 'number' && Number.isFinite(merged.maxLoad) && merged.maxLoad > 0)) throw invalid('closing.maxLoad must be null or a number greater than 0 (load per core)')
   validateAdverseClock(merged.adverseClock)
+  validateTestOnly(merged.testOnly)
   if (!isPlainObject(merged.versions) || !Object.entries(merged.versions).every(([k, v]) => /^[a-z0-9-]+$/.test(k) && isCommand(v))) {
     throw invalid('closing.versions debe ser un objeto de nombres (a-z, 0-9, -) a comandos no vacíos')
   }
@@ -236,6 +263,12 @@ export function validateConfig(config) {
   if (commands.e2eTask !== undefined && commands.e2eTask !== null) {
     if (!isCommand(commands.e2eTask)) throw invalid('commands.e2eTask must be a non-empty string or null')
     if (hasShellLookalike(commands.e2eTask)) throw invalid('commands.e2eTask: write {base} and {files}, not ${base} or ${files} (a shell parameter would stay empty)')
+    if (quotesFiles(commands.e2eTask)) throw invalid('commands.e2eTask: write {files} outside quotes, with none next to it (each path is already quoted)')
+  }
+  if (commands.checkTask !== undefined && commands.checkTask !== null) {
+    if (!isCommand(commands.checkTask)) throw invalid('commands.checkTask must be a non-empty string or null')
+    if (/\$\{base\}/.test(commands.checkTask)) throw invalid('commands.checkTask: write {base}, not ${base} (a shell parameter would stay empty)')
+    if (!commands.checkTask.includes('{base}')) throw invalid('commands.checkTask must have {base}')
   }
   if (config.language !== undefined && !LANGUAGES.includes(config.language)) throw invalid(`language must be one of ${LANGUAGES.join(', ')}`)
   return {
@@ -249,6 +282,7 @@ export function validateConfig(config) {
       cleanCheck: commands.cleanCheck ?? null,
       e2eTask: commands.e2eTask ?? null,
       worktreeSetup: commands.worktreeSetup ?? null,
+      checkTask: commands.checkTask ?? null,
     },
     language: config.language ?? 'es',
     limits: validateLimits(config.limits),

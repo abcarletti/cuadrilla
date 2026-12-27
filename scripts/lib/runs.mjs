@@ -3,18 +3,18 @@
 // código sobre el que corrió. Aquí están también el análisis de los fallos de cada runner, las reglas de variables
 // prohibidas y los recuentos de verdes y rojos que usan el cierre y `evidence-check`. Es fricción y trazabilidad,
 // no una firma: se puede editar a mano, y eso lo vigila la revisión.
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { CODE_EXEMPT, isCodePath, parseE2E, porcelainPaths } from './evidence.mjs'
+import { CODE_EXEMPT, isCodePath, isMilestoneCode, parseE2E, porcelainPaths } from './evidence.mjs'
 import { loadPerCore } from './load.mjs'
 
 // Exit codes that mean the command could not run at all (permission denied, not found): an environment fault, not a
 // verdict on the code. Handled like `closing.notRunExitCodes` but not configurable.
 export const ENV_FAULT_CODES = [126, 127]
-export const RESULT_KINDS = ['check', 'e2e', 'e2e-task', 'stress', 'repeat']
+export const RESULT_KINDS = ['check', 'e2e', 'e2e-task', 'stress', 'repeat', 'test-only', 'check-task']
 // Variables con las que `make` pasa a sus hijos las variables de la línea de órdenes (`make x X=…`).
 export const STRIPPED_ENV = ['MAKEFLAGS', 'MFLAGS', 'MAKEOVERRIDES', 'MAKELEVEL']
 
@@ -332,6 +332,21 @@ export function writeRunLog(cwd, id, output) {
   return file
 }
 
+// What a `check-task` without its `scope:` line records as its failure. It names no test, so it is never owed a repeat.
+export const NO_SCOPE = 'no scope line'
+export const DOCS_SCOPE = 'docs scope with code'
+
+// The code paths (`isMilestoneCode`) that change from `base` to `sha`.
+function codeSince(cwd, base, sha) {
+  const out = execFileSync('git', ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', base, sha], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
+  return out.split('\0').filter(Boolean).filter(isMilestoneCode)
+}
+
+// The scope a `check-task` says it covered: the last `scope:` line of its output, or null.
+export function checkScope(output) {
+  return [...output.replace(ANSI, '').matchAll(/^scope: (docs|partial|full)\r?$/gm)].at(-1)?.[1] ?? null
+}
+
 // Ejecuta `command`, y salvo que se interrumpa o no llegue a ejecutarse (`closing.notRunExitCodes`) lo registra.
 // Una muerte por señal (SIGSEGV, SIGKILL…) no es una interrupción: `exitCode` ya vale 128 + señal y, si ese código
 // no está en `notRunExitCodes`, es un rojo como cualquier otro. Si el árbol o el código cambian mientras corre, la
@@ -341,7 +356,9 @@ export function writeRunLog(cwd, id, output) {
 // Each record also says who asked for it (`by`, the script; `role`, CUADRILLA_ROLE of the session), the load per core
 // before and after (`machineLoad`) and the seconds spent waiting for a lock (`waitSeconds`, written by run-with-deadline
 // into CUADRILLA_WAIT_FILE), so that a slow milestone can be explained afterwards. Nothing is decided on them.
-export async function runAndRecord({ kind, command, cwd, env, root, closing, extra = {} }) {
+// `recordAs` is the command the record keeps when `command` is that template already filled in.
+export async function runAndRecord({ kind, command: run, recordAs = run, cwd, env, root, closing, extra = {} }) {
+  const command = recordAs
   const state = workingState(cwd)
   const waitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-wait-'))
   const waitFile = path.join(waitDir, 'seconds')
@@ -349,7 +366,7 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing, ext
   let result
   let waitSeconds
   try {
-    result = await runShell(command, { cwd, env: { ...(env ?? process.env), CUADRILLA_WAIT_FILE: waitFile } })
+    result = await runShell(run, { cwd, env: { ...(env ?? process.env), CUADRILLA_WAIT_FILE: waitFile } })
     waitSeconds = readWaits(waitFile)
   } finally {
     fs.rmSync(waitDir, { recursive: true, force: true })
@@ -360,10 +377,15 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing, ext
     return { exitCode, seconds, output, record: null, envFault: true }
   }
   if (result.interrupted || closing.notRunExitCodes.includes(exitCode)) {
-    return { exitCode, seconds, output, record: null }
+    return { exitCode, seconds, output, record: null, interrupted: result.interrupted }
   }
   const flaky = exitCode === 0 && parseE2E(output).flaky > 0
-  const ok = exitCode === 0 && !flaky
+  const scope = kind === 'check-task' ? checkScope(output) : null
+  const unscoped = kind === 'check-task' && scope === null
+  // `scope: docs` with code since the base: the script skipped what it had to check.
+  const undocumented = scope === 'docs' ? codeSince(cwd, extra.base, state.sha) : []
+  if (undocumented.length > 0) console.log(`scope docs, but the code changed: ${undocumented.join(', ')}`)
+  const ok = exitCode === 0 && !flaky && !unscoped && undocumented.length === 0
   let failures = []
   let unidentified = []
   if (flaky) {
@@ -372,12 +394,14 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing, ext
   } else if (!ok) {
     ;({ failures, unidentified } = parseFailures(output, root))
   }
+  if (unscoped && failures.length === 0) failures = [NO_SCOPE]
+  if (undocumented.length > 0 && failures.length === 0) failures = [DOCS_SCOPE]
   const after = workingState(cwd)
   const dirty = state.dirty || after.dirty || after.code !== state.code
   const by = path.basename(process.argv[1] ?? '', '.mjs') || null
   const trace = { by, role: process.env.CUADRILLA_ROLE || null, machineLoad: [loadBefore, loadPerCore()], waitSeconds }
-  const record = { ...extra, ...trace, id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
-  const ratio = ok ? suspectRatio(readRuns(runsFile(cwd)).records, { kind, command, durationMs }) : null
+  const record = { ...extra, ...(scope === null ? {} : { scope }), ...trace, id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
+  const ratio = ok ? suspectRatio(readRuns(runsFile(cwd)).records, { kind, command, scope: scope ?? undefined, durationMs }) : null
   if (ratio !== null) {
     record.suspect = true
     console.error(`warning: this run took ${ratio.toFixed(1)}× the median of the last greens; check the machine load before trusting it`)
@@ -402,10 +426,10 @@ function readWaits(file) {
 // Duration of a record in ms (older records only have whole seconds).
 const durationOf = r => (typeof r.durationMs === 'number' ? r.durationMs : (r.seconds ?? 0) * 1000)
 
-// How many times slower than the median of the last 5 greens of the same kind and command this run was, when that is
+// How many times slower than the median of the last 5 greens of the same kind, command and scope this run was, when that is
 // more than 3 and there are at least 3 previous greens; null otherwise.
-export function suspectRatio(records, { kind, command, durationMs }) {
-  const greens = records.filter(r => r.kind === kind && r.command === command && r.ok === true && r.flaky !== true).slice(-5)
+export function suspectRatio(records, { kind, command, scope, durationMs }) {
+  const greens = records.filter(r => r.kind === kind && r.command === command && r.scope === scope && r.ok === true && r.flaky !== true).slice(-5)
   if (greens.length < 3) return null
   const sorted = greens.map(durationOf).sort((a, b) => a - b)
   const mid = sorted.length >> 1
@@ -474,7 +498,7 @@ export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds
     if (run.dirty && !dirtyDebt) continue
     if (!dirtyDebt && run.code === code) continue
     if (new Date(run.at) < since || explanationOf(records, run.id) !== null) continue
-    const failures = run.failures ?? []
+    const failures = (run.failures ?? []).filter(f => f !== NO_SCOPE && f !== DOCS_SCOPE)
     if (failures.length === 0) {
       if (run.flaky && !run.dirty) result.push({ run, missing: [], block: false, flaky: true })
       continue

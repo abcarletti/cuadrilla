@@ -235,8 +235,9 @@ const v2 = (over = {}) => ({
   ...over,
 })
 const goodRecords = () => [run('c1'), run('s1', { kind: 'stress', command: 's' }), run('s2', { kind: 'stress', command: 's' })]
-const strict = ({ lines = closeLines, evidence = {}, records = goodRecords(), cfg = cfgAt, openEvidence, closeEvidence, commits = {}, codeOf = sha => `code-${sha[0]}`, isAncestor = () => true, commitExists = () => true } = {}) =>
+const strict = ({ lines = closeLines, evidence = {}, records = goodRecords(), cfg = cfgAt, openEvidence, closeEvidence, commits = {}, codeOf = sha => `code-${sha[0]}`, isAncestor = () => true, commitExists = () => true, testOnlyDiffOf } = {}) =>
   strictCloseProblems({
+    testOnlyDiffOf,
     entries: statusEntries(lines, AREAS),
     readEvidence: entry => {
       if (entry.kind === 'CERRADO') return closeEvidence === undefined ? v2(evidence) : closeEvidence
@@ -455,6 +456,14 @@ test('the runs a close cites must be clean, with the configured command, and the
   }
 })
 
+test('a close with stress has to cite runs that exist, green and on its code', () => {
+  const citing = (runIds, records) => strict({ records, evidence: { stress: { exitCode: 0, seconds: 0, runs: 0, runIds } } }).problems.join('\n')
+  assert.equal(citing(['s1', 's2']), '')
+  assert.match(citing([]), /cites no stress run/)
+  assert.match(citing(['nope']), /nope/)
+  for (const over of [{ ok: false }, { code: 'code-9' }]) assert.match(citing(['s9'], [...goodRecords(), run('s9', { kind: 'stress', command: 's', ...over })]), /s9/)
+})
+
 test('rules of a close: without redRules a dirty red and a seed-less settle of a seeded stress red stay green', () => {
   const dirty = run('dr', { ok: false, dirty: true, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: ['node:b.test.mjs'] })
   const stress = run('sr', { kind: 'stress', command: 's', ok: false, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: ['node:a.test.mjs'], seed: '42' })
@@ -543,4 +552,35 @@ test('withCoveredNotes explains the red e2e of a covered task when the covering 
   assert.deepEqual(timed.slice(sameMinute.length).map(n => n.run), ['s1'])
   // Without a covering DONE nothing is explained.
   assert.equal(withCoveredNotes({ entries: entries.slice(0, 1), readEvidence, records }).length, records.length)
+})
+
+test('a close that takes the stress of an earlier code needs it green, only tests changed and a green test-only run', () => {
+  const cfg = { ...cfgAt, closing: { ...cfgAt.closing, testOnly: { paths: ['x'], times: 1, command: 'o {base} {files} {seed}' } } }
+  const earlier = over => run('s0', { kind: 'stress', command: 's', code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', ...over })
+  const only = over => run('t1', { kind: 'test-only', command: `o ${SHA_OF(1)} 'x_test.go' 7`, reusedFrom: 's0', files: ['x_test.go'], deleted: [], seed: 7, ...over })
+  const judge = ({ base = {}, test = {}, config = cfg, blockers = [], files = ['x_test.go'], more = [] } = {}) =>
+    strict({
+      cfg: config,
+      records: [run('c1'), run('c2'), earlier(base), only(test), ...more],
+      evidence: { stress: { exitCode: 0, seconds: 0, runs: 0, runIds: ['s0'], reusedFrom: 's0', testOnly: { runId: 't1' } } },
+      testOnlyDiffOf: () => ({ files, deleted: [], blockers }),
+    }).problems.join('\n')
+  // Two checks and the reused stress make the three greens.
+  assert.equal(judge(), '')
+  assert.match(judge({ blockers: ['x.go'] }), /not test files: x\.go/)
+  assert.match(judge({ test: { ok: false } }), /test-only run t1 is not green/)
+  assert.match(judge({ test: { code: 'code-1' } }), /test-only run t1 is not green/)
+  assert.match(judge({ base: { ok: false } }), /is not green/)
+  assert.match(judge({ base: { suspect: true } }), /is not green/)
+  assert.match(judge({ base: { command: 'other' } }), /no earlier stress of this command/)
+  const other = /test-only run t1 is not the repetition of this diff/
+  assert.match(judge({ files: ['x_test.go', 'y_test.go'] }), other)
+  assert.match(judge({ test: { reusedFrom: 's9' } }), other)
+  assert.match(judge({ test: { command: 'true' } }), other)
+  assert.match(judge({ test: { deleted: ['z_test.go'] } }), other)
+  assert.match(judge({ test: { suspect: true } }), /test-only run t1 is not green/)
+  const redAfter = run('s9', { kind: 'stress', command: 's', code: 'code-1', sha: SHA_OF(1), ok: false, failures: [], at: '2026-11-17T10:06:00.000Z' })
+  assert.match(judge({ more: [redAfter] }), /the last stress \(s9\) is not green/)
+  assert.match(judge({ more: [{ ...redAfter, ok: true }] }), /the stress to reuse was s9/)
+  assert.match(judge({ config: cfgAt }), /no closing\.testOnly/)
 })

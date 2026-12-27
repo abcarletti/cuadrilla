@@ -287,3 +287,25 @@ test('parseArgs wants one milestone and 2 to 5 different tasks', () => {
     ['--milestone', 'H1', ...flags(1), '--task', 'APP TASK B2', '--branch', 'b'],
   ]) assert.equal(parseArgs(bad), null, bad.join(' '))
 })
+
+test('with checkTask the batch runs it until a full check is due', t => {
+  // The merges of the batch itself count: with 7 before it, the second of its two is the ninth.
+  for (const [merges, kind] of [[2, 'check-task'], [6, 'check-task'], [7, 'check'], [8, 'check']]) {
+    const s = sandbox(t, { 1: { a: '1' }, 2: { b: '2' } }, { checkTask: 'echo check-task {base} >> "$LOG"; echo "scope: partial"' })
+    assert.equal(s.node('run.mjs', 'check').status, 0)
+    for (let i = 0; i < merges; i++) {
+      s.git('switch', '-q', '-c', `old${i}`)
+      s.git('commit', '-q', '--allow-empty', '-m', `chore: ${i}`)
+      s.git('switch', '-q', 'main')
+      s.git('-c', 'core.hooksPath=/dev/null', 'merge', '-q', '--no-ff', '-m', `chore: merge ${i}`, `old${i}`)
+      s.git('branch', '-q', '-d', `old${i}`)
+    }
+    const base = s.git('rev-parse', 'HEAD')
+    fs.writeFileSync(path.join(s.main, '..', 'log'), '')
+    const r = s.batch([1, 2])
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.deepEqual(s.ran(), ['setup', kind === 'check' ? 'check' : `check-task ${base}`])
+    assert.equal(s.evidence(1).check.kind, kind)
+    assert.equal(s.evidence(2).check.scope, kind === 'check' ? 'full' : 'partial')
+  }
+})

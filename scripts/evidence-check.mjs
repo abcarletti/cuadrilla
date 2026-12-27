@@ -42,6 +42,7 @@ import { ESTADO, batchProblems, checkEvidence, commitSubject, coveringEntry, evi
 import { codeAfterCloseProblems, milestoneOrderProblems, redRunProblems, strictCloseProblems, withCoveredNotes } from './lib/closes.mjs'
 import { ancestry, blobs, commitInfos, firstParentPaths, lineCommits } from './lib/git-batch.mjs'
 import { codeHash, isAncestor, readRuns, runsFile } from './lib/runs.mjs'
+import { testOnlyDiff } from './lib/tests-only.mjs'
 import { changedPaths, codePathsBetween, existingChangedPaths, lineCommit } from './lib/status-commit.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
@@ -121,6 +122,7 @@ export function validateWithNotes({
   codeOf,
   records,
   commitExists,
+  testOnlyDiffOf,
   mergesSince = () => [],
 }) {
   const errors = []
@@ -235,7 +237,7 @@ export function validateWithNotes({
   }
   records = withCoveredNotes({ entries, readEvidence: readEvidenceOf, records, commitTime })
   errors.push(...redRunProblems({ entries, readEvidence: readEvidenceOf, codeOf, records }))
-  const strict = strictCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists })
+  const strict = strictCloseProblems({ entries, readEvidence: readEvidenceOf, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists, testOnlyDiffOf })
   errors.push(...strict.problems)
   return { errors, notes: strict.notes }
 }
@@ -453,6 +455,7 @@ function main() {
       }
     },
     codeOf: sha => codeHash(sha),
+    testOnlyDiffOf: (base, head, cfg) => testOnlyDiff({ base, head, cfg }),
     records,
     mergesSince: commit => mergesInBase(commit, config.baseBranch),
     commitExists: sha => {

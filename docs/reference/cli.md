@@ -78,8 +78,18 @@ node .coordinacion/scripts/close-milestone.mjs --milestone <H>
 
 Closes a milestone: runs the closing gates and checks in order (clean, skipped tests, check, full e2e, stress up to
 `closing.minGreenRuns` greens (without stress, the check up to `closing.minGreenChecks`), repetitions of pending tests, `closing.adverseClock`, quiet check), records each run,
-and only if everything passes commits the v2 evidence and the `CERRADO` line of `estado.md`. Run it in the main tree,
-clean and on the base branch, with the milestone open.
+and only if everything passes commits the v2 evidence and the `CERRADO` line of `estado.md`. A recorded e2e or stress is
+reused instead of run again if it is green, clean, neither flaky nor suspect, of the configured command, on the exact
+code of the close, not from before the opening and not cited by an earlier close of the same milestone (another
+milestone's close does not count). With a stress to reuse, only the runs missing for the minimum are launched, maybe
+none; the evidence lists the reused ids in `stress.reused`, and `stress.runs` counts those launched. The minimum counts
+every clean green on that code, reusable or not; the reuse conditions only decide whether at least one run is needed.
+Run it in the main tree, clean and on the base branch, with the milestone open.
+
+With `closing.testOnly`, when no stress of the code of the close can be reused and only test files changed since the last
+green stress of an ancestor, its command repeats those files (`test-only`) in place of the stress; the evidence says
+`stress.reusedFrom` and `stress.testOnly`. A red one stops the close; one that exits with a `closing.notRunExitCodes`
+code is not recorded and the stress runs.
 
 Exit codes: 0 done; 1 a check failed or something is left unsettled; 2 usage, configuration, wrong tree or branch,
 milestone not open or already closed, or forbidden variables; the signal code if a run was interrupted or exited with
@@ -221,6 +231,10 @@ node .coordinacion/scripts/merge-check-guard.mjs --branch <branch> | --index
 A task merges into the base branch only if there is a green, clean `check` with the configured command on the code the
 merge will leave. `--branch` is used by `task-close` inside the `merge` lock; `--index` by the `pre-merge-commit` hook.
 A change to the guards, the hooks or the check command needs a green check even when it touches no other code.
+With `commands.checkTask`, a green `check-task` of that command on the merged code also counts, unless a full check is
+due: no green `check` on an ancestor of the base, `closing.fullCheckEvery` (8) first-parent merges since the last one
+(a batch adds its own), code in the base outside a merge since it, or an unexplained red `check` on its first-parent line
+that no green containing it (or later one of the same commit) has lifted.
 
 Exit codes: 0 ok or not applicable, 1 no green check or a conflict, 2 usage or error.
 
@@ -333,11 +347,12 @@ Installed: `.coordinacion/scripts/`.
 ## run.mjs
 
 ```
-node .coordinacion/scripts/run.mjs check|e2e|e2e-task|stress
+node .coordinacion/scripts/run.mjs check|check-task|e2e|e2e-task|stress
 ```
 
 Runs a command of `cuadrilla.json` (`commands.<type>`; `e2e-task` expands `commands.e2eTask` for the merge that is
-HEAD) and records it in the run memory with the code it ran on. It refuses an unknown type, a command set to null and
+HEAD; `check-task` fills `{base}` of `commands.checkTask` with the merge base of `baseBranch` and HEAD, and is red
+without a `scope: docs|partial|full` line in its output, the last one counting, or with `docs` while code changed) and records it in the run memory with the code it ran on. It refuses an unknown type, a command set to null and
 the variables of `closing.forbiddenEnv`. A green with a flaky test is recorded as red; a green more than 3 times slower
 than the median of the last 5 is recorded as `suspect`. A `stress` needs a load per core of at most
 `closing.maxLoad`, waiting up to 5 minutes for it. Each record keeps the script and role that asked for
@@ -386,7 +401,7 @@ node .coordinacion/scripts/task-batch.mjs --milestone H2 --task "BACKEND TASK B9
 
 Closes 2 to 5 reviewed tasks together, under the `merge` lock. In a temporary worktree (`.cuadrilla/worktrees/task-batch`)
 it merges the branches in the given order, each with its own `--no-ff` merge, and runs `commands.worktreeSetup` (required),
-one `commands.check` and, if any task touches `e2eTriggers`, one `commands.e2eTask` for the whole batch; a green already
+one `commands.check` (`commands.checkTask` while no full check is due) and, if any task touches `e2eTriggers`, one `commands.e2eTask` for the whole batch; a green already
 recorded on that code is reused. Only with everything green does the base branch move, straight to the last merge. Then it
 removes the task worktrees and branches and runs `task-done` for each task. `--dry-run` checks the arguments and the state
 and writes nothing. Environment: the same variables as `task-close`.

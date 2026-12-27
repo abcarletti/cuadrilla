@@ -9,6 +9,8 @@ export const CODE_EXEMPT = ['.coordinacion/', 'docs/']
 export function isCodePath(p) {
   return !CODE_EXEMPT.some(prefix => p.startsWith(prefix))
 }
+// Code for the milestone rule and for a `scope: docs`: `isCodePath` minus markdown at the repository root.
+export const isMilestoneCode = p => isCodePath(p) && !(!p.includes('/') && p.endsWith('.md'))
 
 // The lock `install.mjs` writes; a commit that changes it may be the installer's own (`installer-commit.mjs`, D11).
 export const LOCK_FILE = '.coordinacion/cuadrilla-lock.json'
@@ -133,6 +135,14 @@ function runOrPending(evidence, config, key) {
     if (!['task', 'batch'].includes(evidence.e2e?.scope)) return false
   }
   return runPassed(evidence[key])
+}
+
+// The check a `DONE` cites when the project has `commands.checkTask`: the last clean green one of `code`, the full check
+// before a `check-task`; null if there is none.
+export function citedCheck(records, { code, commands }) {
+  const last = (kind, command) => records.findLast(r => r.kind === kind && r.command === command && r.ok === true && r.dirty === false && r.code === code)
+  const run = last('check', commands.check) ?? last('check-task', commands.checkTask)
+  return run ? { kind: run.kind, runId: run.id, scope: run.kind === 'check' ? 'full' : run.scope } : null
 }
 
 const MILESTONE_LABEL = /^H\d+[A-Z]?$/

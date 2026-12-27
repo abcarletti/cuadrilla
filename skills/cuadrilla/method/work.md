@@ -14,12 +14,11 @@ someone who was not there. Guessing where the plan is silent is the most expensi
   pass, commit. A test that would pass without the change proves nothing.
 - **A closed plan.** What another session executes contains no «consider», «decide», «either … or» and no step that
   forces a guess. Each task names its files, signatures, values, commands and expected output, its `level` and its
-  `type`. Whoever writes a plan verifies every API and version it cites with tools, never from memory.
+  `type`. Every API and version is checked with tools (`npm view`, `go doc`, the library's docs), never from memory.
 - **A gap is a stop.** If the plan is missing something, contradicts the code or asks for something that looks wrong,
   stop and send `JEFE: BLOQUEADO <what, what you tried>`. Do not choose between options, widen the scope or fix
   something else on the way.
-- **Verify before saying done.** Nothing is done without the command's output in front of you. Long output goes to a
-  file; read the summary.
+- **Verify before saying done.** Nothing is done without the command's output in front of you.
 - **Debug the cause.** Find why it fails before changing anything. A measure that hides a symptom (a retry, a longer
   wait, fewer workers) without a proven cause goes into `pendientes.md`, in the same commit, with the experiment that
   would confirm or remove it.
@@ -31,18 +30,14 @@ someone who was not there. Guessing where the plan is silent is the most expensi
 - **Clock limits.** `run-with-deadline.mjs` exit 124 means the deadline ran out, not that a test failed; exit 75 means
   another process holds the lock. Read its `next:` line.
 - **Task size.** Work on the same topic or file goes into one task: each task has a fixed start-up, read and review cost.
-- **Planning in proportion.** Outside the fast lane, a small milestone gets one planner and one plan-review pass; several areas get one planner
-  per area, in parallel, all before the opening; light tasks get a short entry (`method/cycle.md` §1).
-- **Versions and APIs** are checked with tools (`npm view`, `go doc`, the library's docs), never from memory.
 - Long jobs on macOS run under `caffeinate -i -t <seconds>`; a hang of a round duration is first a suspect of sleep.
 
 ## Context, the main cost, because every turn rereads it
 
-- A task fits in about 100 k tokens of its worker; if it does not, the plan splits it.
 - Read the brief, the project's `AGENTS.md` and only the files the task touches (by line ranges), not the whole plan
   or whole folders.
 - One call per step: commands done together run chained in one call.
-- Long output (check, e2e, diffs, reports) goes to a file. Browser checks save screenshots to
+- Long output (check, e2e, diffs, reports) goes to a file; read the summary. Browser checks save screenshots to
   `.cuadrilla/reports/` of the main worktree; do not dump accessibility trees into the context.
 
 ## Practices that hold in any stack
@@ -76,7 +71,8 @@ Generated code is versioned and a guard checks it is current. The area that serv
 **Tests.** Behaviour, not implementation, through the public API; integration against real services where the risk is
 the integration. Edge cases the code promises to survive have a test (missing, empty, malformed, not UTF-8, broken
 link). Temporary folders, never the real home; no sleeps to wait, but clocks, channels or explicit synchronization. One
-check command (`commands.check`) green before every merge, run by whoever merges. A merge that touches `e2eTriggers`
+check command (`commands.check`) green before every merge, run by whoever merges (with `commands.checkTask`,
+`run.mjs check-task` covers what the task affects until a full check is due). A merge that touches `e2eTriggers`
 runs the e2e of what it touched (`commands.e2eTask`), not the full one; the full e2e and stress run once per
 milestone, at the close (or earlier on the milestone's integration branch, if the code is the same).
 

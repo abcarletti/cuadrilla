@@ -504,3 +504,36 @@ test('a record says who asked for it, the load and the seconds waiting for a loc
   assert.deepEqual(record.machineLoad, [0.5, 0.5])
   assert.equal(record.waitSeconds, 4)
 })
+
+test('check-task records its template, the base and the last scope line', t => {
+  const command = 'echo "scope: full"; echo "scope: partial"; : {base}'
+  const { dir, git } = repo(t, { checkTask: command })
+  const result = runIn(dir, ['check-task'])
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const [record] = records(dir)
+  assert.deepEqual([record.kind, record.command, record.scope, record.base], ['check-task', command, 'partial', git('rev-parse', 'HEAD').trim()])
+})
+
+test('a check-task without a scope line is red', t => {
+  const { dir } = repo(t, { checkTask: 'echo "scope: most"; : {base}' })
+  assert.equal(runIn(dir, ['check-task']).status, 1)
+  const [record] = records(dir)
+  assert.deepEqual([record.ok, record.failures, 'scope' in record], [false, ['no scope line'], false])
+})
+
+test('a check-task that says scope docs with code since the base is red', t => {
+  const { dir, git } = repo(t, { checkTask: 'echo "scope: docs"; : {base}' })
+  git('checkout', '-q', '-b', 'task')
+  const change = file => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+    fs.writeFileSync(path.join(dir, file), 'x')
+    git('add', '-A')
+    git('commit', '-q', '-m', file)
+    return runIn(dir, ['check-task'])
+  }
+  for (const file of ['README.md', 'docs/a.md']) { const r = change(file); assert.equal(r.status, 0, file + r.stdout + r.stderr) }
+  const result = change('src/a.js')
+  assert.equal(result.status, 1, result.stdout)
+  assert.match(result.stdout, /scope docs, but the code changed: src\/a\.js/)
+  assert.deepEqual(records(dir).at(-1).failures, ['docs scope with code'])
+})

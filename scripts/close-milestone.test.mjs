@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { stressRunsNeeded } from './close-milestone.mjs'
+import { reusableRuns, stressRunsNeeded } from './close-milestone.mjs'
 import { appendRun, codeHash, readRuns, runsFile } from './lib/runs.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
@@ -282,6 +282,17 @@ test('stressRunsNeeded asks for the stress runs that are missing, and at least o
   assert.equal(stressRunsNeeded({ greens: 1, minGreenRuns: 5, stressSuites: 2 }), 2)
   assert.equal(stressRunsNeeded({ greens: 0, minGreenRuns: 5, stressSuites: 2 }), 3)
   assert.equal(stressRunsNeeded({ greens: 40, minGreenRuns: 30, stressSuites: 1 }), 1)
+  assert.equal(stressRunsNeeded({ greens: 40, minGreenRuns: 30, stressSuites: 1, reusable: 1 }), 0)
+  assert.equal(stressRunsNeeded({ greens: 30, minGreenRuns: 30, stressSuites: 1, reusable: 2 }), 0)
+  assert.equal(stressRunsNeeded({ greens: 25, minGreenRuns: 30, stressSuites: 2, reusable: 1 }), 3)
+})
+
+test('reusableRuns keeps only the green clean runs of that kind, command and code since the opening, not cited before', () => {
+  const since = new Date('2026-11-17T10:00:00.000Z')
+  const good = { id: 'good', kind: 'stress', command: 's', code: 'c', at: '2026-11-17T10:00:00.000Z', ok: true, dirty: false, flaky: false }
+  const bad = [{ kind: 'e2e' }, { command: 'o' }, { code: 'd' }, { at: '2026-11-17T09:59:59.999Z' }, { ok: false }, { dirty: true }, { flaky: true }, { suspect: true }, { id: 'cited' }].map((over, i) => ({ ...good, id: `bad${i}`, ...over }))
+  const found = reusableRuns([...bad, good, { ...good, id: 'later' }], { kind: 'stress', command: 's', code: 'c', since, citedBefore: new Set(['cited']) })
+  assert.deepEqual(found.map(r => r.id), ['good', 'later'])
 })
 
 test('refuses a branch other than baseBranch with exit code 2', t => {
@@ -1032,4 +1043,218 @@ test('D14: evidence-check rejects a close whose cited e2e is marked suspect', t 
   const check = evidenceCheck(dir)
   assert.equal(check.status, 1, check.stdout + check.stderr)
   assert.match(check.stdout + check.stderr, /el cierre cita la ejecución/)
+})
+
+// ---- A recorded stress on the code of the close is not repeated ----
+
+// `commands.stress` leaves one line in a file outside the repository each time it runs.
+function markedStress(t, closing = {}) {
+  const mark = path.join(os.tmpdir(), `cuadrilla-close-stress-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  t.after(() => fs.rmSync(mark, { force: true }))
+  const command = `echo run >> ${mark}`
+  const made = repo(t, { check: 'true', stress: command }, { closing })
+  const marks = () => (fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8').split('\n').filter(Boolean).length : 0)
+  const recorded = (over = {}) => {
+    const sha = made.git('rev-parse', 'HEAD').trim()
+    return appendRun(runsFile(made.dir), { kind: 'stress', command, sha, code: codeHash(sha, made.dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 900, failures: [], unidentified: [], ...over })
+  }
+  return { ...made, marks, recorded }
+}
+
+test('a green stress already recorded on the code of the close covers the minimum: none runs and the evidence cites it', t => {
+  const { dir, git, marks, recorded } = markedStress(t)
+  open(dir)
+  const earlier = recorded()
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(marks(), 0)
+  assert.match(result.stdout, new RegExp(`reusing the green stress ${earlier.id}`))
+  assert.deepEqual(closeEvidenceOf(dir, git).stress, { exitCode: 0, seconds: 0, runs: 0, runIds: [earlier.id], reused: [earlier.id] })
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('two milestones closed one after the other on the same code run one stress', t => {
+  const { dir, git, marks } = markedStress(t)
+  open(dir, 'H1')
+  open(dir, 'H2')
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  const first = closeEvidenceOf(dir, git).stress.runIds
+  const second = runIn(dir, '--milestone', 'H2')
+  assert.equal(second.status, 0, second.stdout + second.stderr)
+  assert.equal(marks(), 1)
+  assert.match(second.stdout, new RegExp(`reusing the green stress ${first[0]}`))
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('a reopened milestone does not reuse the stress its previous close cited', t => {
+  const { dir, git, marks } = markedStress(t)
+  open(dir)
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  const sha = git('rev-parse', 'HEAD~1').trim()
+  const redRun = red(dir, sha, { sha })
+  assert.equal(script(dir, 'reopen-milestone', {}, '--milestone', 'H1').status, 0)
+  assert.equal(script(dir, 'runs', {}, 'explain', '--run', redRun.id, '--reason', 'environment').status, 0)
+  const again = runIn(dir, '--milestone', 'H1')
+  assert.equal(again.status, 0, again.stdout + again.stderr)
+  assert.equal(marks(), 2)
+})
+
+test('a stress from before the opening, of other code, dirty, suspect or of another command is not reused', t => {
+  for (const over of [{ at: new Date(Date.now() - 3_600_000).toISOString() }, { code: 'other-code' }, { dirty: true }, { suspect: true }, { command: 'other' }]) {
+    const { dir, git, marks, recorded } = markedStress(t)
+    open(dir)
+    recorded(over)
+    const result = runIn(dir, '--milestone', 'H1')
+    assert.equal(result.status, 0, JSON.stringify(over) + result.stdout + result.stderr)
+    assert.equal(marks(), 1, JSON.stringify(over))
+    assert.equal('reused' in closeEvidenceOf(dir, git).stress, false)
+  }
+})
+
+test('with a stress to reuse and a higher minimum only the missing runs are launched', t => {
+  const { dir, git, marks, recorded } = markedStress(t)
+  assert.equal(script(dir, 'open-milestone', {}, '--milestone', 'H1', '--min-green', '5').status, 0)
+  const earlier = [recorded(), recorded()]
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  // One green of the check and two of the recorded stresses: two more.
+  assert.equal(marks(), 2)
+  const { stress, runs } = closeEvidenceOf(dir, git)
+  assert.equal(stress.runs, 2)
+  assert.deepEqual(stress.reused, earlier.map(r => r.id))
+  assert.deepEqual(stress.runIds, records(dir).filter(r => r.kind === 'stress').map(r => r.id))
+  assert.equal(runs.green, 5)
+  assert.equal(evidenceCheck(dir).status, 0)
+})
+
+// ---- closing.testOnly: only test files changed since a green stress ----
+
+const GO_TEST = 'package x\n\nfunc TestX(t *testing.T) {}\n'
+
+// A green stress on A, then `changes` on B. `test-only` leaves its `{files}` in a file outside the repository.
+function testOnlyRepo(t, changes, { exit = 0, testOnly = true, closing = {}, before = '' } = {}) {
+  const only = path.join(os.tmpdir(), `cuadrilla-close-only-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const mark = `${only}-stress`
+  t.after(() => {
+    fs.rmSync(only, { force: true })
+    fs.rmSync(mark, { force: true })
+  })
+  const stress = `echo run >> ${mark}`
+  const cfg = testOnly ? { paths: ['_test\\.go$'], exclude: ['helpers_test\\.go$'], requires: { '_test\\.go$': '^func Test' }, times: 2, command: `${before}printf '%s\\n' {files} > ${only}; : {base} {seed} {times}; exit ${exit}` } : null
+  const made = repo(t, { check: 'true', stress }, { closing: { ...closing, testOnly: cfg } })
+  const { dir, git } = made
+  for (const file of ['x.go', 'x_test.go', 'y_test.go', 'helpers_test.go']) commitFile(dir, git, file, file.endsWith('_test.go') ? GO_TEST : 'package x\n', `add ${file}`)
+  open(dir)
+  const base = git('rev-parse', 'HEAD').trim()
+  const earlier = appendRun(runsFile(dir), { kind: 'stress', command: stress, sha: base, code: codeHash(base, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 900, failures: [], unidentified: [] })
+  for (const [file, text] of Object.entries(changes)) {
+    if (text === null) fs.rmSync(path.join(dir, file))
+    else fs.writeFileSync(path.join(dir, file), text)
+  }
+  git('add', '-A')
+  git('commit', '-q', '-m', 'test: change')
+  const files = () => (fs.existsSync(only) ? fs.readFileSync(only, 'utf8').split('\n').filter(Boolean) : null)
+  const stressed = () => fs.existsSync(mark)
+  return { ...made, base, earlier, files, stressed }
+}
+const CHANGED = `${GO_TEST}// changed\n`
+
+test('only a test file changed since a green stress: test-only runs instead and the evidence says so', t => {
+  const { dir, git, earlier, files, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(stressed(), false)
+  assert.deepEqual(files(), ['x_test.go'])
+  assert.match(result.stdout, /test-only instead of the stress \(seed \d+\)/)
+  const run = records(dir).find(r => r.kind === 'test-only')
+  assert.equal(run.reusedFrom, earlier.id)
+  const { stress, runs } = closeEvidenceOf(dir, git)
+  assert.deepEqual(stress, { exitCode: 0, seconds: 0, runs: 0, runIds: [earlier.id], reusedFrom: earlier.id, testOnly: { runId: run.id, files: ['x_test.go'], deleted: [], seed: run.seed, seconds: run.seconds } })
+  // One green of the check and `stressSuites` of the reused stress.
+  assert.equal(runs.green, 2)
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('other code, a test helper, no closing.testOnly or only deleted tests: the stress runs', t => {
+  for (const [changes, options] of [
+    [{ 'x.go': 'package x // changed\n' }, {}],
+    [{ 'helpers_test.go': CHANGED }, {}],
+    [{ 'x_test.go': CHANGED }, { testOnly: false }],
+    [{ 'y_test.go': null }, {}],
+  ]) {
+    const { dir, git, files, stressed } = testOnlyRepo(t, changes, options)
+    const result = runIn(dir, '--milestone', 'H1')
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.equal(stressed(), true, JSON.stringify(changes))
+    assert.equal(files(), null)
+    assert.equal('reusedFrom' in closeEvidenceOf(dir, git).stress, false)
+    if (options.testOnly !== false) assert.match(result.stdout, /the stress runs: since the stress/)
+  }
+})
+
+test('a red test-only run stops the close and writes nothing', t => {
+  const { dir, git, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED }, { exit: 1 })
+  const head = git('rev-parse', 'HEAD')
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, /the test-only run failed/)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(git('status', '--porcelain'), '')
+  assert.equal(stressed(), false)
+})
+
+test('a test-only command that exits with a not-run code leaves the stress to run', t => {
+  const { dir, git, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED }, { exit: 75, closing: { notRunExitCodes: [75] } })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(stressed(), true)
+  assert.match(result.stdout, /exited with 75/)
+  assert.equal('reusedFrom' in closeEvidenceOf(dir, git).stress, false)
+  assert.equal(records(dir).some(r => r.kind === 'test-only'), false)
+})
+
+test('a deleted test file is not passed to the test-only command', t => {
+  const { dir, git, files, stressed } = testOnlyRepo(t, { 'y_test.go': null, 'x_test.go': CHANGED })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(stressed(), false)
+  assert.deepEqual(files(), ['x_test.go'])
+  assert.deepEqual(closeEvidenceOf(dir, git).stress.testOnly.deleted, ['y_test.go'])
+})
+
+test('a minimum that one reused stress does not reach runs the stress', t => {
+  const { dir, git, files, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED }, { closing: { minGreenRuns: 3 } })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.equal(stressed(), true)
+  assert.equal(files(), null)
+  assert.match(result.stdout, /does not reach the minimum of 3 greens/)
+  assert.equal(closeEvidenceOf(dir, git).stress.runs, 2)
+})
+
+test('the test-only run goes under closing.repeatLoad', t => {
+  const loaded = path.join(os.tmpdir(), `cuadrilla-close-load-${process.pid}-${Date.now()}`)
+  t.after(() => fs.rmSync(loaded, { force: true }))
+  const { dir } = testOnlyRepo(t, { 'x_test.go': CHANGED }, { before: `sleep 1; test -f ${loaded} || exit 9; `, closing: { repeatLoad: `touch ${loaded}; sleep 600` } })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+})
+
+test('a reopened milestone closing the same code runs its stress again', t => {
+  const { dir, git, stressed } = testOnlyRepo(t, { 'x_test.go': CHANGED })
+  assert.equal(runIn(dir, '--milestone', 'H1').status, 0)
+  assert.equal(stressed(), false)
+  // A red on that code, reopen, and explain it.
+  const sha = closeEvidenceOf(dir, git).sha
+  const red = appendRun(runsFile(dir), { kind: 'check', command: 'true', sha, code: codeHash(sha, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 1, failures: ['node:x'], unidentified: [] })
+  const reopened = spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts/reopen-milestone.mjs'), '--milestone', 'H1'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(reopened.status, 0, reopened.stdout + reopened.stderr)
+  appendRun(runsFile(dir), { kind: 'note', run: red.id, reason: 'environment' })
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /the stress runs: an earlier close of H1 was on this same code/)
+  assert.equal(stressed(), true)
 })

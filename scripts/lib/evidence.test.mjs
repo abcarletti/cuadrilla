@@ -1,7 +1,7 @@
 // Pruebas de evidence.mjs: análisis de la salida de e2e y stress, inserción de líneas en estado.md e instantes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, commitSubject, coveringEntry, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, mergeNamesTask, parseE2E, parsePorcelain, pendingKeys, porcelainPaths, statusEntries, statusLineRegex, stamp, tasksWithoutDone } from './evidence.mjs'
+import { COMMIT_SUBJECT, ESTADO, MARKER, checkEvidence, citedCheck, commitSubject, coveringEntry, evidencePath, insertStatusLine, instant, isCodePath, isStatusCandidate, milestoneState, openMilestones, openingEntry, mergeNamesTask, parseE2E, parsePorcelain, pendingKeys, porcelainPaths, statusEntries, statusLineRegex, stamp, tasksWithoutDone } from './evidence.mjs'
 
 const config = { areas: ['APP', 'MOBILE'], commands: { check: 'c', e2e: null, stress: null } }
 const configured = { areas: ['APP'], commands: { check: 'c', e2e: 'e', stress: 's' } }
@@ -532,4 +532,13 @@ test('the evidence marker and the continue heading follow the language of the pr
   const en = `${markers('en').evidenceMarker}\nx\n`
   assert.throws(() => linesAfterMarker(en, 'es'), /no contiene el marcador/)
   assert.throws(() => insertStatusLine('# x\n', 'L', 'en'), /Where to continue/)
+})
+
+test('a DONE cites the full check of its code, or else its check-task with the scope it said', () => {
+  const commands = { check: 'c', checkTask: 't {base}' }
+  const rec = (id, over) => ({ id, kind: 'check-task', command: 't {base}', ok: true, dirty: false, code: 'x', scope: 'docs', ...over })
+  const cite = records => citedCheck(records, { code: 'x', commands })
+  assert.deepEqual(cite([rec('a')]), { kind: 'check-task', runId: 'a', scope: 'docs' })
+  assert.deepEqual(cite([rec('f', { kind: 'check', command: 'c' }), rec('a')]), { kind: 'check', runId: 'f', scope: 'full' })
+  assert.equal(cite([rec('a', { ok: false }), rec('b', { dirty: true }), rec('c', { code: 'y' }), rec('d', { command: 'o' })]), null)
 })

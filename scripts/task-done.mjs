@@ -39,7 +39,7 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { expandE2ETask } from './lib/e2e-task.mjs'
-import { COMMIT_SUBJECT, batchProblems, checkEvidence, doneOfMilestone, insertStatusLine, mergeNamesTask, parseE2E, stamp, statusEntries, touchesE2E } from './lib/evidence.mjs'
+import { COMMIT_SUBJECT, batchProblems, checkEvidence, citedCheck, doneOfMilestone, insertStatusLine, mergeNamesTask, parseE2E, stamp, statusEntries, touchesE2E } from './lib/evidence.mjs'
 import { changedPaths, existingChangedPaths, lineCommit, readEvidenceOf, requireBaseBranch } from './lib/status-commit.mjs'
 import { cleanEnv, codeHash, exitOnEnvFault, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
 
@@ -224,7 +224,8 @@ async function main() {
   }
 
   const { recordedAt, offset } = stamp()
-  const evidence = { kind: 'task', task, sha, recordedAt, offset, screens, e2eRules: 2, e2e }
+  const check = config.commands.checkTask === null ? null : citedCheck(readRuns(runsFile(top)).records, { code: codeHash(args.batch?.tip ?? sha, top), commands: config.commands })
+  const evidence = { kind: 'task', task, sha, recordedAt, offset, screens, e2eRules: 2, e2e, ...(check ? { check } : {}) }
   // El e2e no debe haber movido HEAD ni ensuciado el árbol: la evidencia es de `sha` y el commit lleva solo dos ficheros.
   if (git('rev-parse', 'HEAD') !== head) fail(1, 'task-done: HEAD cambió durante el e2e; no se escribe nada')
   if (git('status', '--porcelain') !== '') fail(1, 'task-done: el árbol quedó sucio tras el e2e; no se escribe nada')

@@ -42,36 +42,44 @@ are state of this machine, in the main worktree only and not versioned (the inst
 4. Decisions, not debates: what was decided and why; what was discarded, one line at most.
 5. Read by role. A worker: what its brief names. Planners and reviewers: `negocio.md` and their area in
    `arquitectura.md`. The lead, before opening: also `pendientes.md`, `flujo-agentes.md` and `decisiones.md` (not `archivo/`).
-6. `DONE`, `ABIERTO`, `REABIERTO` and `CERRADO` lines are written only by `task-done`, `open-milestone`,
-   `reopen-milestone` and `close-milestone`. Below the marker, a prose line that starts with an area or a milestone
-   and carries one of those words is taken as a malformed status line and `evidence-check` rejects it.
+6. `DONE`, `ABIERTO`, `REABIERTO` and `CERRADO` lines are written only by `task-done`, `open-milestone`, `reopen-milestone` and `close-milestone`. Below the marker, a
+   prose line that starts with an area or a milestone and carries one of those words is taken as a malformed status line and `evidence-check` rejects it.
 
 ## `cuadrilla.json`
 
 - `version` (1), `cuadrillaVersion`: the cuadrilla version the scripts were installed from.
-- `areas`: upper case (`^[A-Z][A-Z0-9-]*$`), as in `<AREA> TASK <id>`. `baseBranch` (`main`): where tasks start and
-  merge. `keepBranches`: the owner's branches that the clean checks do not count (exact names or a prefix with `*`).
+- `areas`: upper case (`^[A-Z][A-Z0-9-]*$`), as in `<AREA> TASK <id>`. `baseBranch` (`main`): where tasks start and merge. `keepBranches`: the owner's branches that the
+  clean checks do not count (exact names or a prefix with `*`).
 - `language`: `es` or `en`, the language of `.coordinacion/` and of the markers the guards look for.
-- `commands`: `check` (the one check: lint, types, tests, `evidence-check`, `skip-check`, the UI detector); `e2e` and
-  `stress` (a command; `null`, pending H0, never green; or `false`, does not apply, with its reason in `decisiones.md`;
-  without stress the close repeats the check up to `closing.minGreenChecks`); `worktreeSetup` (installs what a new
-  worktree needs: `task-open` runs it there); `quietCheck` (replaces `quiet-check` if set); `cleanCheck` (an extra clean check run at close); `e2eTask` (a command or `null`: the e2e of
-  what a task touched, with `{base}`, the first parent of the merge, and `{files}`, the changed paths that still exist,
-  each in single quotes and with `./` before one that starts with `-`; any other `{` is shell text, and `${base}` is
-  refused). With Playwright prefer `npx playwright test --only-changed={base}` to listing files.
-  `e2eTriggers`: path prefixes whose change makes `task-done` run `e2eTask` (nothing if it is `null`); the full
-  `e2e` runs once per milestone, at the close.
-- `closing`: `minGreenRuns` (30, with stress), `minGreenChecks` (3, without), `maxLoad` (2: load per core above which a
-  stress waits, then refuses; `null` ignores it), `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes`
-  ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed), `forbiddenEnv` (variables
-  that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env
-  file the project uses), `versions`, `quietPatterns` (extra process patterns that must not be running during the
-  close), `repeatLoad` (`null`, or a command that keeps the machine busy until it is stopped: repeats of `js` and
-  `playwright` tests run under it, and a red of such a test is settled only by a repeat made under it; example:
-  `"sh -c 'for i in 1 2 3 4; do (while :; do :; done) & done; wait'"`), `adverseClock` (`null`, or `{ command, clocks: [{ at, tz }] }` with 1 to 6 clocks, `at` an ISO date with an offset
-  and `tz` an IANA zone): the close runs `command` once per clock with `CUADRILLA_CLOCK=<at>` and `TZ=<tz>` and
-  refuses a red one. The project reads them in its test setup (example, Vitest, in `setupFiles`:
-  `if (process.env.CUADRILLA_CLOCK) vi.useFakeTimers({ now: new Date(process.env.CUADRILLA_CLOCK), shouldAdvanceTime: true })`).
+- `commands`: `check` (the one check: lint, types, tests, `evidence-check`, `skip-check`, the UI detector); `e2e` and `stress` (a command; `null`, pending H0, never
+  green; or `false`, does not apply, with its reason in `decisiones.md`; without stress the close repeats the check up to `closing.minGreenChecks`); `worktreeSetup`
+  (installs what a new worktree needs: `task-open` runs it there); `quietCheck` (replaces `quiet-check` if set); `cleanCheck` (an extra clean check run at close);
+  `e2eTask` (a command or `null`: the e2e of what a task touched, with `{base}`, the first parent of the merge, and
+  `{files}`, the changed paths that still exist, each in single quotes (write none around it) and with `./` before one that
+  starts with `-`; any other `{` is shell text, and `${base}` is refused). With Playwright prefer
+  `npx playwright test --only-changed={base}`. `e2eTriggers`: path prefixes whose change makes `task-done` run it.
+  `checkTask` (`null`, or a command with `{base}`, the merge base of `baseBranch` and HEAD): the check of what a task
+  affects, ending `scope: docs|partial|full`; `docs` with code (outside `docs/`, `.coordinacion/` and root `.md`) is red,
+  so with documentation elsewhere say `partial`. A green one of the merged code lets the merge in until a full `check` is
+  due: none green on an ancestor of the base, `closing.fullCheckEvery` (8) merges since it (a batch adds its own), code
+  in the base outside a merge since it, or an unexplained red one on its first-parent line (lifted by a green that
+  contains it, or a later one of that commit). Nor with an unexplained red `check` of that code. It never counts for a close.
+- `closing`: `minGreenRuns` (30, with stress), `minGreenChecks` (3, without), `maxLoad` (2: load per core above which a stress waits, then refuses; `null` ignores it),
+  `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes` ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed),
+  `forbiddenEnv` (variables that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env file the project uses),
+  `versions`, `quietPatterns` (extra process patterns that must not be running during the close), `repeatLoad` (`null`, or a command that keeps the machine busy until it
+  is stopped: repeats of `js` and `playwright` tests run under it, and a red of such a test is settled only by a repeat made under it; example: `"sh -c 'for i in 1 2 3 4;
+  do (while :; do :; done) & done; wait'"`), `adverseClock` (`null`, or `{ command, clocks: [{ at, tz }] }` with 1 to 6 clocks, `at` an ISO date with an offset and `tz`
+  an IANA zone): the close runs `command` once per clock with `CUADRILLA_CLOCK=<at>` and `TZ=<tz>` and refuses a red one. The project reads them in its test setup
+  (example, Vitest, in `setupFiles`: `if (process.env.CUADRILLA_CLOCK) vi.useFakeTimers({ now: new Date(process.env.CUADRILLA_CLOCK), shouldAdvanceTime: true })`).
+- `closing.testOnly` (`null`, or `{ paths, exclude, requires, times, command }`): a file is a test if its path matches
+  one of `paths` and none of `exclude`, and its content matches (flag `m`) each `requires` value whose key matches the
+  path. When the close needs a stress, the last one on an ancestor is green and only tests changed since (outside
+  `.coordinacion/` and `docs/`), it runs `command` instead, with `{base}` (that commit), `{files}` (the changed tests
+  that still exist; write no quotes around it) and optionally `{seed}` and `{times}`, under `repeatLoad`. `{files}` are
+  not the affected tests: where a package shares helpers, `command` runs each file's whole package. That green stress
+  then stands for `stressSuites` greens; an exit of `notRunExitCodes` leaves the stress to run. A stress of the very code
+  of the close comes first, and a reopened milestone on the same code runs it again.
 - `repeat`: per runner (`go`, `js`, `node`, `playwright`), the command that repeats one test, with `{pkg}`, `{test}`,
   `{file}`, `{project}`, `{times}` and `{seed}`.
 - `tests.expectedSkips`: test file to number of expected skips (`skip-check.mjs --print` prints it).
@@ -90,7 +98,7 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock or machine bu
 
 | Script | Does |
 |---|---|
-| `run.mjs check\|e2e\|e2e-task\|stress` | Runs `commands.<kind>` (`e2e-task`: for the merge at HEAD), records it |
+| `run.mjs check\|check-task\|e2e\|e2e-task\|stress` | Runs `commands.<kind>` (`e2e-task`: for the merge at HEAD), records it |
 | `runs.mjs status` · `explain --run <id> --reason "<r>"` · `repeat.mjs --id <id> [--seed <n>]` · `--pending --milestone <H> [--list]` | Shows the memory · explains an environment red · repeats one test · what the milestone owes |
 | `run-with-deadline.mjs [--lock <name> [--wait <s>]] <seconds> <command>` | Runs a command with a deadline and an optional lock (`check`, `e2e`, `merge`, `smoke`) |
 | `task-open.mjs --branch <b> [--base <ref>]` · `archive.mjs --before <date> [--dry-run]` | Branch and worktree in `.cuadrilla/worktrees/`, prints its path · moves old decisions to `archivo/` |
@@ -103,13 +111,10 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock or machine bu
 | `merge-check-guard.mjs` · `merge-lock-guard.mjs` · `hook.mjs` | Called by the hooks; pre-commit also refuses base-branch code with no open milestone |
 | `heartbeat.mjs` · `attention.mjs` · `executors.mjs` | See `method/dispatch.md` |
 
-The run memory (`runs.jsonl`, the log of each red, the heartbeat state) lives in `<git common dir>/cuadrilla/`,
-outside the tree and shared by all worktrees. The guards are friction and traceability, not a signature: the memory
-can be edited by hand, and review watches for that. Limits: a merge changing only the guards (`scripts/`, `hooks/`,
-`cuadrilla.json`) passes on a green check of the base's code, and the merge check always uses the `commands.check` of
-the merged tree: if the merge changes it, the green must be of the new command (the guard prints both), so the branch
-sets its own bar and review is the defence; the installer's exemption (`installer-commit.mjs`, with the block texts of
-`agents-md.mjs`) runs from the project's copy, so a commit that edits it can widen it, and review of guard changes is
-the defence; no guard sees `--no-verify`, `cherry-pick`, `update-ref` or a push. Emptying, renaming or changing the
-mode of the versioned hook disables it for that same commit. Base merges are `--no-ff`, so pull the base with
-`git pull --ff-only`.
+The run memory (`runs.jsonl`, the log of each red, the heartbeat state) lives in `<git common dir>/cuadrilla/`, outside the tree and shared by all worktrees. The guards
+are friction and traceability, not a signature: the memory can be edited by hand, and review watches for that. Limits: a merge changing only the guards (`scripts/`,
+`hooks/`, `cuadrilla.json`) passes on a green check of the base's code, and the merge check always uses the `commands.check` of the merged tree: if the merge changes it,
+the green must be of the new command (the guard prints both), so the branch sets its own bar and review is the defence; the installer's exemption (`installer-commit.mjs`,
+with the block texts of `agents-md.mjs`) runs from the project's copy, so a commit that edits it can widen it, and review of guard changes is the defence; no guard sees
+`--no-verify`, `cherry-pick`, `update-ref` or a push. Emptying, renaming or changing the mode of the versioned hook disables it for that same commit. Base merges are
+`--no-ff`, so pull the base with `git pull --ff-only`.

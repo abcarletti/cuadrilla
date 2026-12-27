@@ -3,6 +3,7 @@
 
 import { coveringEntry, instant } from './evidence.mjs'
 import { greenCount, requiredGreens, unexplainedReds, unresolvedReds } from './runs.mjs'
+import { expandTestOnly, findReusableStress } from './tests-only.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
 
@@ -118,6 +119,28 @@ export function redRunProblems({ entries, readEvidence, codeOf, records }) {
   return problems
 }
 
+// Why the stress of an earlier code (`stress.reusedFrom`) does not stand for the one of this close, or null: it is the
+// one the close had to take from `records` (`findReusableStress`), and the test-only run it cites is green on the code and
+// is the repetition of that diff.
+function reusedStressProblem(evidence, cfg, records, testOnlyDiffOf, isAncestor) {
+  const { reusedFrom, testOnly } = evidence.stress
+  if (!cfg.closing.testOnly) return 'the cuadrilla.json of the close commit has no closing.testOnly'
+  let found
+  try {
+    found = findReusableStress(records, { headSha: evidence.sha, command: cfg.commands.stress, isAncestor, diff: sha => testOnlyDiffOf(sha, evidence.sha, cfg.closing.testOnly) })
+  } catch (error) {
+    return `the diff since it cannot be read: ${String(error.message).split('\n')[0]}`
+  }
+  if (found.record === null) return found.reason
+  if (found.record.id !== reusedFrom) return `the stress to reuse was ${found.record.id}`
+  const run = records.find(r => r.id === testOnly?.runId)
+  if (run === undefined || run.kind !== 'test-only' || run.ok !== true || run.dirty !== false || run.flaky === true || run.suspect === true || run.code !== evidence.code) return `the test-only run ${testOnly?.runId} is not green on the code of the close`
+  const { files, deleted } = found
+  const command = expandTestOnly(cfg.closing.testOnly.command, { base: found.record.sha, files, seed: run.seed, times: cfg.closing.testOnly.times })
+  if (run.reusedFrom !== reusedFrom || JSON.stringify([run.files, run.deleted]) !== JSON.stringify([files, deleted]) || run.command !== command) return `the test-only run ${run.id} is not the repetition of this diff`
+  return null
+}
+
 // Decisión 13: cada CERRADO estricto (posterior a la primera línea ABIERTO o REABIERTO, vigente o no) lo escribió
 // close-milestone: evidencia v2, una apertura del mismo hito desde el cierre anterior, `code` y rama correctos y el
 // mínimo de verdes del cuadrilla.json de su commit. «Antes del cierre» es antes de `evidence.closedAt`, el instante (con
@@ -132,7 +155,7 @@ export function redRunProblems({ entries, readEvidence, codeOf, records }) {
 //   commitExists(sha)     ¿sigue el commit en el repositorio? (por defecto sí): una rotura en bloque cuyo commit, o el del
 //                         verde que pudo saldarla, ya no existe (rama borrada y podada) no se puede comprobar: es una nota.
 // Devuelve `{ problems, notes }`.
-export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists = () => true }) {
+export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists = () => true, testOnlyDiffOf }) {
   const problems = []
   const notes = []
   const firstOpening = entries.findIndex(e => OPENING.includes(e.kind))
@@ -191,9 +214,17 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
       notes.push(`memoria sin registros de antes de ${entry.line}: no se comprueban sus ejecuciones`)
       return
     }
+    const reusedFrom = withStress ? evidence.stress.reusedFrom : undefined
+    let substituted = false
+    if (reusedFrom !== undefined) {
+      const why = reusedStressProblem(evidence, cfg, before, testOnlyDiffOf, isAncestor)
+      substituted = why === null
+      if (why !== null) problem(`the close takes the stress ${reusedFrom} for its own, but ${why}`)
+    }
     const cites = [{ kind: 'check', id: evidence.check?.runId }]
     if (evidence.e2e && evidence.e2e.pending === undefined && evidence.e2e.notApplicable !== true) cites.push({ kind: 'e2e', id: evidence.e2e.runId })
-    if (withStress) for (const id of Array.isArray(evidence.stress.runIds) ? evidence.stress.runIds : [undefined]) cites.push({ kind: 'stress', id })
+    if (withStress) for (const id of Array.isArray(evidence.stress.runIds) ? evidence.stress.runIds.filter(id => reusedFrom === undefined || id !== reusedFrom) : [undefined]) cites.push({ kind: 'stress', id })
+    if (withStress && Array.isArray(evidence.stress.runIds) && evidence.stress.runIds.length === 0) problem('the close cites no stress run (stress.runIds is empty)')
     if (evidence.checkRuns !== undefined) for (const id of Array.isArray(evidence.checkRuns) ? evidence.checkRuns : [undefined]) cites.push({ kind: 'check', id })
     for (const repeat of Array.isArray(runs.repeats) ? runs.repeats : []) cites.push({ kind: 'repeat', id: repeat?.runId, repeat })
     if (evidence.clocks !== undefined) for (const clock of Array.isArray(evidence.clocks) ? evidence.clocks : [undefined]) cites.push({ kind: 'clock', id: clock?.runId, clock })
@@ -213,7 +244,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
 
     // Lo que el cierre afirmó, recalculado con esa memoria.
     const mismatches = []
-    const greens = greenCount(before, { code: evidence.code, stressSuites: cfg.closing.stressSuites, commands: cfg.commands })
+    const greens = greenCount(before, { code: evidence.code, stressSuites: cfg.closing.stressSuites, commands: cfg.commands }) + (substituted ? cfg.closing.stressSuites : 0)
     const claimed = Math.max((withStress || evidence.greenRules >= 2) && Number.isFinite(runs.minGreen) ? runs.minGreen : 0, Number.isFinite(runs.green) ? runs.green : 0)
     if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
     const unexplained = unexplainedReds(before, evidence.code)
