@@ -21,3 +21,6 @@ export function expandE2ETask(template, { base, paths }) {
   const values = { base, files: paths.map(p => shellQuote(asArgument(p))).join(' ') }
   return template.replace(PLACEHOLDER, (whole, name) => values[name])
 }
+
+// `commands.checkTask` with `{base}` filled.
+export const expandCheckTask = (template, base) => template.replace(/(?<!\$)\{base\}/g, () => base)

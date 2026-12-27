@@ -14,7 +14,7 @@ import { loadPerCore } from './load.mjs'
 // Exit codes that mean the command could not run at all (permission denied, not found): an environment fault, not a
 // verdict on the code. Handled like `closing.notRunExitCodes` but not configurable.
 export const ENV_FAULT_CODES = [126, 127]
-export const RESULT_KINDS = ['check', 'e2e', 'e2e-task', 'stress', 'repeat', 'test-only']
+export const RESULT_KINDS = ['check', 'e2e', 'e2e-task', 'stress', 'repeat', 'test-only', 'check-task']
 // Variables con las que `make` pasa a sus hijos las variables de la línea de órdenes (`make x X=…`).
 export const STRIPPED_ENV = ['MAKEFLAGS', 'MFLAGS', 'MAKEOVERRIDES', 'MAKELEVEL']
 
@@ -332,6 +332,14 @@ export function writeRunLog(cwd, id, output) {
   return file
 }
 
+// What a `check-task` without its `scope:` line records as its failure. It names no test, so it is never owed a repeat.
+export const NO_SCOPE = 'no scope line'
+
+// The scope a `check-task` says it covered: the last `scope:` line of its output, or null.
+export function checkScope(output) {
+  return [...output.replace(ANSI, '').matchAll(/^scope: (docs|partial|full)\r?$/gm)].at(-1)?.[1] ?? null
+}
+
 // Ejecuta `command`, y salvo que se interrumpa o no llegue a ejecutarse (`closing.notRunExitCodes`) lo registra.
 // Una muerte por señal (SIGSEGV, SIGKILL…) no es una interrupción: `exitCode` ya vale 128 + señal y, si ese código
 // no está en `notRunExitCodes`, es un rojo como cualquier otro. Si el árbol o el código cambian mientras corre, la
@@ -341,7 +349,9 @@ export function writeRunLog(cwd, id, output) {
 // Each record also says who asked for it (`by`, the script; `role`, CUADRILLA_ROLE of the session), the load per core
 // before and after (`machineLoad`) and the seconds spent waiting for a lock (`waitSeconds`, written by run-with-deadline
 // into CUADRILLA_WAIT_FILE), so that a slow milestone can be explained afterwards. Nothing is decided on them.
-export async function runAndRecord({ kind, command, cwd, env, root, closing, extra = {} }) {
+// `recordAs` is the command the record keeps when `command` is that template already filled in.
+export async function runAndRecord({ kind, command: run, recordAs = run, cwd, env, root, closing, extra = {} }) {
+  const command = recordAs
   const state = workingState(cwd)
   const waitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-wait-'))
   const waitFile = path.join(waitDir, 'seconds')
@@ -349,7 +359,7 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing, ext
   let result
   let waitSeconds
   try {
-    result = await runShell(command, { cwd, env: { ...(env ?? process.env), CUADRILLA_WAIT_FILE: waitFile } })
+    result = await runShell(run, { cwd, env: { ...(env ?? process.env), CUADRILLA_WAIT_FILE: waitFile } })
     waitSeconds = readWaits(waitFile)
   } finally {
     fs.rmSync(waitDir, { recursive: true, force: true })
@@ -363,7 +373,9 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing, ext
     return { exitCode, seconds, output, record: null, interrupted: result.interrupted }
   }
   const flaky = exitCode === 0 && parseE2E(output).flaky > 0
-  const ok = exitCode === 0 && !flaky
+  const scope = kind === 'check-task' ? checkScope(output) : null
+  const unscoped = kind === 'check-task' && scope === null
+  const ok = exitCode === 0 && !flaky && !unscoped
   let failures = []
   let unidentified = []
   if (flaky) {
@@ -372,11 +384,12 @@ export async function runAndRecord({ kind, command, cwd, env, root, closing, ext
   } else if (!ok) {
     ;({ failures, unidentified } = parseFailures(output, root))
   }
+  if (unscoped && failures.length === 0) failures = [NO_SCOPE]
   const after = workingState(cwd)
   const dirty = state.dirty || after.dirty || after.code !== state.code
   const by = path.basename(process.argv[1] ?? '', '.mjs') || null
   const trace = { by, role: process.env.CUADRILLA_ROLE || null, machineLoad: [loadBefore, loadPerCore()], waitSeconds }
-  const record = { ...extra, ...trace, id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
+  const record = { ...extra, ...(scope === null ? {} : { scope }), ...trace, id: newRunId(), kind, command, sha: state.sha, code: state.code, branch: state.branch, dirty, ok, flaky, exitCode, seconds, durationMs, failures, unidentified }
   const ratio = ok ? suspectRatio(readRuns(runsFile(cwd)).records, { kind, command, durationMs }) : null
   if (ratio !== null) {
     record.suspect = true
@@ -474,7 +487,7 @@ export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds
     if (run.dirty && !dirtyDebt) continue
     if (!dirtyDebt && run.code === code) continue
     if (new Date(run.at) < since || explanationOf(records, run.id) !== null) continue
-    const failures = run.failures ?? []
+    const failures = (run.failures ?? []).filter(f => f !== NO_SCOPE)
     if (failures.length === 0) {
       if (run.flaky && !run.dirty) result.push({ run, missing: [], block: false, flaky: true })
       continue

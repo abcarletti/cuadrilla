@@ -231,6 +231,8 @@ node .coordinacion/scripts/merge-check-guard.mjs --branch <branch> | --index
 A task merges into the base branch only if there is a green, clean `check` with the configured command on the code the
 merge will leave. `--branch` is used by `task-close` inside the `merge` lock; `--index` by the `pre-merge-commit` hook.
 A change to the guards, the hooks or the check command needs a green check even when it touches no other code.
+With `commands.checkTask`, a green `check-task` of that command on the merged code also counts, unless a full check is
+due: no green `check` on an ancestor of the base, or `closing.fullCheckEvery` (8) first-parent merges since the last one.
 
 Exit codes: 0 ok or not applicable, 1 no green check or a conflict, 2 usage or error.
 
@@ -343,11 +345,12 @@ Installed: `.coordinacion/scripts/`.
 ## run.mjs
 
 ```
-node .coordinacion/scripts/run.mjs check|e2e|e2e-task|stress
+node .coordinacion/scripts/run.mjs check|check-task|e2e|e2e-task|stress
 ```
 
 Runs a command of `cuadrilla.json` (`commands.<type>`; `e2e-task` expands `commands.e2eTask` for the merge that is
-HEAD) and records it in the run memory with the code it ran on. It refuses an unknown type, a command set to null and
+HEAD; `check-task` fills `{base}` of `commands.checkTask` with the merge base of `baseBranch` and HEAD, and is red
+without a `scope: docs|partial|full` line in its output, the last one counting) and records it in the run memory with the code it ran on. It refuses an unknown type, a command set to null and
 the variables of `closing.forbiddenEnv`. A green with a flaky test is recorded as red; a green more than 3 times slower
 than the median of the last 5 is recorded as `suspect`. A `stress` needs a load per core of at most
 `closing.maxLoad`, waiting up to 5 minutes for it. Each record keeps the script and role that asked for
@@ -396,7 +399,7 @@ node .coordinacion/scripts/task-batch.mjs --milestone H2 --task "BACKEND TASK B9
 
 Closes 2 to 5 reviewed tasks together, under the `merge` lock. In a temporary worktree (`.cuadrilla/worktrees/task-batch`)
 it merges the branches in the given order, each with its own `--no-ff` merge, and runs `commands.worktreeSetup` (required),
-one `commands.check` and, if any task touches `e2eTriggers`, one `commands.e2eTask` for the whole batch; a green already
+one `commands.check` (`commands.checkTask` while no full check is due) and, if any task touches `e2eTriggers`, one `commands.e2eTask` for the whole batch; a green already
 recorded on that code is reused. Only with everything green does the base branch move, straight to the last merge. Then it
 removes the task worktrees and branches and runs `task-done` for each task. `--dry-run` checks the arguments and the state
 and writes nothing. Environment: the same variables as `task-close`.

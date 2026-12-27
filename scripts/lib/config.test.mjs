@@ -26,6 +26,7 @@ function root(t, config) {
 
 const closingDefaults = {
   testOnly: null,
+  fullCheckEvery: 8,
   minGreenRuns: 30,
   minGreenChecks: 3,
   stressSuites: 1,
@@ -44,7 +45,7 @@ const closingDefaults = {
 const repeatDefaults = { go: null, js: null, node: null, playwright: null }
 const testsDefaults = { expectedSkips: {}, skipPatterns: [] }
 const heartbeatDefaults = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
-const withQuiet = commands => ({ ...commands, notApplicable: [], quietCheck: null, cleanCheck: null, e2eTask: null, worktreeSetup: null })
+const withQuiet = commands => ({ ...commands, notApplicable: [], quietCheck: null, cleanCheck: null, e2eTask: null, worktreeSetup: null, checkTask: null })
 const limitsDefaults = { reviewRounds: 3, attempts: 2 }
 const executorsDefaults = { allowed: null, prefer: {} }
 const defaults = {
@@ -353,4 +354,11 @@ test('closing.testOnly is null or a complete object, and a bad one is named', ()
     ['x', /closing\.testOnly/],
   ]
   for (const [value, message] of bad) assert.throws(() => check(value), message, JSON.stringify(value))
+})
+
+test('commands.checkTask needs {base} and closing.fullCheckEvery is at least 1', () => {
+  const withTask = checkTask => validateConfig({ ...valid, commands: { ...valid.commands, checkTask } })
+  assert.equal(withTask('t {base}').commands.checkTask, 't {base}')
+  for (const [value, message] of [['t', /checkTask must have \{base\}/], ['t {base} ${base}', /\$\{base\}/], ['', /checkTask must be/]]) assert.throws(() => withTask(value), message)
+  assert.throws(() => validateConfig({ ...valid, closing: { fullCheckEvery: 0 } }), /fullCheckEvery/)
 })

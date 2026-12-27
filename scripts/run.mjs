@@ -1,7 +1,9 @@
-// Ejecuta un comando de `.coordinacion/cuadrilla.json` (`check`, `e2e`, `e2e-task` o `stress`) y lo registra en la memoria de
+// Ejecuta un comando de `.coordinacion/cuadrilla.json` (`check`, `check-task`, `e2e`, `e2e-task` o `stress`) y lo registra en la memoria de
 // ejecuciones (`<git common dir>/cuadrilla/runs.jsonl`), con el código sobre el que corrió.
 //
-// Uso: node .coordinacion/scripts/run.mjs check|e2e|e2e-task|stress
+// Uso: node .coordinacion/scripts/run.mjs check|check-task|e2e|e2e-task|stress
+//   check-task: `commands.checkTask` with `{base}`, the merge base of `baseBranch` and HEAD. Its output must have a
+//   `scope: docs|partial|full` line (the last one counts).
 //   e2e-task: `commands.e2eTask` expandida para el merge que es HEAD (`{base}` su primer padre, `{files}` sus rutas); sale
 //   con 2 si HEAD no es un merge.
 //
@@ -23,13 +25,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { expandE2ETask } from './lib/e2e-task.mjs'
+import { expandCheckTask, expandE2ETask } from './lib/e2e-task.mjs'
 import { existingChangedPaths } from './lib/status-commit.mjs'
 import { waitForLoad } from './lib/load.mjs'
 import { cleanEnv, exitOnEnvFault, forbiddenEnvProblems, readEnvFiles, runAndRecord, runsDir } from './lib/runs.mjs'
 
-const KINDS = ['check', 'e2e', 'e2e-task', 'stress']
-const USAGE = 'uso: run.mjs check|e2e|e2e-task|stress'
+const KINDS = ['check', 'check-task', 'e2e', 'e2e-task', 'stress']
+const USAGE = 'uso: run.mjs check|check-task|e2e|e2e-task|stress'
 const BUSY = 75
 
 function fail(code, message) {
@@ -54,7 +56,7 @@ async function main() {
   } catch (error) {
     fail(2, `run: ${error.message}`)
   }
-  const configKey = kind === 'e2e-task' ? 'e2eTask' : kind
+  const configKey = { 'e2e-task': 'e2eTask', 'check-task': 'checkTask' }[kind] ?? kind
   let command = config.commands[configKey]
   if (command === null) fail(2, `run: commands.${configKey} es null: pendiente de H0, no hay nada que ejecutar`)
   if (kind === 'e2e-task') {
@@ -63,13 +65,23 @@ async function main() {
     if (parents.length !== 3) fail(2, 'run: e2e-task runs on the merge of a task, and HEAD is not a merge\nnext: check out the merge commit (git worktree add <dir> <sha>) and rerun there')
     command = expandE2ETask(command, { base: parents[1], paths: existingChangedPaths('HEAD^1', 'HEAD') })
   }
+  const template = command
+  let base
+  if (kind === 'check-task') {
+    try {
+      base = execFileSync('git', ['merge-base', config.baseBranch, 'HEAD'], { cwd: top, encoding: 'utf8' }).trim()
+    } catch {
+      fail(2, `run: there is no merge base of ${config.baseBranch} and HEAD`)
+    }
+    command = expandCheckTask(template, base)
+  }
   const problems = forbiddenEnvProblems({ forbidden: config.closing.forbiddenEnv, env: process.env, envFiles: readEnvFiles(top, config) })
   if (problems.length > 0) fail(2, `run: no se ejecuta nada:\n  ${problems.join('\n  ')}`)
 
   if (kind === 'stress') await requireFreeMachine(config)
 
   console.log(`\n== run: ${kind}: ${command}`)
-  const result = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing })
+  const result = await runAndRecord({ kind, command, cwd: top, env: cleanEnv(), root: top, closing: config.closing, ...(base === undefined ? {} : { recordAs: template, extra: { base } }) })
   const { exitCode, record } = result
   exitOnEnvFault(result)
   if (record === null) {
@@ -80,6 +92,7 @@ async function main() {
   const code = record.ok || record.flaky ? '' : `, código ${exitCode}`
   const uncounted = record.dirty ? ' (árbol con cambios de código: no cuenta para el cierre)' : ''
   console.log(`run: ${kind} ${label} (id ${record.id}${code})${uncounted}`)
+  if (kind === 'check-task') console.log(record.scope === undefined ? `run: no "scope: docs|partial|full" line in the output` : `run: scope ${record.scope}`)
   if (!record.ok) console.log(`log: ${path.join(runsDir(top), 'logs', record.id + '.log')}`)
   process.exit(record.ok ? 0 : 1)
 }

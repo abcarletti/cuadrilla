@@ -2,7 +2,7 @@
 //   1. takes the lock and makes, for every task, the checks of task-close (main tree, base branch, clean trees, area, branch);
 //   2. in a temporary worktree at `baseBranch` (`.cuadrilla/worktrees/task-batch`) runs `commands.worktreeSetup` and
 //      merges the branches in the given order, each with its own `--no-ff` merge and subject;
-//   3. there, on the code of the last merge, runs `commands.check` and, if any task touches `e2eTriggers`,
+//   3. there, on the code of the last merge, runs `commands.check` (`commands.checkTask` while no full check is due) and, if any task touches `e2eTriggers`,
 //      `commands.e2eTask` for the whole batch. A green already recorded on that exact code is reused;
 //   4. only with everything green, moves the base branch to the last merge (`git merge --ff-only`): the base never holds
 //      a state nobody checked. Then removes the task worktrees and branches and runs task-done for each task. The task-done
@@ -19,14 +19,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
-import { expandE2ETask } from './lib/e2e-task.mjs'
+import { expandCheckTask, expandE2ETask } from './lib/e2e-task.mjs'
 import { touchesE2E } from './lib/evidence.mjs'
 import { release } from './lib/lock.mjs'
 import { WORKTREES_DIR, ensureMachineDir } from './lib/machine-dir.mjs'
 import { parseArgs as parseTask, preflight, removeTask } from './lib/merge.mjs'
-import { cleanEnv, codeHash, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
+import { NO_SCOPE, cleanEnv, codeHash, forbiddenEnvProblems, isAncestor, readEnvFiles, readRuns, runAndRecord, runsFile } from './lib/runs.mjs'
 import { changedPaths, existingChangedPaths } from './lib/status-commit.mjs'
-import { checkGreenFor } from './merge-check-guard.mjs'
+import { dueMessage, judgeMergeCode } from './merge-check-guard.mjs'
 import { LOCK, finishTask, seconds, takeLock } from './task-close.mjs'
 
 const NAME = 'task-batch'
@@ -103,13 +103,13 @@ function buildMerges(dir, base, tasks) {
   })
 }
 
-async function runGreen({ kind, command, dir, config, tasks }) {
+async function runGreen({ kind, command, recordAs, extra, dir, config, tasks }) {
   console.log(`\n== ${NAME}: ${kind}: ${command}`)
-  const result = await runAndRecord({ kind, command, cwd: dir, env: cleanEnv(), root: dir, closing: config.closing })
+  const result = await runAndRecord({ kind, command, recordAs, extra, cwd: dir, env: cleanEnv(), root: dir, closing: config.closing })
   if (result.envFault) throw new Stop(3, `«${command}» could not run (exit ${result.exitCode}); nothing is merged`, 'environment fault: fix commands.worktreeSetup or the environment and rerun; this does not count against any task')
   if (result.record === null) throw new Stop(result.exitCode, `«${command}» was interrupted (exit ${result.exitCode}); nothing is merged`, 'rerun the batch')
   if (!result.record.ok || result.record.dirty) {
-    const why = result.record.flaky ? 'passed only on a retry' : result.record.ok ? 'left the code changed' : `failed (exit ${result.exitCode})`
+    const why = result.record.flaky ? 'passed only on a retry' : result.record.failures.includes(NO_SCOPE) ? 'printed no "scope:" line' : result.record.ok ? 'left the code changed' : `failed (exit ${result.exitCode})`
     throw new Stop(1, `«${command}» ${why} on the batch of ${tasks.map(t => t.task).join(', ')} (run ${result.record.id}); nothing is merged`, `find the task at fault in the log, send it back to its worker and rerun with the rest (or close them one by one with task-close.mjs); if the close asks for the red ${result.record.id}, its code was never merged: explain it with runs.mjs explain once fixed`)
   }
 }
@@ -123,9 +123,15 @@ async function validate({ dir, base, merges, tasks }) {
   if (forbidden.length > 0) throw new Stop(2, `nothing runs:\n  ${forbidden.join('\n  ')}`, 'unset them and rerun')
   const tip = merges.at(-1)
   const code = codeHash(tip, dir)
-  if (checkGreenFor(code, tip, dir)) console.log(`${NAME}: reusing the green check already recorded on this code`)
-  else await runGreen({ kind: 'check', command: config.commands.check, dir, config, tasks })
-  if (!checkGreenFor(code, tip, dir)) throw new Stop(1, 'no green check on the code of the batch is in the run memory; nothing is merged', 'look at node .coordinacion/scripts/runs.mjs status')
+  const judge = () => judgeMergeCode({ code, tree: tip, base, top: dir })
+  const { green, due } = judge()
+  if (green) console.log(`${NAME}: reusing the green ${green.kind} already recorded on this code`)
+  else if (config.commands.checkTask !== null && !due) await runGreen({ kind: 'check-task', command: expandCheckTask(config.commands.checkTask, base), recordAs: config.commands.checkTask, extra: { base }, dir, config, tasks })
+  else {
+    if (due) console.log(`${NAME}: ${dueMessage(due, config.baseBranch)}`)
+    await runGreen({ kind: 'check', command: config.commands.check, dir, config, tasks })
+  }
+  if (!judge().green) throw new Stop(1, 'no green check on the code of the batch is in the run memory; nothing is merged', 'look at node .coordinacion/scripts/runs.mjs status')
 
   const screens = merges.some((sha, i) => touchesE2E(changedPaths(i === 0 ? base : merges[i - 1], sha), config.e2eTriggers))
   if (!screens || config.commands.e2eTask === null) return

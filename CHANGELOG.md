@@ -9,6 +9,10 @@
   `closing.testOnly.command` on those files instead (kind `test-only`) and the evidence names the stress in
   `stress.reusedFrom` and the run in `stress.testOnly`. `evidence-check` recomputes the diff. It only applies when one
   stress reaches the minimum of greens, and a green stress of the very code of the close still comes first.
+- **The check of what a task affects can let its merge in** (`commands.checkTask`, off by default). `run.mjs check-task`
+  records it with the `scope:` its output says; the merge guard and `task-batch` accept it until
+  `closing.fullCheckEvery` (8) merges have entered since the last full check on an ancestor of the base, and the `DONE`
+  evidence says which check it was (`check.kind`, `check.scope`). Closes still count only `check` and `stress`.
 
 ## 1.7.0
 

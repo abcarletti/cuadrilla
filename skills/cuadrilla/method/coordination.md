@@ -42,9 +42,8 @@ are state of this machine, in the main worktree only and not versioned (the inst
 4. Decisions, not debates: what was decided and why; what was discarded, one line at most.
 5. Read by role. A worker: what its brief names. Planners and reviewers: `negocio.md` and their area in
    `arquitectura.md`. The lead, before opening: also `pendientes.md`, `flujo-agentes.md` and `decisiones.md` (not `archivo/`).
-6. `DONE`, `ABIERTO`, `REABIERTO` and `CERRADO` lines are written only by `task-done`, `open-milestone`,
-   `reopen-milestone` and `close-milestone`. Below the marker, a prose line that starts with an area or a milestone
-   and carries one of those words is taken as a malformed status line and `evidence-check` rejects it.
+6. `DONE`, `ABIERTO`, `REABIERTO` and `CERRADO` lines are written only by `task-done`, `open-milestone`, `reopen-milestone` and `close-milestone`. Below the marker, a
+   prose line that starts with an area or a milestone and carries one of those words is taken as a malformed status line and `evidence-check` rejects it.
 
 ## `cuadrilla.json`
 
@@ -56,9 +55,11 @@ are state of this machine, in the main worktree only and not versioned (the inst
   green; or `false`, does not apply, with its reason in `decisiones.md`; without stress the close repeats the check up to `closing.minGreenChecks`); `worktreeSetup`
   (installs what a new worktree needs: `task-open` runs it there); `quietCheck` (replaces `quiet-check` if set); `cleanCheck` (an extra clean check run at close);
   `e2eTask` (a command or `null`: the e2e of what a task touched, with `{base}`, the first parent of the merge, and `{files}`, the changed paths that still exist, each in
-  single quotes and with `./` before one that starts with `-`; any other `{` is shell text, and `${base}` is refused). With Playwright prefer `npx playwright test
-  --only-changed={base}` to listing files. `e2eTriggers`: path prefixes whose change makes `task-done` run `e2eTask` (nothing if it is `null`); the full `e2e` runs once
-  per milestone, at the close.
+  single quotes and with `./` before one that starts with `-`; any other `{` is shell text, and `${base}` is refused). `checkTask` (a command with `{base}`, the merge
+  base of `baseBranch` and HEAD, or `null`): the check of what a task affects; its output ends saying `scope: docs|partial|full`. A green one of the merged code lets the
+  merge in like a `check`, until `closing.fullCheckEvery` (8) merges have entered since the last green `check` on an ancestor of the base, or there is none: then only
+  `check` counts. It never counts for a close. With Playwright prefer `npx playwright test --only-changed={base}` to listing files. `e2eTriggers`: path prefixes whose
+  change makes `task-done` run `e2eTask` (nothing if it is `null`); the full `e2e` runs once per milestone, at the close.
 - `closing`: `minGreenRuns` (30, with stress), `minGreenChecks` (3, without), `maxLoad` (2: load per core above which a stress waits, then refuses; `null` ignores it),
   `stressSuites` (1), `repeatTimes` (50), `maxRepeatIds` (10), `notRunExitCodes` ([129, 130, 143]), `seedPattern` (regular expression with a group for the stress seed),
   `forbiddenEnv` (variables that trim the tests: with a value, runs and the close refuse), `recordEnv`, `envFiles` ([".env"]: list every env file the project uses),
@@ -90,7 +91,7 @@ check failed, 2 usage or wrong state, 3 environment fault, 75 lock or machine bu
 
 | Script | Does |
 |---|---|
-| `run.mjs check\|e2e\|e2e-task\|stress` | Runs `commands.<kind>` (`e2e-task`: for the merge at HEAD), records it |
+| `run.mjs check\|check-task\|e2e\|e2e-task\|stress` | Runs `commands.<kind>` (`e2e-task`: for the merge at HEAD), records it |
 | `runs.mjs status` · `explain --run <id> --reason "<r>"` · `repeat.mjs --id <id> [--seed <n>]` · `--pending --milestone <H> [--list]` | Shows the memory · explains an environment red · repeats one test · what the milestone owes |
 | `run-with-deadline.mjs [--lock <name> [--wait <s>]] <seconds> <command>` | Runs a command with a deadline and an optional lock (`check`, `e2e`, `merge`, `smoke`) |
 | `task-open.mjs --branch <b> [--base <ref>]` · `archive.mjs --before <date> [--dry-run]` | Branch and worktree in `.cuadrilla/worktrees/`, prints its path · moves old decisions to `archivo/` |

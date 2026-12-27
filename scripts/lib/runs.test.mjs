@@ -514,3 +514,9 @@ function tmpRepoForRuns(t) {
   execFileSync('git', ['-C', dir, 'commit', '-q', '-m', 'chore: first'], { env: gitEnv })
   return { dir }
 }
+
+test('a red without a scope line names no test, so it is never owed a repeat', () => {
+  const red = { id: 'r', kind: 'check-task', at: '2026-11-17T10:00:00.000Z', sha: 's', code: 'old', ok: false, dirty: false, flaky: false, failures: ['no scope line'] }
+  const owed = unresolvedReds([red], { code: 'new', since: new Date(0), repeatTimes: 1, maxRepeatIds: 10, commands: {}, isAncestor: () => true, rules: 3 })
+  assert.deepEqual(owed, [])
+})

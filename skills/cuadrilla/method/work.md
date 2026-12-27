@@ -76,7 +76,8 @@ Generated code is versioned and a guard checks it is current. The area that serv
 **Tests.** Behaviour, not implementation, through the public API; integration against real services where the risk is
 the integration. Edge cases the code promises to survive have a test (missing, empty, malformed, not UTF-8, broken
 link). Temporary folders, never the real home; no sleeps to wait, but clocks, channels or explicit synchronization. One
-check command (`commands.check`) green before every merge, run by whoever merges. A merge that touches `e2eTriggers`
+check command (`commands.check`) green before every merge, run by whoever merges (with `commands.checkTask`,
+`run.mjs check-task` covers what the task affects until a full check is due). A merge that touches `e2eTriggers`
 runs the e2e of what it touched (`commands.e2eTask`), not the full one; the full e2e and stress run once per
 milestone, at the close (or earlier on the milestone's integration branch, if the code is the same).
 

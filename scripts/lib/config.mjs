@@ -39,6 +39,7 @@ export const CLOSING_DEFAULTS = {
   adverseClock: null,
   maxLoad: 2,
   testOnly: null,
+  fullCheckEvery: 8,
 }
 export const HEARTBEAT_DEFAULTS = { everyMinutes: 10, staleMinutes: 20, repeatMinutes: 30 }
 export const LIMITS_DEFAULTS = { reviewRounds: 3, attempts: 2 }
@@ -95,7 +96,7 @@ function validateClosing(closing) {
   }
   // Copia propia de las listas y objetos por defecto: nadie puede cambiárselos al resto del proceso.
   const merged = { ...structuredClone(CLOSING_DEFAULTS), ...closing }
-  for (const key of ['minGreenRuns', 'minGreenChecks', 'stressSuites', 'repeatTimes', 'maxRepeatIds']) {
+  for (const key of ['minGreenRuns', 'minGreenChecks', 'stressSuites', 'repeatTimes', 'maxRepeatIds', 'fullCheckEvery']) {
     if (!isPositiveInt(merged[key])) throw invalid(`closing.${key} debe ser un entero mayor o igual que 1`)
   }
   if (!Array.isArray(merged.notRunExitCodes) || !merged.notRunExitCodes.every(n => Number.isInteger(n) && n >= 1 && n <= 255)) {
@@ -262,6 +263,11 @@ export function validateConfig(config) {
     if (!isCommand(commands.e2eTask)) throw invalid('commands.e2eTask must be a non-empty string or null')
     if (hasShellLookalike(commands.e2eTask)) throw invalid('commands.e2eTask: write {base} and {files}, not ${base} or ${files} (a shell parameter would stay empty)')
   }
+  if (commands.checkTask !== undefined && commands.checkTask !== null) {
+    if (!isCommand(commands.checkTask)) throw invalid('commands.checkTask must be a non-empty string or null')
+    if (/\$\{base\}/.test(commands.checkTask)) throw invalid('commands.checkTask: write {base}, not ${base} (a shell parameter would stay empty)')
+    if (!commands.checkTask.includes('{base}')) throw invalid('commands.checkTask must have {base}')
+  }
   if (config.language !== undefined && !LANGUAGES.includes(config.language)) throw invalid(`language must be one of ${LANGUAGES.join(', ')}`)
   return {
     ...config,
@@ -274,6 +280,7 @@ export function validateConfig(config) {
       cleanCheck: commands.cleanCheck ?? null,
       e2eTask: commands.e2eTask ?? null,
       worktreeSetup: commands.worktreeSetup ?? null,
+      checkTask: commands.checkTask ?? null,
     },
     language: config.language ?? 'es',
     limits: validateLimits(config.limits),

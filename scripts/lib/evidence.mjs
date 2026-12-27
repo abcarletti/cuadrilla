@@ -135,6 +135,14 @@ function runOrPending(evidence, config, key) {
   return runPassed(evidence[key])
 }
 
+// The check a `DONE` cites when the project has `commands.checkTask`: the last clean green one of `code`, the full check
+// before a `check-task`; null if there is none.
+export function citedCheck(records, { code, commands }) {
+  const last = (kind, command) => records.findLast(r => r.kind === kind && r.command === command && r.ok === true && r.dirty === false && r.code === code)
+  const run = last('check', commands.check) ?? last('check-task', commands.checkTask)
+  return run ? { kind: run.kind, runId: run.id, scope: run.kind === 'check' ? 'full' : run.scope } : null
+}
+
 const MILESTONE_LABEL = /^H\d+[A-Z]?$/
 // DONE solo con etiqueta de tarea; CERRADO, ABIERTO y REABIERTO solo con etiqueta de hito.
 const kindFitsLabel = (kind, label) => (kind === 'DONE') !== MILESTONE_LABEL.test(label)

@@ -19,6 +19,9 @@
 // It only acts in the main tree, on the base branch and with `.coordinacion/cuadrilla.json` present (otherwise exits 0
 // writing nothing). A fast-forward runs no hook and is not covered.
 //
+// With `commands.checkTask`, a green `check-task` of that command on the merged code also counts, unless a full check
+// is due (`closing.fullCheckEvery` merges since the last one on an ancestor of the base).
+//
 // Usage: node .coordinacion/scripts/merge-check-guard.mjs --branch <branch> | --index
 // Exit codes: 0 ok or not applicable; 1 no green check, or a conflict; 2 usage or error.
 import { spawnSync } from 'node:child_process'
@@ -53,8 +56,8 @@ export function branchExists(name, cwd) {
 }
 
 // The last record that counts as a green check of `code`, or null.
-export function greenCheckFor({ code, records, checkCommand }) {
-  const valid = records.filter(r => r.kind === 'check' && r.ok === true && r.dirty === false && r.code === code && r.command === checkCommand)
+export function greenCheckFor({ code, records, checkCommand, kind = 'check' }) {
+  const valid = records.filter(r => r.kind === kind && r.ok === true && r.dirty === false && r.code === code && r.command === checkCommand)
   return valid.length === 0 ? null : valid[valid.length - 1]
 }
 
@@ -64,34 +67,68 @@ const gitOut = (cwd, ...args) => {
   return r.stdout.trim()
 }
 
-// `commands.check` of the tree being judged: the merge result, whose code is the one checked, and whose command is the
-// one `run.mjs` recorded in the task worktree. If that tree has no valid cuadrilla.json, the one of the main tree.
-export function checkCommandOf(tree, top) {
+// The config of the tree being judged: the merge result, whose code is the one checked, and whose command is the one
+// `run.mjs` recorded in the task worktree. If that tree has no valid cuadrilla.json, the one of the main tree.
+function configOf(tree, top) {
   const r = spawnSync('git', ['show', `${tree}:${CONFIG_FILE}`], { cwd: top, encoding: 'utf8' })
   if (r.status === 0) {
     try {
-      return validateConfig(JSON.parse(r.stdout)).commands.check
+      return validateConfig(JSON.parse(r.stdout))
     } catch {
       // Invalid in the merged tree: fall back to the main tree.
     }
   }
-  return loadConfig(top).commands.check
+  return loadConfig(top)
 }
 
-function greenRecord(code, top, checkCommand) {
-  return greenCheckFor({ code, records: readRuns(runsFile(top)).records, checkCommand })
+export const checkCommandOf = (tree, top) => configOf(tree, top).commands.check
+
+// Is a full check due on `base`? The last clean green `command` whose commit is an ancestor of `base` is missing, or
+// `fullCheckEvery` merges or more have entered the first parent of `base` since it. `git(...args)` → { status, stdout }.
+export function fullCheckState({ records, base, command, fullCheckEvery, git }) {
+  const run = records
+    .filter(r => r.kind === 'check' && r.ok === true && r.dirty === false && r.command === command)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    .findLast(r => git('merge-base', '--is-ancestor', r.sha, base).status === 0)
+  if (!run) return { due: true, run: null, merges: null }
+  const counted = git('rev-list', '--first-parent', '--merges', '--count', `${run.sha}..${base}`)
+  if (counted.status !== 0) throw new Error(`git rev-list exited with ${counted.status}`)
+  const merges = Number(counted.stdout.trim())
+  return { due: merges >= fullCheckEvery, run, merges }
 }
 
-// Is there a green check of `code` in the run memory of the repository of `cwd`, with the check command of `tree`?
+export const fullCheckDue = options => fullCheckState(options).due
+
+export const dueMessage = ({ run, merges }, base) => `a full check is due (${run === null ? `no green check on an ancestor of ${base}` : `${merges} merges since ${run.id}`})`
+
+// What lets `code`, the merge of `tree` on `base`, in: `green`, the record (a full check, or a `check-task` while no full
+// one is due) or null; `due`, the state of the full check when that is why there is none.
+export function judgeMergeCode({ code, tree, base, top }) {
+  const config = configOf(tree, top)
+  const records = readRuns(runsFile(top)).records
+  const full = greenCheckFor({ code, records, checkCommand: config.commands.check })
+  if (full || config.commands.checkTask === null) return { green: full, due: null, config }
+  const git = (...args) => spawnSync('git', args, { cwd: top, encoding: 'utf8' })
+  const state = fullCheckState({ records, base, command: config.commands.check, fullCheckEvery: config.closing.fullCheckEvery, git })
+  if (state.due) return { green: null, due: state, config }
+  return { green: greenCheckFor({ code, records, checkCommand: config.commands.checkTask, kind: 'check-task' }), due: null, config }
+}
+
+// Is there a green full check of `code` in the run memory of the repository of `cwd`, with the check command of `tree`?
 export function checkGreenFor(code, tree, cwd = process.cwd()) {
   const top = gitOut(cwd, 'rev-parse', '--show-toplevel')
-  return greenRecord(code, top, checkCommandOf(tree, top)) !== null
+  return greenCheckFor({ code, records: readRuns(runsFile(top)).records, checkCommand: checkCommandOf(tree, top) }) !== null
 }
 
-// One stderr line when the merge changes `commands.check`, so the review sees the bar change; '' otherwise.
+const named = green => `${green.kind} ${green.id}${green.scope === undefined ? '' : ` (scope ${green.scope})`}`
+
+// One stderr line per check command the merge changes, so the review sees the bar change; '' otherwise.
 function commandChange(before, after) {
-  if (before === null || before === after) return ''
-  return `merge-check-guard: this merge changes commands.check from ${JSON.stringify(before)} to ${JSON.stringify(after)}; the green must be of the new one and the review must accept it\n`
+  if (before === null) return ''
+  return ['check', 'checkTask']
+    .filter(key => before[key] !== after[key])
+    .map(key => `merge-check-guard: this merge changes commands.${key} from ${JSON.stringify(before[key])} to ${JSON.stringify(after[key])}; the green must be of the new one and the review must accept it\n`)
+    .join('')
 }
 
 const result = (code, out = '', err = '') => ({ code, out, err })
@@ -111,17 +148,16 @@ export function checkBranch(branch, cwd = process.cwd()) {
     if (merged.conflict) return refusal(1, `${branch} does not merge cleanly into ${base}`, `integrate ${base} into the branch, run the check in its worktree and close again`)
     const code = codeHash(merged.tree, top)
     if (code === codeHash(base, top) && !touchesGuards(top, base, merged.tree)) return result(0, `merge-check-guard: ok (merging ${branch} leaves the same code as ${base}; no check needed)\n`)
-    const command = checkCommandOf(merged.tree, top)
-    const change = commandChange(checkCommandOf(base, top), command)
-    const green = greenRecord(code, top, command)
+    const { green, due, config } = judgeMergeCode({ code, tree: merged.tree, base, top })
+    const change = commandChange(configOf(base, top).commands, config.commands)
     if (!green) {
       return withNote(change, refusal(
         1,
-        `no green check on the code that merging ${branch} into ${base} would leave (code ${code.slice(0, 12)})`,
+        `${due ? `${dueMessage(due, base)}: ` : ''}no green check on the code that merging ${branch} into ${base} would leave (code ${code.slice(0, 12)})`,
         `integrate ${base} into the branch, run node .coordinacion/scripts/run.mjs check in its worktree, then close again`,
       ))
     }
-    return result(0, `merge-check-guard: ok (check ${green.id} of ${green.at} on the code of merging ${branch} into ${base})\n`, change)
+    return result(0, `merge-check-guard: ok (${named(green)} of ${green.at} on the code of merging ${branch} into ${base})\n`, change)
   } catch (error) {
     return refusal(2, error.message, 'fix the error above and rerun')
   }
@@ -143,17 +179,16 @@ export function checkIndex(cwd = process.cwd()) {
     const code = codeHash(tree, top)
     const headCode = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: top }).status === 0 ? codeHash('HEAD', top) : null
     if (code === headCode && !touchesGuards(top, '--cached', 'HEAD')) return result(0, `merge-check-guard: ok (this merge leaves the same code as ${base}; no check needed)\n`)
-    const command = checkCommandOf(tree, top)
-    const change = commandChange(headCode === null ? null : checkCommandOf('HEAD', top), command)
-    const green = greenRecord(code, top, command)
+    const { green, due, config } = judgeMergeCode({ code, tree, base: 'HEAD', top })
+    const change = commandChange(headCode === null ? null : configOf('HEAD', top).commands, config.commands)
     if (!green) {
       return withNote(change, refusal(
         1,
-        `merge refused: no green check on the code this merge would leave on ${base} (code ${code.slice(0, 12)}); a manual merge into ${base} does not skip it, nor does finishing it with git commit`,
+        `merge refused: ${due ? `${dueMessage(due, base)}: ` : ''}no green check on the code this merge would leave on ${base} (code ${code.slice(0, 12)}); a manual merge into ${base} does not skip it, nor does finishing it with git commit`,
         'git merge --abort (or the main tree stays dirty), then close the task with task-close.mjs, which requires that check',
       ))
     }
-    return result(0, `merge-check-guard: ok (check ${green.id} of ${green.at} on the code of this merge on ${base})\n`, change)
+    return result(0, `merge-check-guard: ok (${named(green)} of ${green.at} on the code of this merge on ${base})\n`, change)
   } catch (error) {
     return refusal(2, error.message, 'fix the error above and rerun')
   }

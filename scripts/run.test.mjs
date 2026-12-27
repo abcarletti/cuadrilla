@@ -504,3 +504,19 @@ test('a record says who asked for it, the load and the seconds waiting for a loc
   assert.deepEqual(record.machineLoad, [0.5, 0.5])
   assert.equal(record.waitSeconds, 4)
 })
+
+test('check-task records its template, the base and the last scope line', t => {
+  const command = 'echo "scope: full"; echo "scope: partial"; : {base}'
+  const { dir, git } = repo(t, { checkTask: command })
+  const result = runIn(dir, ['check-task'])
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const [record] = records(dir)
+  assert.deepEqual([record.kind, record.command, record.scope, record.base], ['check-task', command, 'partial', git('rev-parse', 'HEAD').trim()])
+})
+
+test('a check-task without a scope line is red', t => {
+  const { dir } = repo(t, { checkTask: 'echo "scope: most"; : {base}' })
+  assert.equal(runIn(dir, ['check-task']).status, 1)
+  const [record] = records(dir)
+  assert.deepEqual([record.ok, record.failures, 'scope' in record], [false, ['no scope line'], false])
+})
