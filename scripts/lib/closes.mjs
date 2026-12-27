@@ -194,6 +194,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     const cites = [{ kind: 'check', id: evidence.check?.runId }]
     if (evidence.e2e && evidence.e2e.pending === undefined && evidence.e2e.notApplicable !== true) cites.push({ kind: 'e2e', id: evidence.e2e.runId })
     if (withStress) for (const id of Array.isArray(evidence.stress.runIds) ? evidence.stress.runIds : [undefined]) cites.push({ kind: 'stress', id })
+    if (withStress && Array.isArray(evidence.stress.runIds) && evidence.stress.runIds.length === 0) problem('the close cites no stress run (stress.runIds is empty)')
     if (evidence.checkRuns !== undefined) for (const id of Array.isArray(evidence.checkRuns) ? evidence.checkRuns : [undefined]) cites.push({ kind: 'check', id })
     for (const repeat of Array.isArray(runs.repeats) ? runs.repeats : []) cites.push({ kind: 'repeat', id: repeat?.runId, repeat })
     if (evidence.clocks !== undefined) for (const clock of Array.isArray(evidence.clocks) ? evidence.clocks : [undefined]) cites.push({ kind: 'clock', id: clock?.runId, clock })

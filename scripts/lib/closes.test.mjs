@@ -455,6 +455,14 @@ test('the runs a close cites must be clean, with the configured command, and the
   }
 })
 
+test('a close with stress has to cite runs that exist, green and on its code', () => {
+  const citing = (runIds, records) => strict({ records, evidence: { stress: { exitCode: 0, seconds: 0, runs: 0, runIds } } }).problems.join('\n')
+  assert.equal(citing(['s1', 's2']), '')
+  assert.match(citing([]), /cites no stress run/)
+  assert.match(citing(['nope']), /nope/)
+  for (const over of [{ ok: false }, { code: 'code-9' }]) assert.match(citing(['s9'], [...goodRecords(), run('s9', { kind: 'stress', command: 's', ...over })]), /s9/)
+})
+
 test('rules of a close: without redRules a dirty red and a seed-less settle of a seeded stress red stay green', () => {
   const dirty = run('dr', { ok: false, dirty: true, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: ['node:b.test.mjs'] })
   const stress = run('sr', { kind: 'stress', command: 's', ok: false, code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z', failures: ['node:a.test.mjs'], seed: '42' })

@@ -82,8 +82,8 @@ In this order, because each step relies on the one before:
    commit. Then `node .coordinacion/scripts/close-milestone.mjs --milestone <H>` on the main worktree, clean and on
    the base branch. It checks that every merge has its `DONE` (or a line in `decisiones.md` naming the merge subject),
    that no plan of the milestone is left under `docs/`, `pendientes-check --closing`, `quiet-check` before and after
-   its runs, `clean-check`, `skip-check`, `commands.cleanCheck`, and the green runs it requires. Each refusal ends
-   with a `next:` line; do that and run it again.
+   its runs, `clean-check`, `skip-check`, `commands.cleanCheck`, and the green runs it requires. An e2e or stress
+   already green on that code is cited, not repeated. Each refusal ends with a `next:` line; do that and run it again.
 4. After the close, `evidence-check.mjs` and `clean-check.mjs`: the close has just run the check and the `e2e` on this
    code, so cite their `runId` and do not repeat them; no commit with attribution. Hash, counts and the time from `date` go to `estado.md`, with
    the summary of `measure.mjs --milestone <H>` (cost, hours per role, minutes of validation and of waiting, reviews).

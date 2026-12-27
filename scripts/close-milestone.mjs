@@ -24,7 +24,9 @@
 //   REABIERTO): `open-milestone` lo abre.   6. Sin variables de `closing.forbiddenEnv` en el entorno ni en
 //   `closing.envFiles`.   7. Guarda sha y código; sin rojos sin explicar sobre ese código.   8. Los comandos corren sin
 //   `MAKEFLAGS`, `MFLAGS`, `MAKEOVERRIDES` ni `MAKELEVEL`.   9. clean-check y skip-check.   10. `commands.check`,
-//   `commands.e2e` (o un e2e verde y limpio ya registrado sobre el código exacto del cierre; uno de `commands.e2eTask` no vale) y `commands.stress` (tantas veces como falten para `closing.minGreenRuns`), cada uno registrado.
+//   `commands.e2e` (o un e2e verde y limpio ya registrado sobre el código exacto del cierre; uno de `commands.e2eTask` no vale) y `commands.stress`, cada uno registrado.
+//       A recorded stress counts by the same rules as that e2e (`reusableRuns`): then only the runs missing for
+//       `closing.minGreenRuns` are launched, maybe none; with none to reuse, at least one.
 //   11. Rojos de código anterior desde la apertura: un intermitente sin pruebas o una rotura en bloque sin saldar para;
 //   cada prueba pendiente se repite con su plantilla `repeat.*`.   11b. Con `closing.adverseClock`, la orden corre una vez por reloj con CUADRILLA_CLOCK y TZ.   12. Relee la memoria: verdes, rojos sin explicar y sin
 //   saldar.   13. HEAD sin mover y árbol limpio.   14. Evidencia v2 y línea CERRADO en su commit.
@@ -89,9 +91,18 @@ export function plansOfMilestone(top, milestone) {
   return found
 }
 
-// Pasadas de `stress` que faltan para llegar a `minGreenRuns`: cada una vale `stressSuites` verdes, y siempre hay una.
-export function stressRunsNeeded({ greens, minGreenRuns, stressSuites }) {
-  return Math.max(1, Math.ceil(Math.max(0, minGreenRuns - greens) / stressSuites))
+// The recorded runs that count as the e2e or the stress of a close: green, clean, neither flaky nor suspect, of the
+// configured command, on the exact code of the close, not from before the opening and not cited by `citedBefore`, the
+// earlier closes of the same milestone (the opening instant has a resolution of a minute). Citing by the close of another
+// milestone does not count.
+export function reusableRuns(records, { kind, command, code, since, citedBefore }) {
+  return records.filter(r => r.kind === kind && r.command === command && r.ok === true && r.dirty === false && r.flaky !== true && r.suspect !== true && r.code === code && Date.parse(r.at) >= since.getTime() && !citedBefore.has(r.id))
+}
+
+// The `stress` runs missing to reach `minGreenRuns`: each one is worth `stressSuites` greens. With none to reuse there is
+// always at least one.
+export function stressRunsNeeded({ greens, minGreenRuns, stressSuites, reusable = 0 }) {
+  return Math.max(reusable > 0 ? 0 : 1, Math.ceil(Math.max(0, minGreenRuns - greens) / stressSuites))
 }
 
 // Lanza un paso que no se registra (clean-check, skip-check) heredando la salida.
@@ -249,9 +260,10 @@ async function main() {
   // that code, recorded since the milestone was opened or reopened (say, on an integration branch of the milestone), is
   // the run of the close; one from before (a previous close of a reopened milestone) is not; a run of
   // `commands.e2eTask` never is, since it is another kind. Otherwise it runs here.
-  // The opening instant has a resolution of a minute, so the e2e that an earlier close of this milestone cited is also out.
-  const citedBefore = new Set(entries.filter(e => e.kind === 'CERRADO' && e.label === milestone).map(e => readEvidence(e)?.e2e?.runId))
-  const earlier = commands.e2e === null ? undefined : readMemory().findLast(r => r.kind === 'e2e' && r.command === commands.e2e && r.ok === true && r.dirty === false && r.flaky !== true && r.suspect !== true && r.code === code && Date.parse(r.at) >= since.getTime() && !citedBefore.has(r.id))
+  // The stress follows the same rule (`reusableRuns`).
+  const earlierCloses = entries.filter(e => e.kind === 'CERRADO' && e.label === milestone).map(readEvidence)
+  const reusable = (kind, citedBefore) => (commands[kind] === null ? [] : reusableRuns(readMemory(), { kind, command: commands[kind], code, since, citedBefore }))
+  const earlier = reusable('e2e', new Set(earlierCloses.map(evidence => evidence?.e2e?.runId))).at(-1)
   let e2e
   if (earlier) {
     console.log(`\n== ${NAME}: reusing the green e2e ${earlier.id} recorded on the exact code of this close`)
@@ -266,8 +278,10 @@ async function main() {
   let stress = null
   if (commands.stress !== null) {
     const greens = greenCount(readMemory(), { code, stressSuites: closing.stressSuites, commands })
-    const needed = stressRunsNeeded({ greens, minGreenRuns: minGreen, stressSuites: closing.stressSuites })
-    stress = { runs: [], seconds: 0 }
+    const reused = reusable('stress', new Set(earlierCloses.flatMap(evidence => evidence?.stress?.runIds ?? []))).map(r => r.id)
+    const needed = stressRunsNeeded({ greens, minGreenRuns: minGreen, stressSuites: closing.stressSuites, reusable: reused.length })
+    if (reused.length > 0) console.log(`\n== ${NAME}: reusing the green stress ${reused.join(', ')} recorded on the exact code of this close`)
+    stress = { runs: [], reused, seconds: 0 }
     if (needed > 0) {
       const load = await waitForLoad(closing.maxLoad)
       if (load !== null) fail(1, `${NAME}: the machine is still busy (load ${load} per core, closing.maxLoad ${closing.maxLoad}); the stress does not run and nothing is written\nnext: find what is using the machine, then rerun the close (its green e2e is reused)`)
@@ -386,7 +400,7 @@ async function main() {
       check: { exitCode: check.exitCode, seconds: check.seconds, runId: check.record.id },
       ...(checkRuns.length > 0 ? { checkRuns } : {}),
       e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, runId: e2e.record.id, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : skipped('e2e'),
-      stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: stress.runs } : skipped('stress'),
+      stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: [...stress.reused, ...stress.runs], ...(stress.reused.length > 0 ? { reused: stress.reused } : {}) } : skipped('stress'),
       ...(closing.adverseClock === null ? {} : { clocks: clockRuns }),
       runs: { green: greens, minGreen, explained, repeats },
       env: recorded,

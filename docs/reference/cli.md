@@ -78,7 +78,11 @@ node .coordinacion/scripts/close-milestone.mjs --milestone <H>
 
 Closes a milestone: runs the closing gates and checks in order (clean, skipped tests, check, full e2e, stress up to
 `closing.minGreenRuns` greens (without stress, the check up to `closing.minGreenChecks`), repetitions of pending tests, `closing.adverseClock`, quiet check), records each run,
-and only if everything passes commits the v2 evidence and the `CERRADO` line of `estado.md`. Run it in the main tree,
+and only if everything passes commits the v2 evidence and the `CERRADO` line of `estado.md`. A recorded e2e or stress is
+reused instead of run again if it is green, clean, neither flaky nor suspect, of the configured command, on the exact
+code of the close, not from before the opening and not cited by an earlier close of the same milestone (another
+milestone's close does not count). With a stress to reuse, only the runs missing for the minimum are launched, maybe
+none; the evidence lists the reused ids in `stress.reused`, and `stress.runs` counts those launched. Run it in the main tree,
 clean and on the base branch, with the milestone open.
 
 Exit codes: 0 done; 1 a check failed or something is left unsettled; 2 usage, configuration, wrong tree or branch,
