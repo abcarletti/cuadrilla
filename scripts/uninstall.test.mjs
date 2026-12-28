@@ -140,9 +140,52 @@ test('a hook that calls hook.mjs in its own way is refused: it would fail on eve
   p.commit('own call')
   const r = p.uninstall()
   assert.equal(r.status, 2, r.stdout)
-  assert.match(r.stderr, /\.githooks\/pre-commit calls hook\.mjs[\s\S]*next: take the calls/)
+  assert.match(r.stderr, /\.githooks\/pre-commit calls cuadrilla's scripts[\s\S]*next: take the calls/)
   assert.equal(p.git('status', '--porcelain'), '')
   assert.ok(p.there('.coordinacion/scripts/hook.mjs'))
+})
+
+test('it refuses what would leave the project without its hooks or unable to commit', t => {
+  const p = project(t)
+  const refused = re => {
+    const r = p.uninstall()
+    assert.equal(r.status, 2, r.stdout)
+    assert.match(r.stderr, re)
+    assert.ok(p.there('.coordinacion/scripts/run.mjs'))
+    assert.equal(p.git('status', '--porcelain'), '')
+  }
+  p.write('.coordinacion/hooks/commit-msg', '#!/bin/sh\ntrue\n')
+  p.commit('own hook')
+  refused(/holds hooks of the project \(commit-msg\)/)
+  p.git('rm', '-q', '.coordinacion/hooks/commit-msg')
+  p.write('.husky/pre-commit', 'node .coordinacion/scripts/hook.mjs pre-commit\n')
+  p.commit('husky')
+  refused(/\.husky\/pre-commit calls/)
+  p.git('rm', '-q', '.husky/pre-commit')
+  p.commit('no husky')
+  p.git('config', '--unset', 'core.hooksPath')
+  const env = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '.coordinacion/hooks' }
+  const global = spawnSync(process.execPath, [path.join(scripts, 'uninstall.mjs'), '--project', p.dir], { env, encoding: 'utf8' })
+  assert.equal(global.status, 2)
+  assert.match(global.stderr, /not of this repository/)
+  assert.ok(p.there('.coordinacion/scripts/run.mjs'))
+  const hook = path.join(p.dir, '.git/hooks/pre-commit')
+  fs.writeFileSync(hook, `#!/bin/sh\n${HOOK_LINE('pre-commit')}\nnode .coordinacion/scripts/skip-check.mjs || exit 1\n`)
+  refused(/hooks\/pre-commit calls/)
+  // Every other byte of a hook that git does not keep stays.
+  fs.writeFileSync(hook, Buffer.from(`#!/bin/sh\n${HOOK_LINE('pre-commit')}\n# \xe9\n`, 'latin1'))
+  assert.equal(p.uninstall().status, 0)
+  assert.equal(fs.readFileSync(hook, 'latin1'), '#!/bin/sh\n# \xe9\n')
+})
+
+test('scripts checked out with CRLF are still the installed ones', t => {
+  const p = project(t)
+  p.git('config', 'core.autocrlf', 'false')
+  p.write('.coordinacion/scripts/runs.mjs', p.read('.coordinacion/scripts/runs.mjs').replaceAll('\n', '\r\n'))
+  p.commit('crlf')
+  const r = p.uninstall()
+  assert.equal(r.status, 0, r.stdout)
+  assert.ok(!p.there('.coordinacion/scripts/runs.mjs'))
 })
 
 test('a lock cannot point the deletion outside the scripts and hooks folders', t => {

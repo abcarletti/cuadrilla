@@ -130,7 +130,8 @@ function write(item) {
   fs.renameSync(temporary, item.path)
 }
 
-// What `--remove` deletes ('-') and keeps ('!'): only what `actionFor` calls ours.
+// What `--remove` deletes ('-') and keeps ('!'). A file of ours that differs may hold the owner's edits and no git keeps
+// it, so it stays; a link holds nothing.
 export function removals(tool, options = {}) {
   const { skills } = adapterPaths(options.env, options.home)
   const shared = item => item.path.startsWith(`${skills}${path.sep}`)
@@ -138,8 +139,9 @@ export function removals(tool, options = {}) {
   const other = TOOLS.find(t => t !== tool)
   const otherInUse = plan(other, options).some(item => !shared(item) && ours(item))
   return plan(tool, options).filter(item => !item.optional && !(shared(item) && otherInUse)).flatMap(item => {
-    if (ours(item)) return [{ action: '-', kind: item.kind, path: item.path, ...(item.folder ? { folder: item.folder } : {}) }]
-    return actionFor(item) === '!' ? [{ action: '!', kind: item.kind, path: item.path }] : []
+    const action = actionFor(item)
+    if (ours(item) && !(item.kind === 'file' && action === '~')) return [{ action: '-', kind: item.kind, path: item.path, ...(item.folder ? { folder: item.folder } : {}) }]
+    return action === '!' || action === '~' ? [{ action: '!', kind: item.kind, path: item.path }] : []
   })
 }
 
@@ -180,7 +182,7 @@ function main(argv) {
     const actions = removals(tool)
     if (!dryRun) for (const a of actions) if (a.action === '-') remove(a)
     if (json) process.stdout.write(`${JSON.stringify({ tool, dryRun, remove: true, actions }, null, 2)}\n`)
-    else process.stdout.write(actions.length === 0 ? `nothing of cuadrilla left for ${tool}\n` : actions.map(a => (a.action === '!' ? `! kept (not written by cuadrilla): ${a.path}\n` : `- ${a.path}\n`)).join(''))
+    else process.stdout.write(actions.length === 0 ? `nothing of cuadrilla left for ${tool}\n` : actions.map(a => (a.action === '!' ? `! kept (edited, from another version, or not cuadrilla's; delete it by hand if you do not want it): ${a.path}\n` : `- ${a.path}\n`)).join(''))
     return actions.some(a => a.action === '!') ? 1 : 0
   }
   const actions = plan(tool).flatMap(item => {

@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { METHOD_BEGIN, METHOD_END, removeMethodBlock } from './lib/agents-md.mjs'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
 import { ESTADO, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
-import { HOOK_NAMES, callsHook, removeHookLine } from './lib/hooks.mjs'
+import { HOOK_NAMES, callsScripts, removeHookLine } from './lib/hooks.mjs'
 import { GITIGNORE_ENTRIES, HASHES_0_6_0, HOOKS_DIR, LOCK_FILE, SCRIPTS_DIR, sha256 } from './lib/install-plan.mjs'
 
 const USAGE = 'usage: uninstall.mjs --project <dir> [--dry-run] [--json]'
@@ -89,6 +89,11 @@ function gates(opts) {
   return { top, common, base, lock }
 }
 
+const hookFiles = dir => (fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => !f.endsWith('.sample') && fs.statSync(path.join(dir, f), { throwIfNoEntry: false })?.isFile()) : [])
+
+// Is the content the installer's, also when git checked it out with CRLF?
+const isInstalled = (content, hash) => sha256(content) === hash || sha256(Buffer.from(content.toString('latin1').replaceAll('\r\n', '\n'), 'latin1')) === hash
+
 // What to do and what stays. Reads only.
 export function plan(opts) {
   const { top, common, base, lock } = gates(opts)
@@ -102,33 +107,42 @@ export function plan(opts) {
     const full = path.join(top, file)
     const stat = fs.lstatSync(full, { throwIfNoEntry: false })
     if (!stat) continue
-    if (!stat.isFile() || sha256(fs.readFileSync(full)) !== hash) kept.push({ path: file, reason: 'edited by hand: differs from what cuadrilla installed' })
+    if (!stat.isFile() || !isInstalled(fs.readFileSync(full), hash)) kept.push({ path: file, reason: 'edited by hand: differs from what cuadrilla installed; a script no longer works without the rest' })
     else if (!tracked.has(file)) kept.push({ path: file, reason: 'not in git, so it could not be brought back' })
     else actions.push({ kind: 'delete', path: file })
   }
   for (const file of Object.keys(lock?.kept ?? {}).filter(ours)) {
-    if (fs.existsSync(path.join(top, file)) && !kept.some(k => k.path === file)) kept.push({ path: file, reason: 'edited by hand before' })
+    if (fs.existsSync(path.join(top, file)) && !kept.some(k => k.path === file)) kept.push({ path: file, reason: 'edited by hand before; a script no longer works without the rest' })
   }
+  const known = new Set([...actions, ...kept].map(x => x.path))
+  const others = [SCRIPTS_DIR, `${SCRIPTS_DIR}/lib`].flatMap(dir => hookFiles(path.join(top, dir)).map(f => `${dir}/${f}`)).filter(f => !known.has(f))
 
   const hooksPath = git(top, 'config', '--get', 'core.hooksPath') ?? ''
   const cuadrillaHooks = hooksPath !== '' && path.resolve(top, hooksPath) === path.join(top, HOOKS_DIR)
-  if (!cuadrillaHooks) {
-    const dir = path.resolve(top, git(top, 'rev-parse', '--git-path', 'hooks'))
-    const outside = path.relative(top, dir).startsWith('..')
-    const byHand = []
-    for (const name of HOOK_NAMES) {
-      const file = path.join(dir, name)
-      const text = readText(file)
-      if (text === null || !callsHook(text)) continue
-      const shown = outside ? file : path.relative(top, file)
-      const after = outside ? null : removeHookLine(text, name)
-      if (after === null) byHand.push(shown)
-      else if (after === '') actions.push({ kind: 'delete', path: shown })
-      else actions.push({ kind: 'edit', path: shown, content: after, detail: 'take out the cuadrilla line' })
-    }
-    // Without hook.mjs such a hook may fail on every commit, also the one that records this change.
-    if (byHand.length > 0) throw new Refusal(`${byHand.join(' and ')} ${byHand.length > 1 ? 'call' : 'calls'} hook.mjs in a way the installer did not write, and may fail on every commit without it`, 'take the calls to .coordinacion/scripts/hook.mjs out by hand, commit, and rerun')
+  if (cuadrillaHooks) {
+    if (git(top, 'config', '--local', '--get', 'core.hooksPath') === null) throw new Refusal(`core.hooksPath is ${hooksPath} in the git configuration of the user or the machine, not of this repository`, 'unset it there (git config --show-origin --get core.hooksPath says where) and rerun')
+    const own = hookFiles(path.join(top, HOOKS_DIR)).filter(name => !HOOK_NAMES.includes(name))
+    if (own.length > 0) throw new Refusal(`${HOOKS_DIR} also holds hooks of the project (${own.join(', ')}), which would stop running`, 'move them to a folder of the project, or delete them, commit, and rerun')
   }
+  // Every hook that may run afterwards. Read as latin1, which gives back every byte it does not touch.
+  const gitHooks = path.join(common, 'hooks')
+  const active = cuadrillaHooks ? gitHooks : path.resolve(top, git(top, 'rev-parse', '--git-path', 'hooks'))
+  const outside = active !== gitHooks && path.relative(top, active).startsWith('..')
+  const files = hookFiles(active).map(name => path.join(active, name))
+  files.push(...hookFiles(path.join(top, '.husky')).map(name => path.join(top, '.husky', name)), ...['lefthook', '.lefthook'].flatMap(f => ['yml', 'yaml', 'toml', 'json'].map(e => path.join(top, `${f}.${e}`))).filter(f => fs.existsSync(f)))
+  const byHand = []
+  for (const file of new Set(files)) {
+    const text = fs.readFileSync(file, 'latin1')
+    if (!callsScripts(text)) continue
+    const shown = path.relative(top, file).startsWith('..') ? file : path.relative(top, file)
+    const name = path.basename(file)
+    const after = path.dirname(file) === active && !outside && HOOK_NAMES.includes(name) ? removeHookLine(text, name) : null
+    if (after === null || callsScripts(after)) byHand.push(shown)
+    else if (after === '') actions.push({ kind: 'delete', path: shown })
+    else actions.push({ kind: 'edit', path: shown, content: Buffer.from(after, 'latin1'), detail: 'take out the cuadrilla line' })
+  }
+  // Without the scripts such a hook may fail on every commit, also the one that records this change.
+  if (byHand.length > 0) throw new Refusal(`${byHand.join(' and ')} ${byHand.length > 1 ? 'call' : 'calls'} cuadrilla's scripts in a way the installer did not write, and may fail on every commit without them`, 'take the calls to .coordinacion/scripts/ out by hand, commit, and rerun')
 
   const agents = readText(path.join(top, 'AGENTS.md'))
   if (agents !== null && (agents.includes(METHOD_BEGIN) || agents.includes(METHOD_END))) {
@@ -144,7 +158,8 @@ export function plan(opts) {
   }
 
   if (fs.existsSync(path.join(top, CONFIG_FILE))) {
-    if (tracked.has(CONFIG_FILE)) actions.push({ kind: 'delete', path: CONFIG_FILE })
+    if (lock === null && kept.length > 0) kept.push({ path: CONFIG_FILE, reason: 'goes last, once nothing else is kept' })
+    else if (tracked.has(CONFIG_FILE)) actions.push({ kind: 'delete', path: CONFIG_FILE })
     else kept.push({ path: CONFIG_FILE, reason: 'not in git, so it could not be brought back; the method applies while it exists' })
   }
   // With something kept, the lock stays: it is what a rerun compares with.
@@ -163,11 +178,15 @@ export function plan(opts) {
   const callers = {}
   for (const [file, line] of calls) (callers[file] ??= []).push(Number(line))
   const state = [...left, ...(fs.existsSync(path.join(common, 'cuadrilla')) ? [path.join(common, 'cuadrilla')] : [])]
-  const worktrees = (git(top, 'worktree', 'list', '--porcelain') ?? '').split('\n').filter(l => l.startsWith(`worktree ${path.join(top, '.cuadrilla')}${path.sep}`)).map(l => l.slice('worktree '.length))
-  return { project: top, dryRun: opts.dryRun, actions, gitConfig, kept, callers, state, worktrees, opencode: Boolean(lock?.managed?.includes?.('opencode.json')) }
+  const worktrees = (git(top, 'worktree', 'list', '--porcelain') ?? '').split('\n').filter(l => l.startsWith('worktree ')).map(l => l.slice('worktree '.length)).filter(w => w !== top)
+  return { project: top, dryRun: opts.dryRun, actions, gitConfig, kept, others, callers, state, worktrees, opencode: Boolean(lock?.managed?.includes?.('opencode.json')) }
 }
 
 export function apply(p) {
+  for (const { key, value } of p.gitConfig) {
+    const r = run(p.project, 'config', '--local', '--unset', key)
+    if (r.status !== 0) throw new Error(`git config --unset ${key} (${value}): ${r.stderr.trim() || 'not set in this repository'}`)
+  }
   for (const a of p.actions) {
     const file = path.resolve(p.project, a.path)
     if (a.kind === 'delete') fs.unlinkSync(file)
@@ -181,10 +200,6 @@ export function apply(p) {
       // not empty, or already gone
     }
   }
-  for (const { key, value } of p.gitConfig) {
-    const r = run(p.project, 'config', '--local', '--unset', key)
-    if (r.status !== 0) throw new Error(`git config --unset ${key} (${value}): ${r.stderr.trim() || 'not set in this repository'}`)
-  }
 }
 
 function summary(p) {
@@ -192,9 +207,10 @@ function summary(p) {
   for (const a of p.actions) lines.push(`  ${a.kind.padEnd(8)}${a.path}${a.detail ? ` (${a.detail})` : ''}`)
   for (const { key, value } of p.gitConfig) lines.push(`  git     config --unset ${key} (was ${value})`)
   for (const k of p.kept) lines.push(`  keep    ${k.path} (${k.reason})`)
+  for (const f of p.others) lines.push(`  keep    ${f} (not a file this install recorded)`)
   lines.push('  keep    the records of .coordinacion/ (estado.md, decisiones.md, evidence, audits): they are the project\'s')
   for (const s of p.state) lines.push(`  keep    ${s} (state of this machine; delete it yourself if you no longer want it)`)
-  for (const w of p.worktrees) lines.push(`  warning the worktree ${w} is still there`)
+  for (const w of p.worktrees) lines.push(`  warning the worktree ${w} is still there, and its branch still has cuadrilla`)
   for (const [file, at] of Object.entries(p.callers)) lines.push(`  warning ${file} still names cuadrilla's scripts (line ${at.join(', ')}): change it, or those commands fail`)
   if (p.opencode) lines.push('  warning opencode.json keeps what cuadrilla added ("$schema", maybe mcp.playwright): it works without cuadrilla')
   if (p.kept.length > 0) lines.push('next: delete by hand what you do not want of the kept files, commit, and rerun')
@@ -213,7 +229,7 @@ function main(argv) {
     else process.stdout.write(summary(p))
     return code
   } catch (error) {
-    const message = error instanceof Refusal ? error.message : `${error.message}\nnext: look at git status, fix the error above and rerun`
+    const message = error instanceof Refusal ? error.message : `${error.message}\nnext: fix the error above, bring back what was already changed with git restore . and rerun`
     if (json) process.stdout.write(`${JSON.stringify({ code: 2, error: message }, null, 2)}\n`)
     process.stderr.write(`uninstall: ${message}\n`)
     return 2

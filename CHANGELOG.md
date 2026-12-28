@@ -14,12 +14,13 @@
   Tasks with no dependency and no common files run at the same time.
 - **cuadrilla can be uninstalled.** `uninstall.mjs --project <dir>` takes out of a project what the installer put in and is
   still as installed, keeps your records and what you edited, and names the commands of the project that still call its
-  scripts. `adapter-install.mjs --tool <t> --remove` does the same in the home folder.
+  scripts. `adapter-install.mjs --tool <t> --remove` does the same in the home folder. Both refuse or tell you
+  rather than delete an edit.
 - **Weaker rules do not go unseen.** `task-verify.mjs` prints a `notice:` for each changed configuration of linters, types
   or tests and each new suppression, for each document line that names a file the branch removed, and for conflicts with the
   base branch, so all is solved before the review. Notices never fail. It does not see rules inside `package.json`,
   `pyproject.toml` or `Cargo.toml`.
-- **Claude Code workers cannot use `--no-verify`, `git -C <dir> push` or `rm -fr`.** The denials are in the launch command:
+- **Claude Code workers cannot use `--no-verify`, `git -C <dir> push` or `rm -fr`**, nor opencode ones `--no-verify`. The denials are in the launch command:
   `doctor` warns until you run `executors.mjs detect`. A command you changed by hand keeps yours: add them to it.
 - **The installer links a hook that only names `hook.mjs` in a comment.** It and `doctor` took it for linked, and
   the merge guard did not run.

@@ -80,15 +80,17 @@ const HISTORY = [/(^|\/)(changelog|history|releases?)[^/]*$/i, /^\.coordinacion\
 export function staleReferences(cwd, { branch, range }) {
   const gone = git(cwd, ['diff', '--name-only', '--no-renames', '--diff-filter=D', '-z', range]).out.split('\0').filter(f => f.includes('/')).slice(0, 200)
   if (gone.length === 0) return []
-  const { out } = git(cwd, ['grep', '-nzIF', ...gone.flatMap(f => ['-e', f]), branch, '--', '*.md', '*.mdx'])
+  const { out } = git(cwd, ['grep', '-nzIF', '--no-color', '--no-column', ...gone.flatMap(f => ['-e', f]), branch, '--', '*.md', '*.mdx'])
   const found = []
-  for (const row of out.split('\n').filter(Boolean)) {
+  const inBranch = new Set(git(cwd, ['ls-tree', '-r', '--name-only', '-z', branch]).out.split('\0'))
+  for (const row of out.split('\n', 2000).filter(Boolean)) {
     const [ref, line, text = ''] = row.split('\0')
     const file = ref.slice(branch.length + 1)
     if (HISTORY.some(re => re.test(file))) continue
     // The whole path: not the end or the start of a longer one (`a/b.ts` in `x/a/b.tsx`).
-    const name = gone.find(f => text.split(f).some((part, i, parts) => i > 0 && !/[\w/-]$/.test(parts[i - 1].replace(/(^|[^\w.])\.?\/$/, '$1')) && !/^([\w-]|\.\w)/.test(part)))
-    if (name) found.push({ file, line: Number(line), name })
+    const name = gone.find(f => text.includes(f) && text.split(f).some((part, i, parts) => i > 0 && !/[\w/-]$/.test(parts[i - 1].replace(/(^|[^\w.])\.?\/$/, '$1')) && !/^([\w-]|[./]\w)/.test(part)))
+    // A package's document may name its own file by the same path.
+    if (name && !inBranch.has(path.posix.join(path.posix.dirname(file), name))) found.push({ file, line: Number(line), name })
   }
   return found
 }

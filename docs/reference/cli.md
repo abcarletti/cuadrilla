@@ -21,7 +21,7 @@ Installs the adapter of opencode or Codex in the owner's home folder, from this 
 (and removes the links of retired skills such as the old `stack-*`), writes the `cuadrilla-init` and `cuadrilla-siguiente` skills, and adds the opencode commands
 `/cuadrilla-init` and `/cuadrilla-siguiente` or the Codex rules file `cuadrilla.rules`. A destination that exists and
 is not ours is never touched. Run it once per machine and tool, and again after every update of the clone.
-`--remove` deletes what is ours of that tool, and the skills, which both tools read, once the other tool no longer uses
+`--remove` deletes what is ours of that tool and still as this version writes it (an edited file is kept and named), and the skills, which both tools read, once the other tool no longer uses
 them; the `impeccable` link stays.
 
 Exit codes: 0 done, 1 some destination kept, 2 usage error.
@@ -487,7 +487,8 @@ The check of a session's `DONE` message, done in git: the branch exists, has com
 against `<base>`, and its worktree (if any) is clean. Problems are listed on stderr. When there are none, `notice:` lines on
 stdout say what a reviewer must judge, without changing the exit code: files that conflict with `baseBranch` (git 2.38 or
 newer), changed configuration of linters, types or tests (also `cuadrilla.json`), new lines that silence a rule, and Markdown lines that name by its
-whole path a file the branch removes or renames (changelogs and past records apart). Rules
+whole path a file the branch removes or renames (changelogs, past records and files of the root folder apart; the first 200
+files). Rules
 inside `package.json`, `pyproject.toml` or `Cargo.toml` are not seen.
 
 Exit codes: 0 ok, 1 something is missing, 2 wrong usage.
@@ -507,7 +508,8 @@ disk out of `.gitignore`; and unsets `core.hooksPath` and `mergeoptions` when th
 the records of `.coordinacion/`, the state of the machine and whatever was edited by hand, and warns about each line of
 the project that still calls a deleted script. It deletes only files that git can bring back, or a hook with nothing but
 the cuadrilla line. It refuses
-while a hook calls `hook.mjs` in a way the installer did not write: every commit could fail. Nothing is committed.
+while a hook, husky or lefthook calls cuadrilla's scripts in a way the installer did not write (every commit could fail),
+or `.coordinacion/hooks/` holds other hooks of the project. Nothing is committed.
 
 Exit codes: 0 done, 1 done but something of cuadrilla was kept because it was edited, 2 refused or usage error.
 

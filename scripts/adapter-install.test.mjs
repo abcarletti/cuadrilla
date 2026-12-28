@@ -359,3 +359,14 @@ test('--remove deletes only what is ours, and the shared skills with the last to
   assert.equal(run('--tool', 'opencode', '--remove').status, 1)
   assert.equal(fs.readFileSync(path.join(where.commands, 'cuadrilla-init.md'), 'utf8'), 'my own')
 })
+
+test('--remove keeps a file of ours that was edited: nothing could bring it back', t => {
+  const { home, env, run } = machine(t)
+  run('--tool', 'codex')
+  const { rules } = adapterPaths(env, home)
+  fs.appendFileSync(rules, '# my rule\n')
+  const r = run('--tool', 'codex', '--remove')
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /! kept \(edited.*cuadrilla\.rules/)
+  assert.match(fs.readFileSync(rules, 'utf8'), /# my rule/)
+})
