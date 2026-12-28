@@ -12,6 +12,13 @@ test('isSuppression knows the usual ways to silence a rule', () => {
   for (const l of ['allow(user)', 'const nolint = 1', '#[test]', 'type: ignored']) assert.ok(!isSuppression(l), l)
 })
 
+test('a suppression removed from a document does not hide one added in code, and one of a deleted file only moved', () => {
+  const patch = (from, line) => [`diff --git ${from} ${from}`, 'deleted file mode 100644', `--- ${from}`, '+++ /dev/null', '@@ -1 +0,0 @@', `-${line}`,
+    'diff --git b.ts b.ts', '--- /dev/null', '+++ b.ts', '@@ -0,0 +1 @@', `+${line}`].join('\n')
+  assert.equal(addedSuppressions(patch('a.md', '// @ts-ignore')).length, 1)
+  assert.equal(addedSuppressions(patch('a.ts', '// @ts-ignore')).length, 0)
+})
+
 test('addedSuppressions does not take a line that starts with "++ " or "-- " for a file header', () => {
   const patch = ['diff --git a.ts a.ts', '--- a.ts', '+++ a.ts', '@@ -0,0 +4,2 @@', '+++ b.ts', '+// @ts-ignore'].join('\n')
   assert.deepEqual(addedSuppressions(patch), [{ file: 'a.ts', line: 5, text: '// @ts-ignore' }])

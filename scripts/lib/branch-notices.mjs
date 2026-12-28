@@ -41,8 +41,9 @@ export function addedSuppressions(patch) {
     if (raw.startsWith('diff --git ')) {
       inHunk = false
       file = null
-    } else if (!inHunk && raw.startsWith('+++ ')) {
-      file = raw === '+++ /dev/null' ? null : raw.slice(4).replace(/\t$/, '')
+    } else if (!inHunk && /^(---|\+\+\+) /.test(raw)) {
+      // The new name, or the old one of a deleted file.
+      if (raw.slice(4) !== '/dev/null') file = raw.slice(4).replace(/\t$/, '')
     } else if (raw.startsWith('@@ ')) {
       inHunk = true
       line = Number(/\+(\d+)/.exec(raw)?.[1] ?? 0)
@@ -52,7 +53,7 @@ export function addedSuppressions(patch) {
       line += 1
     } else if (inHunk && raw.startsWith('-')) {
       const text = raw.slice(1).trim()
-      if (isSuppression(text)) removed.set(text, (removed.get(text) ?? 0) + 1)
+      if (file && !PROSE.test(file) && isSuppression(text)) removed.set(text, (removed.get(text) ?? 0) + 1)
     }
   }
   return added.filter(({ text }) => {
@@ -72,12 +73,20 @@ export function conflictsWith(cwd, target, branch) {
 
 const MAX_LISTED = 20
 
+// Where the branch's own changes start: `base`, or the last commit of the base branch it has merged since, so that what
+// others put in the base branch is not reported as this branch's.
+function startOf(cwd, { branch, base, baseBranch }) {
+  if (baseBranch === null) return base
+  const merged = git(cwd, ['merge-base', `refs/heads/${baseBranch}`, `refs/heads/${branch}`]).out.trim()
+  return merged !== '' && git(cwd, ['merge-base', '--is-ancestor', base, merged]).status === 0 ? merged : base
+}
+
 // → lines for the reviewer. `baseBranch` null: the conflicts are not looked at.
 export function branchNotices(cwd, { branch, base, baseBranch = null }) {
   const notices = []
   const conflicts = baseBranch === null || baseBranch === branch ? [] : conflictsWith(cwd, `refs/heads/${baseBranch}`, `refs/heads/${branch}`)
   if (conflicts.length > 0) notices.push(`${branch} conflicts with ${baseBranch} in ${conflicts.join(', ')}: merge ${baseBranch} into the branch before the review`)
-  const range = `${base}...${branch}`
+  const range = `${startOf(cwd, { branch, base, baseBranch })}...${branch}`
   const changed = git(cwd, ['diff', '--name-only', '--no-renames', '-z', range]).out.split('\0').filter(Boolean)
   for (const file of changed.filter(isRuleConfig)) notices.push(`${file} changes the rules of a check`)
   const patch = git(cwd, ['-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-prefix', range]).out

@@ -117,13 +117,14 @@ test('reviews count with findings or with rounds, and their causes are added up'
     review('A2', { rounds: 3, causes: ['tests'] }),
     review('A3', { rounds: 1 }),
     review('A4', { findings: { high: 1, medium: 0, low: 0 } }),
-    review('A5', {}),
+    review('A5', { status: 'green' }),
+    review('A6', { status: 'open' }),
   ]
   fs.writeFileSync(path.join(f.coord, 'asignaciones.jsonl'), rows.map(r => JSON.stringify(r)).join('\n') + '\n')
   const args = ['--milestone', 'H1', '--sources', 'claude', '--claude-dir', path.join(f.home, 'cl', 'projects')]
   fs.mkdirSync(path.join(f.home, 'cl', 'projects'), { recursive: true })
-  assert.deepEqual(JSON.parse(run(f, [...args, '--json']).stdout).reviews, { tasks: 4, sentBack: 3, rounds: 6, withRounds: 3, causes: { tests: 2, docs: 1 } })
-  assert.match(run(f, args).stdout, /reviews: 4 tasks, 3 sent back, 6 rounds in 3 of them\nreview causes: tests 2, docs 1/)
+  assert.deepEqual(JSON.parse(run(f, [...args, '--json']).stdout).reviews, { tasks: 4, sentBack: 3, rounds: 6, withRounds: 3, withoutResult: 1, causes: { tests: 2, docs: 1 } })
+  assert.match(run(f, args).stdout, /reviews: 4 tasks, 3 sent back, 6 rounds in 3 of them\nreviews not counted: 1 recorded without findings or rounds\nreview causes: tests 2, docs 1/)
 })
 
 test('--milestone attributes sessions to roles by worktree path and counts a message once', async t => {

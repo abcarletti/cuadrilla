@@ -103,4 +103,11 @@ test('notices name a conflict with the base branch, changed rules and new suppre
   assert.equal(conflict.status, 0)
   assert.match(conflict.stdout, /notice: feat\/x conflicts with main in a\.ts: merge main into the branch/)
   assert.equal(git(wt, 'status', '--porcelain'), '')
+  // Once the branch merges the base, what others changed there is not reported as its own.
+  commit(dir, { 'a.ts': 'two\n', 'tsconfig.json': '{}\n', 'other.ts': '// @ts-nocheck\n' })
+  git(wt, 'merge', '-q', '-m', 'merge main', 'main')
+  const merged = run('--branch', 'feat/x', '--base', base).stdout
+  assert.match(merged, /eslint\.config\.mjs[\s\S]*ñ\.go:1/)
+  assert.doesNotMatch(merged, /tsconfig|other\.ts|conflicts/)
+  assert.equal(run('--branch', 'feat/x', '--base', 'main').stdout, merged)
 })

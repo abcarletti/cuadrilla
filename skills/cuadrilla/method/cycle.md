@@ -73,7 +73,10 @@ or, if it cannot, the lead escalates to the owner with `attention.mjs add --kind
 In this order, because each step relies on the one before:
 
 1. Every task of the milestone merged with `task-close` and its `DONE` line (coordinators report `<H>-<AREA> DONE`
-   after checking their area in a clean worktree with `run.mjs check` and `clean-check`).
+   after checking their area in a clean worktree with `run.mjs check` and `clean-check`). Then learn from the reviews, now
+   because `AGENTS.md` counts as code: for each cause that `measure.mjs --milestone <H>` counts in 3 or more tasks, find in
+   those reports the mistake that repeats and commit it as one line under «Learned from reviews» in the project's
+   `AGENTS.md`, at most 10. A rule whose mistake stopped happening, or that a lint can enforce, leaves the list.
 2. If the milestone has UI: the global design review (`method/design.md`). Its high and medium findings are fixed as
    ordinary tasks, merged with `task-close`.
 3. Mark the milestone row in `estado.md` as done (the project's `done` marker, **Hecho** or **Done**, in bold) and commit.
@@ -90,10 +93,7 @@ In this order, because each step relies on the one before:
    `..` the `CERRADO` commit), report in `.coordinacion/auditorias/<date>-<milestone>.md`.
 6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` (with the reviews'
    open lows, or dropped) up to date in one commit, after `archive.mjs --before <date this milestone opened>`; stop the
-   heartbeat; summarise to the owner (verdict, evidence, audit findings worth fixing) and stop. In the same commit, learn
-   from the reviews: for each cause that `measure.mjs` counts in 3 or more tasks, find in those reports the mistake that
-   repeats and write it as one line under «Learned from reviews» in the project's `AGENTS.md`, at most 10; a rule whose
-   mistake stopped happening, or that a lint can enforce, leaves the list.
+   heartbeat; summarise to the owner (verdict, evidence, audit findings worth fixing) and stop.
 
 No code commit enters between a close and the next opening: accepted fixes go into the next milestone, opened before
 its branches, or into this one reopened.

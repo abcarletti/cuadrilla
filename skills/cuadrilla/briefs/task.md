@@ -33,7 +33,8 @@ Only then report `DONE`.
   1. **Tests that catch nothing.** Undo or invert each condition you added, one at a time, and see a test fail for it.
   2. **Text your change made false.** Search comments, docs, spec and plan for the names and values you changed. Fix
      what is in your scope; list the rest, the plan included, in the report.
-- Do not touch `.coordinacion/` unless the task says so. No merge, no push, no pull request.
+- Do not touch `.coordinacion/` unless the task says so. No push, no pull request, and no merge
+  except the base branch into yours when {{parent}} asks.
 
 ## When the plan is not enough
 

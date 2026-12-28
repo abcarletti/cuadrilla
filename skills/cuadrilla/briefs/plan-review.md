@@ -17,8 +17,7 @@ cheapest point.
 **Read first.** The project's `AGENTS.md` whole; `.coordinacion/` (`estado.md`, `decisiones.md`,
 `arquitectura.md`, `negocio.md`); the plans; the spec sections they cite; of the code, only the files, signatures and
 APIs the plans name, by line ranges; `{{cuadrilla}}/method/work.md` and
-`{{cuadrilla}}/method/cycle.md` §1. On a second pass, or after
-an edit, only the diff.
+`{{cuadrilla}}/method/cycle.md` §1. On a second pass, or after an edit, only the diff.
 
 ## What to check, with tools and not from memory
 
