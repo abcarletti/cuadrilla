@@ -112,6 +112,19 @@ or the Codex rules file; it touches nothing it did not write (`--dry-run` shows 
 Playwright MCP server with `--ui`) to `opencode.json`. Then run `/cuadrilla-init` in opencode or `$cuadrilla-init` in
 Codex; `doctor.mjs` warns when the adapter is missing.
 
+### Uninstall
+
+On the project's main tree, clean and with no milestone open (`--dry-run` first shows what goes and what stays):
+
+```sh
+node ~/cuadrilla/scripts/uninstall.mjs --project .
+```
+
+It takes out what the installer put in and is still as installed. Your records in `.coordinacion/` and anything you edited
+stay, and it names the commands of the project that still call a deleted script. Commit the result yourself. From the
+machine: `claude plugin uninstall cuadrilla@cuadrilla --scope project` for Claude Code, and `adapter-install.mjs --tool <tool>
+--remove` for opencode or Codex.
+
 ## Use
 
 | Command | What it does |

@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.9.0
+
+### What changes for you
+
+- **Fewer tasks sent back.** The worker looks for the two usual causes before `DONE`: it breaks each condition it added to
+  see a test fail, and searches for the text its change made false. The reviewer tries one the report does not name.
+- **The project learns from its reviews.** Each review records what its high and medium findings are about
+  (`executors.mjs record --causes`), `measure.mjs` counts them, and before the close the mistakes that repeat become rules,
+  at most 10, in the project's `AGENTS.md`.
+- **Plans settle what reviews used to find.** Each task of a plan names the conditions to test with their result and what
+  must not happen, the docs it makes false, an example to imitate and the tasks it depends on; the plan review checks it.
+  Tasks with no dependency and no common files run at the same time.
+- **cuadrilla can be uninstalled.** `uninstall.mjs --project <dir>` takes out of a project what the installer put in and is
+  still as installed, keeps your records and what you edited, and names the commands of the project that still call its
+  scripts. `adapter-install.mjs --tool <t> --remove` does the same in the home folder. Both refuse or tell you
+  rather than delete an edit.
+- **Weaker rules do not go unseen.** `task-verify.mjs` prints a `notice:` for each changed configuration of linters, types
+  or tests and each new suppression, for each document line that names a file the branch removed, and for conflicts with the
+  base branch, so all is solved before the review. Notices never fail. It does not see rules inside `package.json`,
+  `pyproject.toml` or `Cargo.toml`.
+- **Claude Code workers cannot use `--no-verify`, `git -C <dir> push` or `rm -fr`**, nor opencode ones `--no-verify`. The denials are in the launch command:
+  `doctor` warns until you run `executors.mjs detect`. A command you changed by hand keeps yours: add them to it.
+- **The installer links a hook that only names `hook.mjs` in a comment.** It and `doctor` took it for linked, and
+  the merge guard did not run.
+- **`measure.mjs` shows how full the context of each role gets**, to tell whether tasks are too big.
+- **`measure.mjs` counts the reviews recorded with only `--rounds`.** It left them out silently; now it also says how many
+  have no result at all. `record` refuses a finished review without its findings, causes and rounds.
+
 ## 1.8.0
 
 ### What changes for you

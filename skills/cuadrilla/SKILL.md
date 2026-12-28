@@ -76,7 +76,7 @@ A session ends its turn with exactly one line sent to its parent with `hc send <
 
 | Line | When |
 |---|---|
-| `DONE <task> <branch> <sha>` (workers), `DONE <report> — high N, medium N, low N` (reviewers) | finished, with evidence in git or in the report |
+| `DONE <task> <branch> <sha>` (workers), `DONE <report> — high N, medium N, low N — causes <list>` (reviewers) | finished, with evidence in git or in the report |
 | `JEFE: <question, options, recommendation>` | a product or data decision is needed |
 | `JEFE: BLOQUEADO <what blocks, what was tried>` | the plan has a gap, or a real blocker |
 | `JEFE: RELEVO LISTO` | a coordinator wrote its handover (`method/cycle.md`) |

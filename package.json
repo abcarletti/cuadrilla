@@ -3,11 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test \"scripts/**/*.test.mjs\""
+    "test": "PATH=\"$(dirname \"$(xcrun -f git 2>/dev/null || command -v git)\"):$PATH\" node --test \"scripts/**/*.test.mjs\""
   },
   "engines": {
     "node": ">=22"
   },
-  "version": "1.8.0",
+  "version": "1.9.0",
   "license": "MIT"
 }

@@ -29,7 +29,12 @@ Only then report `DONE`.
 - No `rm -rf` with variables. Times from `date`.
 - Long output to a file; read the summary. `run.mjs` exit 3 is an environment fault, not your failure: report it.
 - A test that fails and then passes is intermittent: report it, do not rerun to hide it.
-- Do not touch `.coordinacion/` unless the task says so. No merge, no push, no pull request.
+- Before `DONE`, look for the two causes that send most tasks back:
+  1. **Tests that catch nothing.** Undo or invert each condition you added, one at a time, and see a test fail for it.
+  2. **Text your change made false.** Search comments, docs, spec and plan for the names and values you changed. Fix
+     what is in your scope; list the rest, the plan included, in the report.
+- Do not touch `.coordinacion/` unless the task says so. No push, no pull request, and no merge
+  except the base branch into yours when {{parent}} asks.
 
 ## When the plan is not enough
 
@@ -39,7 +44,7 @@ If something is missing, contradicts the code, or looks wrong, stop and send
 ## Report
 
 Write a short report to `<main worktree>/.cuadrilla/reports/{{milestone}}-{{task}}.md`: what you did (commits with hashes), the checks you ran with
-their summarised output, any deviation and its reason. Then:
+their summarised output, each condition you broke and the test that failed, any deviation and its reason. Then:
 
 `hc send {{parent}} 'DONE {{task}} {{branch}} <last sha> <report path>'`
 

@@ -10,7 +10,8 @@ problem. Nothing merges with a high or medium finding open.
 ## Your assignment
 
 - Plan: {{plan}}, section of task {{task}}. The change: `git diff <base branch>...{{branch}}` in {{worktree}}.
-- Do not edit the code under review. Your report goes to `<main worktree>/.cuadrilla/reports/`.
+- Do not edit the code under review. Your report goes to `<main worktree>/.cuadrilla/reports/`, where the worker's is
+  `{{milestone}}-{{task}}.md`.
 - Clock limit: {{deadline}}. Limits: {{limits}}.
 - Report to {{parent}} with `hc send {{parent}} '<line>'`.
 
@@ -25,11 +26,13 @@ merge): `skip-check`, `clean-check` and `task-close` do it.
 
 All changes:
 1. Correctness: does it do what the task needs, including edge cases and errors?
-2. Tests check behaviour and would fail without the change.
+2. Tests check behaviour and would fail without the change: break one the worker's report does not name, in a
+   throwaway worktree of the branch under `.cuadrilla/worktrees/` (`git worktree add --detach`), and remove it after.
 3. No dead, duplicated or copied-without-adapting code; no deprecated API.
 4. Is what is written still true? Comments, docs, spec and `.coordinacion/` against the code.
 5. The project's conventions from `AGENTS.md`, and no AI attribution in the commits.
 6. Retries `skip-check` cannot see: a shorthand retries setting, a home-made retry helper or loop around a test.
+   Each `notice:` of `task-verify.mjs --branch {{branch}} --base <base branch>` (weaker rules, silenced warnings, stale paths) is solved or has a good reason.
 
 Backend:
 7. Security: secrets, injection, permissions checked on the server. If it touches security or data, answer explicitly:
@@ -38,15 +41,14 @@ Backend:
 9. Does any date or range parameter reach a loop without a bound?
 10. Session or per-user data: tried with two accounts in the same browser and in two tabs?
 
-UI: the per-task points of `{{cuadrilla}}/method/design.md`; if the parent also asked you for design, its real
-check too.
+UI: the per-task points of `{{cuadrilla}}/method/design.md`; if the parent also asked for design, its real check too.
 
 If following the plan led somewhere bad, that is a finding, and say the plan should be corrected.
 
 ## Report
 
-Severities as in `{{cuadrilla}}/method/review.md`; lows alone do not send the task back. Each finding with file and
-line, why it matters and the concrete fix. When confirming fixes, look only at what changed and whether it closes each
-finding; if the diff touches more, do not approve and say so. Then:
+Severities as in `{{cuadrilla}}/method/review.md`. Each finding with file and line, why it matters and the concrete fix.
+When confirming fixes, look only at what changed and whether it closes each finding; if it touches more, do not approve. Then:
 
-`hc send {{parent}} 'DONE <report path> — high N, medium N, low N'`
+`hc send {{parent}} 'DONE <report path> — high N, medium N, low N — causes <list>'`, the causes of the high and medium ones:
+`logic`, `tests`, `docs`, `plan`, `security`, `ui`, `duplication`, `conventions`, `other`.

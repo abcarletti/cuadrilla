@@ -17,8 +17,7 @@ cheapest point.
 **Read first.** The project's `AGENTS.md` whole; `.coordinacion/` (`estado.md`, `decisiones.md`,
 `arquitectura.md`, `negocio.md`); the plans; the spec sections they cite; of the code, only the files, signatures and
 APIs the plans name, by line ranges; `{{cuadrilla}}/method/work.md` and
-`{{cuadrilla}}/method/cycle.md` §1. On a second pass, or after
-an edit, only the diff.
+`{{cuadrilla}}/method/cycle.md` §1. On a second pass, or after an edit, only the diff.
 
 ## What to check, with tools and not from memory
 
@@ -28,7 +27,7 @@ an edit, only the diff.
 3. Consistency between the areas' plans and with the real code (names, signatures, paths).
 4. Dependency cycles and breaches of the module rules in `AGENTS.md` and `arquitectura.md`.
 5. Security: sessions, CSRF, tokens, isolation, enumeration, rate limits, secrets in logs or queues.
-6. Gaps against what the spec requires for the milestone.
+6. Gaps against the spec, and in each task's conditions to test, docs it makes false and dependencies.
 7. Ambiguous steps where the executor would have to guess something that matters; a «consider» or an «either» is a
    finding.
 8. Every task has a `level` and a `type`, fits in about 100 k tokens, at most 10 tasks per plan, at most one `strong`

@@ -197,12 +197,19 @@ async function main() {
     v.by[by] = (v.by[by] ?? 0) + 1
   }
   for (const v of Object.values(validation)) Object.assign(v, { minutes: round(v.minutes, 1), waitMinutes: round(v.waitMinutes, 1) })
-  const reviewed = history.filter(a => a.role === 'reviewer' && a.findings && Date.parse(a.at) >= from && Date.parse(a.at) <= to)
+  const reviewed = history.filter(a => a.role === 'reviewer' && (a.findings || Number.isInteger(a.rounds)) && Date.parse(a.at) >= from && Date.parse(a.at) <= to)
   const withRounds = reviewed.filter(a => Number.isInteger(a.rounds))
+  const withoutResult = history.filter(a => a.role === 'reviewer' && ['green', 'red'].includes(a.status) && !a.findings && !Number.isInteger(a.rounds) && Date.parse(a.at) >= from && Date.parse(a.at) <= to).length
+  const counted = {}
+  for (const a of reviewed) for (const c of a.causes ?? []) counted[c] = (counted[c] ?? 0) + 1
+  const causes = Object.fromEntries(Object.entries(counted).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)))
   const reviews = {
     tasks: reviewed.length,
-    sentBack: reviewed.filter(a => a.findings.high + a.findings.medium > 0).length,
+    sentBack: reviewed.filter(a => a.rounds > 1 || (a.findings?.high ?? 0) + (a.findings?.medium ?? 0) > 0).length,
     rounds: withRounds.length === 0 ? null : withRounds.reduce((n, a) => n + a.rounds, 0),
+    withRounds: withRounds.length,
+    withoutResult,
+    causes,
   }
 
   // Group by session: its working directory, branch, first and last message.
@@ -229,14 +236,22 @@ async function main() {
     return candidates.reduce((best, a) => (Date.parse(a.openedAt) >= Date.parse(best.openedAt) ? a : best)).role
   }
 
+  const spread = values => {
+    const sorted = values.toSorted((a, b) => a - b)
+    return { median: sorted[Math.floor((sorted.length - 1) / 2)], max: sorted.at(-1) }
+  }
+
   const totals = zero()
   const byRole = {}
   const byExecutorModel = new Map()
+  const peaks = {}
   const unpriced = new Map()
   for (const s of sessions.values()) {
     const role = roleOf(s)
     const bucket = byRole[role] ??= zero()
     bucket.sessions++
+    // What the largest turn of the session read: its context at its fullest.
+    ;(peaks[role] ??= []).push(Math.max(...s.messages.map(m => m.input + m.cacheRead + m.cacheWrite)))
     totals.sessions++
     const hours = (s.last - s.first) / 3.6e6
     bucket.hours += hours
@@ -269,7 +284,7 @@ async function main() {
     window: { label, from: new Date(from).toISOString(), to: new Date(to).toISOString() },
     mergedTasks,
     totals: { usd: usdKnown ? round(totals.usd, 6) : null, partial: usdKnown && totals.partial, tokens: totals.tokens, hours: round(totals.hours, 1), sessions: totals.sessions },
-    byRole: Object.fromEntries(Object.entries(byRole).map(([k, v]) => [k, finish(v)])),
+    byRole: Object.fromEntries(Object.entries(byRole).map(([k, v]) => [k, { ...finish(v), peakContext: spread(peaks[k]) }])),
     byExecutorModel: [...byExecutorModel.values()].map(b => finish(b, true)),
     validation,
     reviews,
@@ -285,14 +300,17 @@ async function main() {
   const usd = (v, partial = false) => (v === null ? 'unknown' : `$${v.toFixed(2)}${partial ? ' (partial: some models unpriced)' : ''}`)
   const tok = t => `in ${t.input} out ${t.output} cache-read ${t.cacheRead} cache-write ${t.cacheWrite}`
   const perTask = result.totals.usd !== null && mergedTasks > 0 ? ` (${usd(result.totals.usd / mergedTasks)} per merged task)` : ''
+  const thousands = n => `${Math.round(n / 1000)}k`
   const out = [
     `measure: ${label} ${result.window.from} -> ${result.window.to}`,
     `merged tasks: ${mergedTasks}   api-equivalent: ${usd(result.totals.usd, result.totals.partial)}${perTask}   tokens: ${tok(totals.tokens)}   hours: ${result.totals.hours}`,
   ]
-  for (const [role, b] of Object.entries(result.byRole)) out.push(`${role}: ${usd(b.usd, b.partial)}   ${tok(b.tokens)}   hours ${b.hours}   sessions ${b.sessions}`)
+  for (const [role, b] of Object.entries(result.byRole)) out.push(`${role}: ${usd(b.usd, b.partial)}   ${tok(b.tokens)}   hours ${b.hours}   sessions ${b.sessions}   context at its fullest: median ${thousands(b.peakContext.median)}, max ${thousands(b.peakContext.max)}`)
   for (const b of result.byExecutorModel) out.push(`${b.source} ${b.provider}/${b.model}: ${usd(b.usd)}   ${tok(b.tokens)}   messages ${b.messages}`)
   for (const [kind, v] of Object.entries(validation)) out.push(`validation ${kind}: ${v.minutes} min (${v.waitMinutes} waiting for a lock)   runs ${v.runs}   red ${v.red}   by ${Object.entries(v.by).map(([k, n]) => `${k} ${n}`).join(', ')}`)
-  if (reviews.tasks > 0) out.push(`reviews: ${reviews.tasks} tasks, ${reviews.sentBack} sent back${reviews.rounds === null ? '' : `, ${reviews.rounds} rounds`}`)
+  if (reviews.tasks > 0) out.push(`reviews: ${reviews.tasks} tasks, ${reviews.sentBack} sent back${reviews.rounds === null ? '' : `, ${reviews.rounds} rounds in ${reviews.withRounds} of them`}`)
+  if (reviews.withoutResult > 0) out.push(`reviews not counted: ${reviews.withoutResult} recorded without findings or rounds`)
+  if (Object.keys(reviews.causes).length > 0) out.push(`review causes: ${Object.entries(reviews.causes).map(([c, n]) => `${c} ${n}`).join(', ')}   (tasks sent back for each)`)
   for (const [model, n] of Object.entries(result.copilotPrompts)) out.push(`copilot prompts: ${model} ${n}`)
   for (const u of result.unpriced) out.push(`unpriced: ${u.provider}/${u.model} (${u.messages} messages)`)
   out.push(`sources: ${sources.map(s => `${s} ${state[s].status}${state[s].reason ? `: ${state[s].reason}` : ''}`).join(', ')}`)

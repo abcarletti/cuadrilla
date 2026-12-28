@@ -42,7 +42,8 @@ the setup left an H0 plan (the missing infrastructure), H0 comes next, with this
 
 ## 2. Run
 
-The lead launches the worker and the reviewer of each task and merges it. A coordinator is used only with two or more
+The lead launches the worker and the reviewer of each task and merges it. Tasks that do not depend on each other and
+share no files run at the same time, up to the executor's `maxParallel`. A coordinator is used only with two or more
 areas in parallel and more than six tasks per area; it then does steps 1 to 7 for its area and reports
 `<H>-<AREA> DONE`. Its brief is short: milestone, area, plan path, parent, deadline and this file.
 
@@ -50,7 +51,8 @@ Per task, one call per step:
 
 1. `task-open.mjs --branch feat|fix|chore|docs/<milestone>-<short-task>`: worktree in `.cuadrilla/worktrees/`, never elsewhere.
 2. Fill `briefs/task.md` (`batch` in its limits if it will merge with others, step 5), then `executors.mjs pick`, `record` and launch (`method/dispatch.md`).
-3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it.
+3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it. If a
+   `notice:` says it conflicts with the base, the worker merges the base before the review.
 4. Independent review (`briefs/review.md`), plus a design review if the task creates or rebuilds a screen (a small UI
    task gets one reviewer for both, `method/design.md`). High and medium findings go back to the worker; the same
    reviewer confirms (`method/review.md`). Low findings never open a round on their own.
@@ -61,21 +63,21 @@ Per task, one call per step:
    `--dry-run` finds no green check, first merge the base into the worktree and run the one its `next:` names. Both run on the main
    worktree, clean, on the base branch, take the `merge` lock and write the `DONE` lines; if one says the merge is in but
    `task-done` failed, run what its `next:` says before any other merge.
-7. Record the result (`executors.mjs record --status green|red`), close the sessions you opened, and go on.
+7. Record the result (`executors.mjs record --status green|red`; a review, with its findings, causes and rounds), close the sessions you opened, and go on.
 
 **Limits.** A task gets at most `limits.reviewRounds` review rounds and `limits.attempts` implementation attempts.
 When they run out, the task goes to `pendientes.md` with its reason (a deferral), and the milestone goes on without it
 or, if it cannot, the lead escalates to the owner with `attention.mjs add --kind blocked`.
-
-**Evidence, not messages.** A session's end counts only with evidence in git: the branch exists with commits, the
-package's tests are green, `task-verify` passes. A `DONE` line in a message is a hint to go and look.
 
 ## 3. Close
 
 In this order, because each step relies on the one before:
 
 1. Every task of the milestone merged with `task-close` and its `DONE` line (coordinators report `<H>-<AREA> DONE`
-   after checking their area in a clean worktree with `run.mjs check` and `clean-check`).
+   after checking their area in a clean worktree with `run.mjs check` and `clean-check`). Then learn from the reviews, now
+   because `AGENTS.md` counts as code: for each cause that `measure.mjs --milestone <H>` counts in 3 or more tasks, find in
+   those reports the mistake that repeats and commit it as one line under «Learned from reviews» in the project's
+   `AGENTS.md`, at most 10. A rule whose mistake stopped happening, or that a lint can enforce, leaves the list.
 2. If the milestone has UI: the global design review (`method/design.md`). Its high and medium findings are fixed as
    ordinary tasks, merged with `task-close`.
 3. Mark the milestone row in `estado.md` as done (the project's `done` marker, **Hecho** or **Done**, in bold) and commit.

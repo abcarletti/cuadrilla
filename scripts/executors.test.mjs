@@ -165,6 +165,26 @@ test('record refuses a reviewer without --of and bad values with exit 2', t => {
   assert.equal(p.run([...base, '--role', 'reviewer', '--of', 'a'], p.repo).status, 0)
 })
 
+test('record refuses a finished review without its result, and takes what an earlier record already said', t => {
+  const p = project(t)
+  const base = ['record', '--milestone', 'H1', '--task', 'T1', '--role', 'reviewer', '--of', 'a', '--executor', 'b', '--model', 'b-m', '--level', 'medium', '--type', 'patron']
+  assert.equal(p.run([...base, '--status', 'open'], p.repo).status, 0)
+  const bare = p.run([...base, '--status', 'green'], p.repo)
+  assert.equal(bare.status, 2)
+  assert.match(bare.stderr, /needs --findings and --rounds[\s\S]*next: /)
+  const noCauses = p.run([...base, '--status', 'green', '--findings', 'medium=1', '--rounds', '2'], p.repo)
+  assert.equal(noCauses.status, 2)
+  assert.match(noCauses.stderr, /needs --causes/)
+  assert.equal(p.run([...base, '--causes', 'tests,weather'], p.repo).status, 2)
+  assert.equal(p.run([...base, '--status', 'env-fault'], p.repo).status, 0)
+  assert.equal(p.run([...base, '--findings', 'medium=1', '--causes', 'tests, docs,tests'], p.repo).status, 0)
+  assert.equal(p.run([...base, '--status', 'green', '--rounds', '2'], p.repo).status, 0)
+  const line = JSON.parse(fs.readFileSync(path.join(p.repo, '.coordinacion/asignaciones.jsonl'), 'utf8').trim())
+  assert.deepEqual([line.causes, line.rounds, line.status], [['tests', 'docs'], 2, 'green'])
+  // Only low findings, or none, need no cause.
+  assert.equal(p.run([...base.map(a => (a === 'T1' ? 'T2' : a)), '--status', 'green', '--findings', 'low=2', '--rounds', '1'], p.repo).status, 0)
+})
+
 test('pick reads the history of the main tree: a second strong implementation fails with 1 and passes with --override', t => {
   const p = project(t)
   assert.equal(p.run(['record', '--milestone', 'H1', '--task', 'T1', '--role', 'implementer', '--executor', 'a', '--model', 'a-s', '--level', 'strong', '--type', 'patron'], p.repo).status, 0)

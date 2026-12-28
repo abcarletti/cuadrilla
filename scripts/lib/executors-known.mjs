@@ -12,7 +12,7 @@ export const CLAUDE_MODELS = { light: 'haiku', medium: 'sonnet', strong: 'opus',
 
 // Denied to every Claude Code executor through its own command line (D10): a `deny` rule in the project's settings would
 // also bind the lead and the owner, who push by hand.
-export const CLAUDE_DISALLOWED = ['Bash(git push:*)', 'Bash(rm -rf:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)']
+export const CLAUDE_DISALLOWED = ['Bash(git push:*)', 'Bash(git -C * push)', 'Bash(git -C * push -*)', 'Bash(git -C * push origin*)', 'Bash(git * --no-verify*)', 'Bash(rm -rf:*)', 'Bash(rm -fr:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)']
 
 // Commands verified with `--help` on 2026-12-13: `claude --disallowedTools <tools...> --model --effort --permission-mode
 // auto` with the prompt as positional argument (`--disallowedTools` takes several values, so another flag must follow
@@ -47,7 +47,7 @@ export function codexTemplate() {
 }
 
 // Command prefixes forbidden to every Codex session through the user's rules (C4).
-export const CODEX_FORBIDDEN = [['git', 'push'], ['rm', '-rf'], ['rm', '-fr'], ['sudo'], ['docker', 'system', 'prune'], ['docker', 'volume', 'prune']]
+export const CODEX_FORBIDDEN = [['git', 'push'], ['git', 'commit', '--no-verify'], ['git', 'merge', '--no-verify'], ['rm', '-rf'], ['rm', '-fr'], ['sudo'], ['docker', 'system', 'prune'], ['docker', 'volume', 'prune']]
 
 // Command prefixes that may hide a forbidden one (`git -C . push`, other spellings of `rm -rf`, a shell or `env` in
 // front): they ask. The rules match prefixes only, so this is best effort, not a sandbox.

@@ -20,7 +20,7 @@ import { isTrusted } from './lib/claude-code.mjs'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
 import { binaryOf, commandTokens, isOpencodeExecutor } from './lib/dispatch.mjs'
 import { CLAUDE_DISALLOWED, OPENCODE_STATUS, OPENCODE_WORKER_PREFIX } from './lib/executors-known.mjs'
-import { HOOK_NAMES, unusedHookFolders } from './lib/hooks.mjs'
+import { HOOK_NAMES, callsHook, unusedHookFolders } from './lib/hooks.mjs'
 import { HOOKS_DIR, LOCK_FILE, SCRIPTS_DIR, compareVersions, installableScripts, sha256 } from './lib/install-plan.mjs'
 import { loadRegistry, registryPath } from './lib/registry.mjs'
 
@@ -46,7 +46,6 @@ function onPath(binary) {
 }
 
 const isExecutable = file => (fs.statSync(file).mode & 0o111) !== 0
-const callsHook = text => text.includes('.coordinacion/scripts/hook.mjs')
 
 // Where git looks for the hooks of `top`, and whether a hook manager (husky, lefthook) is in charge.
 function hooksCheck(top) {

@@ -51,9 +51,9 @@ executor: `executors.mjs command --executor <id> --level <level> --brief <absolu
 After each assignment (`--status open`) and when it ends:
 `executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m> --level <level> --type <type>`
 with, as they apply, `--of <reviewed executor>` (required for reviewers), `--status open|green|red|env-fault`,
-`--first-try true|false`, `--findings high=N,medium=N,low=N` (of the first round), `--rounds N`, `--minutes N`, `--cost-usd N`, `--reason "<r>"`.
+`--first-try true|false`, `--findings high=N,medium=N,low=N` (of the first round), `--causes <list>`, `--rounds N`, `--minutes N`, `--cost-usd N`, `--reason "<r>"`.
 The implementer's and the reviewer's lines also carry `--branch <task branch> --worktree <absolute worktree path>`:
-`measure.mjs` finds their sessions by that path. The history feeds `pick`.
+`measure.mjs` finds their sessions by that path. A finished review without findings, causes and rounds is refused: they feed `pick` and `measure`.
 
 ## Launching
 
@@ -80,7 +80,6 @@ also get `--outlive-parent`, so they survive if the lead's session ends; workers
 - Every wait has a deadline: `hc wait --children any --timeout <heartbeat.staleMinutes × 60>`. One wait for all
   children, never one per session, never `sleep` in a loop. A timeout is the moment to look: `hc ls`, the last commit
   of each branch, `hc read --lines <n> <t>` of whoever is not moving. Then nudge, interrupt or escalate.
-- Before believing a `DONE`, run `task-verify.mjs --branch <branch> --base <sha>`.
 - `hc kill <t>` only what you launched: a task's worker and reviewer once it merges or is deferred, others once read.
 
 ## Heartbeat and attention
@@ -106,7 +105,7 @@ desktop. `attention.mjs list` and `clear --index <n>` manage it.
 Sessions run unattended, so the denied list travels in each executor's launch command, not in a project settings file:
 a project rule would also bind the lead and the owner. Everywhere the same three tiers apply:
 - allowed: editing and running commands inside the worktree;
-- denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`; the lead or the owner pushes;
+- denied: `git push`, `--no-verify`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`; the lead or the owner pushes;
 - anything else: ask, and the heartbeat reports the session as `waiting-permission`.
 
 How each tool enforces them:
@@ -135,7 +134,5 @@ way if it can; say so at the start.
 
 ## Context costs
 
-Most of the cost is rereading context, so: a coordinator hands over every 3 merged tasks; a plan has at most 10 tasks;
-a task fits in about 100 k tokens; the lead clears its context after opening and after closing a milestone; long
-output and screenshots go to files; one wait with a deadline; one call per step; a coordinator does not reread others'
-work (diffs and code belong to the worker and the reviewer) and reads only summaries, counts and verdicts.
+Most of the cost is rereading context, so: the sizes and handovers of `method/cycle.md` §1 and §4; long output in files; one
+wait with a deadline; one call per step; a coordinator reads summaries and verdicts, not others' diffs and code.

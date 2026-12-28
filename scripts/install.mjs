@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url'
 import { METHOD_TEXT, ensureMethodBlock, methodBlock } from './lib/agents-md.mjs'
 import { CONFIG_FILE, loadConfig } from './lib/config.mjs'
 import { ESTADO, isCodePath, linesAfterMarker, openMilestones, statusEntries } from './lib/evidence.mjs'
-import { HOOK_MARKER, HOOK_NAMES, ensureHookLine, shebangShell, unusedHookFolders } from './lib/hooks.mjs'
+import { HOOK_MARKER, HOOK_NAMES, callsHook, ensureHookLine, shebangShell, unusedHookFolders } from './lib/hooks.mjs'
 import { hooksDirOf, isInstallerPath } from './lib/installer-commit.mjs'
 import { projectPatch } from './lib/opencode.mjs'
 import { GUARDED_PATHS } from './merge-check-guard.mjs'
@@ -190,7 +190,7 @@ function hookPlan(top, skipHooks) {
     if ((fs.statSync(file).mode & 0o111) === 0) {
       throw new Refusal(`${file} exists but is not executable, so git skips it (disabled on purpose?); cuadrilla does not enable it`, `make it executable yourself (chmod +x ${file}) and rerun, or rerun with --skip-hooks and run hook.mjs ${name} another way`)
     }
-    if (text.includes(HOOK_MARKER) || text.includes('.coordinacion/scripts/hook.mjs')) return { name, file, action: 'present', ownGuards: false }
+    if (text.includes(HOOK_MARKER) || callsHook(text)) return { name, file, action: 'present', ownGuards: false }
     if (shebangShell(text) === false) {
       throw new Refusal(`${file} is not a shell script (${text.split('\n')[0]}); cuadrilla only edits sh, bash, zsh and dash hooks`, `add "node .coordinacion/scripts/hook.mjs ${name}" to it by hand, then rerun with --skip-hooks`)
     }

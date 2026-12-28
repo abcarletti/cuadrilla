@@ -53,16 +53,10 @@ never fixed by running it again (`method/cycle.md` §6).
 
 Each finding has its file and line (or screen, width and theme), why it matters and the concrete fix. The report goes
 to `.cuadrilla/reports/` of the main worktree; the reviewer answers only with
-`DONE <report path> — high N, medium N, low N`. Reviewers do not edit the code they review.
+`DONE <report path> — high N, medium N, low N — causes <list>`. Reviewers do not edit the code they review.
 
 ## When a task can merge
 
 When the review has no open high or medium finding, the merged code has a green `run.mjs check` or `check-task`,
 and `task-close.mjs` or `task-batch.mjs` accepts it (`method/cycle.md` §2). They are the only ways a task merges: they
 hold the `merge` lock and refuse a tree without a green check.
-
-## Reviews at the edges of a milestone
-
-A plan review (`briefs/plan-review.md`) before a milestone opens, except in the fast lane (light tasks: only level and
-type); the global design review (`method/design.md`) at the close of a milestone with UI; the audit (`briefs/audit.md`)
-after every close, at the highest level from another provider than most of the milestone (`executors.mjs pick --role auditor`).
