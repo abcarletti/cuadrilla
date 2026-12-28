@@ -1250,7 +1250,7 @@ test('a reopened milestone closing the same code runs its stress again', t => {
   // A red on that code, reopen, and explain it.
   const sha = closeEvidenceOf(dir, git).sha
   const red = appendRun(runsFile(dir), { kind: 'check', command: 'true', sha, code: codeHash(sha, dir), branch: 'main', ok: false, dirty: false, flaky: false, exitCode: 1, seconds: 1, failures: ['node:x'], unidentified: [] })
-  const reopened = spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts/reopen-milestone.mjs'), '--milestone', 'H1'], { cwd: dir, encoding: 'utf8' })
+  const reopened = spawnSync(process.execPath, [path.join(dir, '.coordinacion/scripts/reopen-milestone.mjs'), '--milestone', 'H1'], { cwd: dir, encoding: 'utf8', env: gitEnv })
   assert.equal(reopened.status, 0, reopened.stdout + reopened.stderr)
   appendRun(runsFile(dir), { kind: 'note', run: red.id, reason: 'environment' })
   const result = runIn(dir, '--milestone', 'H1')
