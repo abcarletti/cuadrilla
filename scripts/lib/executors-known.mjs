@@ -12,7 +12,7 @@ export const CLAUDE_MODELS = { light: 'haiku', medium: 'sonnet', strong: 'opus',
 
 // Denied to every Claude Code executor through its own command line (D10): a `deny` rule in the project's settings would
 // also bind the lead and the owner, who push by hand.
-export const CLAUDE_DISALLOWED = ['Bash(git push:*)', 'Bash(rm -rf:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)']
+export const CLAUDE_DISALLOWED = ['Bash(git push:*)', 'Bash(git -* push*)', 'Bash(git * --no-verify*)', 'Bash(rm -rf:*)', 'Bash(rm -fr:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)']
 
 // Commands verified with `--help` on 2026-12-13: `claude --disallowedTools <tools...> --model --effort --permission-mode
 // auto` with the prompt as positional argument (`--disallowedTools` takes several values, so another flag must follow

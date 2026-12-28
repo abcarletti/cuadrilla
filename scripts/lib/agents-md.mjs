@@ -56,3 +56,18 @@ export function ensureMethodBlock(text, block) {
   }
   return { text: out.join('\n'), changed: true }
 }
+
+// The reverse: `text` without the block and one of the blank lines around it; null when the block is not exactly one of
+// METHOD_TEXT between its two markers.
+export function removeMethodBlock(text) {
+  for (const block of Object.values(METHOD_TEXT)) {
+    const wrapped = [METHOD_BEGIN, block, METHOD_END].join('\n')
+    const at = text.indexOf(wrapped)
+    if (at === -1) continue
+    const before = text.slice(0, at)
+    const after = text.slice(at + wrapped.length)
+    if (`${before}${after}`.includes(METHOD_BEGIN) || `${before}${after}`.includes(METHOD_END)) return null
+    return before.endsWith('\n\n') ? `${before.slice(0, -1)}${after.replace(/^\n/, '')}` : `${before}${after.replace(/^\n{1,2}/, '')}`
+  }
+  return null
+}

@@ -145,6 +145,7 @@ test('--milestone attributes sessions to roles by worktree path and counts a mes
   assert.equal(role('implementer').usd, hasSqlite ? 2 * 36.75 + 4 : 2 * 36.75)
   assert.equal(role('reviewer').usd, 36.75)
   assert.equal(role('lead').usd, 36.75)
+  assert.deepEqual(role('reviewer').peakContext, { median: 3e6, max: 3e6 }, 'input and cache of the largest turn, without the output')
   assert.equal(role('unassigned').usd, 36.75)
   assert.equal(role('planner').usd, 36.75)
   assert.equal(role('implementer').hours, 0.5)

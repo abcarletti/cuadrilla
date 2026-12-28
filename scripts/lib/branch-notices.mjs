@@ -1,5 +1,6 @@
 // What a reviewer should look at in a branch and a green check does not say: rules that got weaker (the configuration of
-// linters, types and tests, and new suppressions) and conflicts with the base branch. Notices, never refusals: each one
+// linters, types and tests, and new suppressions), documents that name a file the branch removed, and conflicts with the
+// base branch. Notices, never refusals: each one
 // may be right, and somebody other than the author has to say so.
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
@@ -71,6 +72,27 @@ export function conflictsWith(cwd, target, branch) {
   return status === 1 && /^[0-9a-f]{40,64}$/.test(tree) ? files.filter(Boolean) : []
 }
 
+// Documents that tell the past, where an old path is right.
+const HISTORY = [/(^|\/)(changelog|history|releases?)[^/]*$/i, /^\.coordinacion\/(archivo|auditorias|encargos|evidencias|revisiones)\//, /^\.coordinacion\/decisiones\.md$/]
+
+// → [{ file, line, name }] of the Markdown lines of `branch` that name, by its whole path, a file that `range` removes or
+// renames.
+export function staleReferences(cwd, { branch, range }) {
+  const gone = git(cwd, ['diff', '--name-only', '--no-renames', '--diff-filter=D', '-z', range]).out.split('\0').filter(f => f.includes('/')).slice(0, 200)
+  if (gone.length === 0) return []
+  const { out } = git(cwd, ['grep', '-nzIF', ...gone.flatMap(f => ['-e', f]), branch, '--', '*.md', '*.mdx'])
+  const found = []
+  for (const row of out.split('\n').filter(Boolean)) {
+    const [ref, line, text = ''] = row.split('\0')
+    const file = ref.slice(branch.length + 1)
+    if (HISTORY.some(re => re.test(file))) continue
+    // The whole path: not the end or the start of a longer one (`a/b.ts` in `x/a/b.tsx`).
+    const name = gone.find(f => text.split(f).some((part, i, parts) => i > 0 && !/[\w/-]$/.test(parts[i - 1].replace(/(^|[^\w.])\.?\/$/, '$1')) && !/^([\w-]|\.\w)/.test(part)))
+    if (name) found.push({ file, line: Number(line), name })
+  }
+  return found
+}
+
 const MAX_LISTED = 20
 
 // Where the branch's own changes start: `base`, or the last commit of the base branch it has merged since, so that what
@@ -89,6 +111,9 @@ export function branchNotices(cwd, { branch, base, baseBranch = null }) {
   const range = `${startOf(cwd, { branch, base, baseBranch })}...${branch}`
   const changed = git(cwd, ['diff', '--name-only', '--no-renames', '-z', range]).out.split('\0').filter(Boolean)
   for (const file of changed.filter(isRuleConfig)) notices.push(`${file} changes the rules of a check`)
+  const stale = staleReferences(cwd, { branch, range })
+  for (const { file, line, name } of stale.slice(0, MAX_LISTED)) notices.push(`${file}:${line} names ${name}, which this branch removes`)
+  if (stale.length > MAX_LISTED) notices.push(`${stale.length - MAX_LISTED} more lines name a file this branch removes`)
   const patch = git(cwd, ['-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-prefix', range]).out
   const suppressions = addedSuppressions(patch)
   for (const { file, line, text } of suppressions.slice(0, MAX_LISTED)) notices.push(`${file}:${line} silences a rule: ${text.slice(0, 120)}`)

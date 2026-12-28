@@ -13,6 +13,9 @@ read, what to look for, the report and what goes into `cuadrilla.json` are in
 Technical choices are yours and go to `decisiones.md`; the owner only answers product or data questions, and gives
 two separate go-aheads: one to set up, one to merge.
 
+To take cuadrilla out instead, only if the owner asks: `node {{cuadrilla}}/scripts/uninstall.mjs --project <main tree> --dry-run`,
+show him what goes and what stays, and rerun it without `--dry-run` with his go-ahead. Skip the rest of this file.
+
 ## 1. Doctor
 
 ```

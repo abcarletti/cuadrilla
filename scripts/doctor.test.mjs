@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { OPENCODE_STATUS, OPENCODE_WORKER_PREFIX, claudeTemplate } from './lib/executors-known.mjs'
+import { CLAUDE_DISALLOWED, OPENCODE_STATUS, OPENCODE_WORKER_PREFIX, claudeTemplate } from './lib/executors-known.mjs'
 import './lib/test-git-env.mjs'
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
@@ -115,7 +115,7 @@ test('a claude executor whose command lacks the denials: warn naming it (D10)', 
 test('the claude denials must be arguments of --disallowedTools, through env or a path and in either quotes (D10)', t => {
   const { env, dir } = installed(t)
   const file = path.join(env.CUADRILLA_CONFIG_DIR, 'executors.json')
-  const rules = ['Bash(git push:*)', 'Bash(rm -rf:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)']
+  const rules = CLAUDE_DISALLOWED
   const status = command => {
     fs.writeFileSync(file, JSON.stringify({ version: 1, executors: { mine: { command, levels: { medium: 'sonnet' } } } }))
     return doctor(env, dir).by('registry')

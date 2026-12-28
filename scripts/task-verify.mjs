@@ -2,7 +2,7 @@
 // `node .coordinacion/scripts/task-verify.mjs --branch <branch> --base <sha>`. It checks that the branch exists, has
 // commits over <base>, has a non-empty diff against <base> and that its worktree (if any) is clean. When it passes, it
 // prints as `notice:` lines what the reviewer must judge: conflicts with the base branch, changed configuration of
-// linters, types or tests, and new suppressions. A notice does not change the exit code.
+// linters, types or tests, new suppressions, and documents that name a removed file. A notice does not change the exit code.
 // Exit: 0 ok, 1 something is missing (listed on stderr), 2 wrong usage.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'

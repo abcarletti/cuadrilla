@@ -27,7 +27,7 @@ export function ensureHookLine(file, name) {
     return 'created'
   }
   const text = fs.readFileSync(file, 'utf8')
-  if (text.includes(HOOK_MARKER) || text.includes('.coordinacion/scripts/hook.mjs')) {
+  if (text.includes(HOOK_MARKER) || callsHook(text)) {
     makeExecutable(file)
     return 'present'
   }
@@ -39,6 +39,20 @@ export function ensureHookLine(file, name) {
   fs.writeFileSync(file, updated)
   makeExecutable(file)
   return 'inserted'
+}
+
+// Does a line of `text`, comments apart, call hook.mjs?
+export const callsHook = text => text.split('\n').some(l => !l.trimStart().startsWith('#') && l.includes('.coordinacion/scripts/hook.mjs'))
+
+// The reverse: `text` without the cuadrilla line of hook `name`; '' when nothing but the shebang would be left (the
+// installer created it), null when the line is not exactly the one the installer writes.
+export function removeHookLine(text, name) {
+  const lines = text.split('\n')
+  const at = lines.indexOf(HOOK_LINE(name))
+  if (at === -1) return null
+  const after = lines.toSpliced(at, 1).join('\n')
+  if (callsHook(after)) return null
+  return after.trim() === '#!/bin/sh' ? '' : after
 }
 
 function makeExecutable(file) {

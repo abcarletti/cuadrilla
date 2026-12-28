@@ -105,7 +105,7 @@ desktop. `attention.mjs list` and `clear --index <n>` manage it.
 Sessions run unattended, so the denied list travels in each executor's launch command, not in a project settings file:
 a project rule would also bind the lead and the owner. Everywhere the same three tiers apply:
 - allowed: editing and running commands inside the worktree;
-- denied: `git push`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`; the lead or the owner pushes;
+- denied: `git push`, `--no-verify`, `rm -rf`, `sudo`, `docker system prune`, `docker volume prune`; the lead or the owner pushes;
 - anything else: ask, and the heartbeat reports the session as `waiting-permission`.
 
 How each tool enforces them:
@@ -134,7 +134,5 @@ way if it can; say so at the start.
 
 ## Context costs
 
-Most of the cost is rereading context, so: a coordinator hands over every 3 merged tasks; a plan has at most 10 tasks;
-a task fits in about 100 k tokens; the lead clears its context after opening and after closing a milestone; long
-output and screenshots go to files; one wait with a deadline; one call per step; a coordinator does not reread others'
-work (diffs and code belong to the worker and the reviewer) and reads only summaries, counts and verdicts.
+Most of the cost is rereading context, so: the sizes and handovers of `method/cycle.md` §1 and §4; long output in files; one
+wait with a deadline; one call per step; a coordinator reads summaries and verdicts, not others' diffs and code.

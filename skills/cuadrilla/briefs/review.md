@@ -32,7 +32,7 @@ All changes:
 4. Is what is written still true? Comments, docs, spec and `.coordinacion/` against the code.
 5. The project's conventions from `AGENTS.md`, and no AI attribution in the commits.
 6. Retries `skip-check` cannot see: a shorthand retries setting, a home-made retry helper or loop around a test.
-   Each `notice:` of `task-verify.mjs --branch {{branch}} --base <base branch>` (weaker rules, silenced warnings) has a good reason.
+   Each `notice:` of `task-verify.mjs --branch {{branch}} --base <base branch>` (weaker rules, silenced warnings, stale paths) is solved or has a good reason.
 
 Backend:
 7. Security: secrets, injection, permissions checked on the server. If it touches security or data, answer explicitly:

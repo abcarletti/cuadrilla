@@ -12,7 +12,7 @@ test('the known binaries are the five of the design', () => {
 
 test('claude template is verified, by subscription, with the four levels and design only when asked', () => {
   const plain = claudeTemplate({ design: false })
-  assert.equal(plain.command, 'claude --disallowedTools "Bash(git push:*)" "Bash(rm -rf:*)" "Bash(sudo:*)" "Bash(docker system prune:*)" "Bash(docker volume prune:*)" --model {model} --effort {effort} --permission-mode auto "Read and carry out {brief}"')
+  assert.equal(plain.command, 'claude --disallowedTools "Bash(git push:*)" "Bash(git -* push*)" "Bash(git * --no-verify*)" "Bash(rm -rf:*)" "Bash(rm -fr:*)" "Bash(sudo:*)" "Bash(docker system prune:*)" "Bash(docker volume prune:*)" --model {model} --effort {effort} --permission-mode auto "Read and carry out {brief}"')
   assert.equal(plain.billing, 'subscription')
   assert.equal(plain.provider, 'anthropic')
   assert.equal(plain.status, 'verified')
@@ -22,7 +22,7 @@ test('claude template is verified, by subscription, with the four levels and des
 })
 
 test('the claude denials are the five of the handover, denied to the executor and not to the project (D10)', () => {
-  assert.deepEqual(CLAUDE_DISALLOWED, ['Bash(git push:*)', 'Bash(rm -rf:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)'])
+  assert.deepEqual(CLAUDE_DISALLOWED, ['Bash(git push:*)', 'Bash(git -* push*)', 'Bash(git * --no-verify*)', 'Bash(rm -rf:*)', 'Bash(rm -fr:*)', 'Bash(sudo:*)', 'Bash(docker system prune:*)', 'Bash(docker volume prune:*)'])
 })
 
 test('codex template is experimental, sandboxed to the workspace and the main .git (D19)', () => {

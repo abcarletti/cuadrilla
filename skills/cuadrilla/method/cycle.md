@@ -42,7 +42,8 @@ the setup left an H0 plan (the missing infrastructure), H0 comes next, with this
 
 ## 2. Run
 
-The lead launches the worker and the reviewer of each task and merges it. A coordinator is used only with two or more
+The lead launches the worker and the reviewer of each task and merges it. Tasks that do not depend on each other and
+share no files run at the same time, up to the executor's `maxParallel`. A coordinator is used only with two or more
 areas in parallel and more than six tasks per area; it then does steps 1 to 7 for its area and reports
 `<H>-<AREA> DONE`. Its brief is short: milestone, area, plan path, parent, deadline and this file.
 
