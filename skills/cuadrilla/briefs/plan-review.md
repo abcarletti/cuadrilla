@@ -27,7 +27,8 @@ APIs the plans name, by line ranges; `{{cuadrilla}}/method/work.md` and
 3. Consistency between the areas' plans and with the real code (names, signatures, paths).
 4. Dependency cycles and breaches of the module rules in `AGENTS.md` and `arquitectura.md`.
 5. Security: sessions, CSRF, tokens, isolation, enumeration, rate limits, secrets in logs or queues.
-6. Gaps against the spec, and in each task's conditions to test, docs it makes false and dependencies.
+6. Gaps against the spec: a requirement missing, paraphrased or contradicted by its steps. Gaps in each task's conditions
+   to test, previous behaviour to keep, docs it makes false and dependencies.
 7. Ambiguous steps where the executor would have to guess something that matters; a «consider» or an «either» is a
    finding.
 8. Every task has a `level` and a `type`, fits in about 100 k tokens, at most 10 tasks per plan, at most one `strong`

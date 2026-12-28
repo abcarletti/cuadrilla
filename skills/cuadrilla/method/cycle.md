@@ -11,9 +11,9 @@ has a short summary, and the lead has stopped until the owner says to go on.
 ## 0. Starting the lead session
 
 Read what `SKILL.md` lists. Resume half-done work first (a coordinator awaiting its successor, live worktrees). If
-`estado.md` says the last milestone is closed and audited and the owner has not said to go on, summarise and stop. If
-the setup left an H0 plan (the missing infrastructure), H0 comes next, with this same cycle. A `null` command in
-`cuadrilla.json` is «pending H0», never green.
+`estado.md` says the last milestone is closed and audited, or the open one was only opened early for a quick change, and
+the owner has not said to go on, summarise and stop. If the setup left an H0 plan (the missing infrastructure), H0 comes
+next, with this same cycle. A `null` command in `cuadrilla.json` is «pending H0», never green.
 
 ## 1. Open
 
@@ -23,21 +23,19 @@ the setup left an H0 plan (the missing infrastructure), H0 comes next, with this
    recommendation. The answer goes to `decisiones.md` and the spec (and `negocio.md` if it is a rule) in one commit.
 3. A closed plan (`method/work.md`): every task has its files, names, commands, expected output, a `level` (`light`,
    `medium`, `strong`, `max`) and a `type` (`mecanica`, `patron`, `seguridad`, `diseno`, `docs`, `otro`). At most 10
-   tasks per plan, each fitting in about 100 k tokens of its worker, and at most one `strong` implementation per
-   milestone (the task that sets a pattern). More than that, split the milestone.
-   - **Fast lane.** A milestone of at most 3 tasks, all `light` or `medium`: the lead writes the plan and skips the
-     separate plan review. Per-task review and every guard stay.
+   tasks per plan, each fitting in about 100 k tokens of its worker, and one `strong` implementation per milestone (the
+   task that sets a pattern). More than that, split it.
+   - **Fast lane.** With at most 3 tasks, all `light` or `medium`, the lead writes the plan and skips only its review.
    - Otherwise one planner per area in parallel (`briefs/plan.md`), with the contract between areas fixed first, then
      one plan review of all plans together (`briefs/plan-review.md`). The planner applies the findings in place; the
      lead reads the diff. An answer from the owner that changes a written plan is an edit to the affected tasks,
-     reviewed as a diff. No task gets its own plan or plan review in the middle of the milestone.
-   - **Light tasks.** A `light` task of type `mecanica` or `docs` gets a short entry (files, command, expected output)
-     and the plan review only checks its `level` and `type`. Touching disk, configuration, session, permissions or
-     user data is never `light`.
+     reviewed as a diff; so is a quick change that became an ordinary task. No other task is planned mid-milestone.
+   - **Light tasks** (`mecanica` or `docs`) get a short entry and only their label is reviewed (`briefs/plan.md`).
 4. Commit the plans. On the main worktree, clean and on the base branch:
    `node .coordinacion/scripts/open-milestone.mjs --milestone <H>`. It runs `pendientes-check --opening <H>` and
    refuses if entries triggered by this opening are not in the plan; it writes the `ABIERTO` line in its own commit.
    Task branches start after that line. If the milestone touches concurrency, add `--min-green <n>` for a longer stress.
+   Opened early for a quick change (`SKILL.md`): that flag is decided then, and later you only commit the plans.
 5. Launch the heartbeat (`method/dispatch.md`) and write the milestone in `estado.md`.
 
 ## 2. Run
@@ -54,8 +52,8 @@ Per task, one call per step:
 3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it. If a
    `notice:` says it conflicts with the base, the worker merges the base before the review.
 4. Independent review (`briefs/review.md`), plus a design review if the task creates or rebuilds a screen (a small UI
-   task gets one reviewer for both, `method/design.md`). High and medium findings go back to the worker; the same
-   reviewer confirms (`method/review.md`). Low findings never open a round on their own.
+   task gets one reviewer for both, `method/design.md`). High and medium findings go back to the worker;
+   `method/review.md` says who confirms the fix. Low findings never open a round on their own.
 5. **Together**, the default if `commands.worktreeSetup` is set, with 2 to 5 reviewed tasks ready, or ready within one check's time: `task-batch.mjs --milestone
    <H>` with `--task`, `--branch` and `--title` for each: one check and one `e2e-task` for all. A red merges nothing: send
    the task at fault back and rerun with the rest. Never hold back a task others wait for.
@@ -119,7 +117,7 @@ with ordinary tasks and close again.
 
 A `CERRADO` means «stable and unchanged since it was checked», and the run memory, written only by scripts, proves it.
 
-- A test that failed and then passed with the same code is intermittent: medium severity at least. It is never fixed
+- A test that failed and then passed with the same code (also when the runner retried it) is intermittent: `medium` at least. It is never fixed
   by running it again; the red stays in the memory and the close requires it settled.
 - Settle a red with new code, or with `runs.mjs explain --run <id> --reason "<why>"` only when it came from the
   environment, a test that no longer exists, or an abandoned branch. The auditor reads every reason.

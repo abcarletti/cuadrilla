@@ -25,8 +25,9 @@ Leave out what scripts already check (`.only`, skips and retries, loose files an
 merge): `skip-check`, `clean-check` and `task-close` do it.
 
 All changes:
-1. Correctness: does it do what the task needs, including edge cases and errors?
-2. Tests check behaviour and would fail without the change: break one the worker's report does not name, in a
+1. Correctness, edge cases and errors included. A verdict per requirement quoted in the task (met, not met, not checked)
+   with its proof: not met is `high`; not checked is `medium`, saying what is needed to check it. What shares the changed code still behaves as before, and a test says so.
+2. Tests check behaviour and would fail without the change: break one the worker's report (a quick change has none) does not name, in a
    throwaway worktree of the branch under `.cuadrilla/worktrees/` (`git worktree add --detach`), and remove it after.
 3. No dead, duplicated or copied-without-adapting code; no deprecated API.
 4. Is what is written still true? Comments, docs, spec and `.coordinacion/` against the code.

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-test('minimal-project goes from install to a closed milestone', { timeout: 120000 }, t => {
+test('minimal-project goes from install to a closed milestone, and takes a quick change after it', { timeout: 120000 }, t => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cuadrilla-example-')))
   t.after(() => fs.rmSync(base, { recursive: true, force: true }))
   const home = path.join(base, 'home')
@@ -93,4 +93,25 @@ test('minimal-project goes from install to a closed milestone', { timeout: 12000
   const empty = path.join(base, 'claude-empty')
   fs.mkdirSync(empty)
   assert.match(node(proj, coordScript('measure.mjs'), ['--milestone', 'H1', '--sources', 'claude', '--claude-dir', empty]), /merged tasks: 1/)
+
+  // A quick change with no milestone open: the next one opens early, once the entries that wait for it are in its plan.
+  const pending = path.join(proj, '.coordinacion', 'pendientes.md')
+  const before = fs.readFileSync(pending, 'utf8')
+  fs.writeFileSync(pending, `${before}\n- [APP; trigger: the opening of H2] a later idea\n`)
+  git(proj, 'commit', '-q', '-am', 'docs: note a later idea')
+  node(proj, coordScript('open-milestone.mjs'), ['--milestone', 'H2'], 1)
+  fs.writeFileSync(pending, before)
+  fs.mkdirSync(path.join(proj, 'docs', 'plans'), { recursive: true })
+  fs.writeFileSync(path.join(proj, 'docs', 'plans', 'h2.md'), '# H2 (draft)\n\n- A later idea.\n')
+  git(proj, 'add', '-A')
+  git(proj, 'commit', '-q', '-m', 'docs: draft the h2 plan')
+  node(proj, coordScript('open-milestone.mjs'), ['--milestone', 'H2'])
+  const quick = node(proj, coordScript('task-open.mjs'), ['--branch', 'fix/h2-double-name']).trim()
+  fs.appendFileSync(path.join(quick, 'src', 'sum.mjs'), '\nexport const twice = double\n')
+  fs.appendFileSync(path.join(quick, 'src', 'sum.test.mjs'), "\ntest('twice is double', async () => {\n  const { twice } = await import('./sum.mjs')\n  assert.equal(twice(4), 8)\n})\n")
+  git(quick, 'commit', '-q', '-am', 'fix: add twice')
+  node(proj, coordScript('task-verify.mjs'), ['--branch', 'fix/h2-double-name', '--base', 'main', '--quick'])
+  node(quick, path.join(quick, '.coordinacion', 'scripts', 'run.mjs'), ['check'])
+  assert.match(node(proj, coordScript('task-close.mjs'), ['--task', 'APP HOTFIX twice', '--milestone', 'H2', '--branch', 'fix/h2-double-name', '--title', 'twice']), /APP HOTFIX twice DONE/)
+  node(proj, coordScript('evidence-check.mjs'), [])
 })

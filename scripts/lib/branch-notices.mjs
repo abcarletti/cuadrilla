@@ -105,13 +105,19 @@ function startOf(cwd, { branch, base, baseBranch }) {
   return merged !== '' && git(cwd, ['merge-base', '--is-ancestor', base, merged]).status === 0 ? merged : base
 }
 
+// The range with the branch's own changes, and the files it changes (a rename counts as both paths).
+function ownChanges(cwd, options) {
+  const range = `${startOf(cwd, options)}...${options.branch}`
+  return { range, files: git(cwd, ['diff', '--name-only', '--no-renames', '-z', range]).out.split('\0').filter(Boolean) }
+}
+export const changedFiles = (cwd, { branch, base, baseBranch = null }) => ownChanges(cwd, { branch, base, baseBranch }).files
+
 // → lines for the reviewer. `baseBranch` null: the conflicts are not looked at.
 export function branchNotices(cwd, { branch, base, baseBranch = null }) {
   const notices = []
   const conflicts = baseBranch === null || baseBranch === branch ? [] : conflictsWith(cwd, `refs/heads/${baseBranch}`, `refs/heads/${branch}`)
   if (conflicts.length > 0) notices.push(`${branch} conflicts with ${baseBranch} in ${conflicts.join(', ')}: merge ${baseBranch} into the branch before the review`)
-  const range = `${startOf(cwd, { branch, base, baseBranch })}...${branch}`
-  const changed = git(cwd, ['diff', '--name-only', '--no-renames', '-z', range]).out.split('\0').filter(Boolean)
+  const { range, files: changed } = ownChanges(cwd, { branch, base, baseBranch })
   for (const file of changed.filter(isRuleConfig)) notices.push(`${file} changes the rules of a check`)
   const stale = staleReferences(cwd, { branch, range })
   for (const { file, line, name } of stale.slice(0, MAX_LISTED)) notices.push(`${file}:${line} names ${name}, which this branch removes`)

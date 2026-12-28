@@ -111,3 +111,50 @@ test('notices name a conflict with the base branch, changed rules and new suppre
   assert.doesNotMatch(merged, /tsconfig|other\.ts|conflicts/)
   assert.equal(run('--branch', 'feat/x', '--base', 'main').stdout, merged)
 })
+
+test('--quick fails when the branch touches something sensitive, and only then', t => {
+  const { wt, base, git, run } = repo(t)
+  const commit = name => {
+    fs.writeFileSync(path.join(wt, name), 'x')
+    git(wt, 'add', '-A')
+    git(wt, 'commit', '-q', '-m', 'change')
+  }
+  commit('list.ts')
+  assert.equal(run('--quick', '--branch', 'feat/x', '--base', base).status, 0)
+  commit('login.ts')
+  const result = run('--branch', 'feat/x', '--base', base, '--quick')
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /login\.ts touches login and sessions[\s\S]*next: leave the quick lane/)
+  assert.doesNotMatch(result.stderr, /list\.ts/)
+  assert.equal(run('--branch', 'feat/x', '--base', base).status, 0)
+  assert.equal(run('--branch', '--quick', '--base', base).status, 2)
+})
+
+test('--quick sees a rename out of a sensitive path and the whole branch, but not what others put in the base', t => {
+  const { dir, wt, git, run } = repo(t)
+  const commit = (cwd, name) => {
+    fs.writeFileSync(path.join(cwd, name), `${name}\n`)
+    git(cwd, 'add', '-A')
+    git(cwd, 'commit', '-q', '-m', 'change')
+  }
+  fs.mkdirSync(path.join(dir, '.coordinacion'))
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '1.0.0', areas: ['APP'], commands: { check: 'true', e2e: false, stress: false }, e2eTriggers: [] }))
+  commit(dir, 'login.ts')
+  const base = git(dir, 'rev-parse', 'HEAD').trim()
+  git(wt, 'merge', '-q', '--ff-only', base)
+  commit(wt, 'list.ts')
+  commit(dir, 'billing.ts')
+  git(wt, 'merge', '-q', '-m', 'merge main', 'main')
+  const clean = run('--branch', 'feat/x', '--base', base, '--quick')
+  assert.equal(clean.status, 0, clean.stderr)
+  git(wt, 'mv', 'login.ts', 'form.ts')
+  git(wt, 'commit', '-q', '-m', 'rename')
+  const renamed = git(wt, 'rev-parse', 'HEAD').trim()
+  commit(wt, 'more.ts')
+  for (const from of [base, renamed]) {
+    const result = run('--branch', 'feat/x', '--base', from, '--quick')
+    assert.equal(result.status, 1, from)
+    assert.match(result.stderr, /login\.ts touches login and sessions/)
+    assert.doesNotMatch(result.stderr, /billing/)
+  }
+})
