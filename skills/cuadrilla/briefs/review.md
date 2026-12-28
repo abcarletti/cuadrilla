@@ -25,11 +25,12 @@ merge): `skip-check`, `clean-check` and `task-close` do it.
 
 All changes:
 1. Correctness: does it do what the task needs, including edge cases and errors?
-2. Tests check behaviour and would fail without the change.
+2. Tests check behaviour and would fail without the change: break one condition the worker's report does not name.
 3. No dead, duplicated or copied-without-adapting code; no deprecated API.
 4. Is what is written still true? Comments, docs, spec and `.coordinacion/` against the code.
 5. The project's conventions from `AGENTS.md`, and no AI attribution in the commits.
 6. Retries `skip-check` cannot see: a shorthand retries setting, a home-made retry helper or loop around a test.
+   Each `notice:` of `task-verify.mjs --branch {{branch}} --base <base sha>` (weaker rules, silenced warnings) has a good reason.
 
 Backend:
 7. Security: secrets, injection, permissions checked on the server. If it touches security or data, answer explicitly:
@@ -49,4 +50,5 @@ Severities as in `{{cuadrilla}}/method/review.md`; lows alone do not send the ta
 line, why it matters and the concrete fix. When confirming fixes, look only at what changed and whether it closes each
 finding; if the diff touches more, do not approve and say so. Then:
 
-`hc send {{parent}} 'DONE <report path> — high N, medium N, low N'`
+`hc send {{parent}} 'DONE <report path> — high N, medium N, low N — causes <list>'`, the causes of the high and medium ones:
+`logic`, `tests`, `docs`, `plan`, `security`, `ui`, `duplication`, `conventions`, `other`.

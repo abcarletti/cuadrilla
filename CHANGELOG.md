@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.0
+
+### What changes for you
+
+- **Fewer tasks sent back.** The worker looks for the two usual causes before `DONE`: it breaks each condition it added to
+  see a test fail, and searches for the text its change made false. The reviewer tries one the report does not name.
+- **The project learns from its reviews.** Each review records what its high and medium findings are about
+  (`executors.mjs record --causes`), `measure.mjs` counts them, and at the close the mistakes that repeat become rules, at
+  most 10, in the project's `AGENTS.md`.
+- **Weaker rules do not go unseen.** `task-verify.mjs` prints a `notice:` for each changed configuration of linters, types
+  or tests and each new suppression, for the reviewer to judge, and for conflicts with the base branch, so they are solved
+  before the review. Notices never fail. It does not see rules inside `package.json`, `pyproject.toml` or `Cargo.toml`.
+- **`measure.mjs` counts every review.** It left out, silently, the ones recorded without `--findings`. `record` now
+  refuses a finished review without its findings, causes and rounds.
+
 ## 1.8.0
 
 ### What changes for you

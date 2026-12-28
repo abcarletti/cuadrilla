@@ -137,8 +137,8 @@ node .coordinacion/scripts/executors.mjs pick --role <role> --level <level> --ty
     [--implemented-by <id>/<model>] [--brief <absolute path>] [--override "<reason>"] [--json]
 node .coordinacion/scripts/executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m>
     --level <n> --type <type> [--of <id>] [--status open|green|red|env-fault] [--first-try true|false]
-    [--findings high=N,medium=N,low=N] [--rounds N] [--minutes N] [--cost-usd N] [--reason "<text>"]
-    [--branch <branch>] [--worktree <absolute path>]
+    [--findings high=N,medium=N,low=N] [--causes <c>,<c>] [--rounds N] [--minutes N] [--cost-usd N]
+    [--reason "<text>"] [--branch <branch>] [--worktree <absolute path>]
 node .coordinacion/scripts/executors.mjs probe [--executor <id>] [--json]
 node .coordinacion/scripts/executors.mjs command --executor <id> --level <n> --brief <absolute path>
 ```
@@ -148,7 +148,9 @@ The executor registry (`executors.json` in `CUADRILLA_CONFIG_DIR`, `$XDG_CONFIG_
 chooses an executor and model for a role, level and type and prints the filled command; `record` writes the
 assignment to `.coordinacion/asignaciones.jsonl` in the main tree; `probe` checks each executor without calling a
 model (binary, version, command shape, listed models, resolved worker permissions) and records the result; `command`
-fills the command of an executor chosen otherwise. For an opencode executor, `pick --brief` and `command` also write
+fills the command of an executor chosen otherwise. `record` refuses (2) a reviewer's `--status green|red` without its
+`--findings` and `--rounds`, or without `--causes` when a finding is high or medium (`logic`, `tests`, `docs`, `plan`,
+`security`, `ui`, `duplication`, `conventions`, `other`). For an opencode executor, `pick --brief` and `command` also write
 the worker's permissions file into `.coordinacion/encargos/`.
 
 Exit codes: 0 ok, 1 the policy refuses, nothing fits, a probe failed or `detect` wrote nothing, 2 usage or state error.
@@ -215,7 +217,8 @@ Reports what a milestone or a date window cost, from the session logs of the too
 hours per role and per executor and model. Sessions are attributed through the `worktree` of the assignments; the logs
 of subagents count under the role `subagent`. A model without price data is `unpriced` and makes the totals partial; a
 price of 0 (free models) counts as $0. It also gives the minutes of each kind of validation, who ran it and the time
-waiting for locks, from the run memory, and how many reviews sent a task back. It reads only. `--help` prints the usage and exits 0.
+waiting for locks, from the run memory, and how many reviews sent a task back, their rounds and the causes of
+their high and medium findings. It reads only. `--help` prints the usage and exits 0.
 
 Exit codes: 0 ok, 2 usage, not a git repository or milestone never opened, 3 every requested source failed for the
 environment.
@@ -479,7 +482,10 @@ node .coordinacion/scripts/task-verify.mjs --branch <branch> --base <sha>
 ```
 
 The check of a session's `DONE` message, done in git: the branch exists, has commits over `<base>`, has a non-empty diff
-against `<base>`, and its worktree (if any) is clean. Problems are listed on stderr.
+against `<base>`, and its worktree (if any) is clean. Problems are listed on stderr. When there are none, `notice:` lines on
+stdout say what a reviewer must judge, without changing the exit code: files that conflict with `baseBranch` (git 2.38 or
+newer), changed configuration of linters, types or tests (also `cuadrilla.json`), and new lines that silence a rule. Rules
+inside `package.json`, `pyproject.toml` or `Cargo.toml` are not seen.
 
 Exit codes: 0 ok, 1 something is missing, 2 wrong usage.
 

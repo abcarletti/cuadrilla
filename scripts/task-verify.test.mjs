@@ -73,3 +73,34 @@ test('outside a git repository exits 2; an option value starting with -- exits 2
   assert.equal(result.status, 2)
   assert.equal(run('--branch', '--base', base).status, 2)
 })
+
+test('notices name a conflict with the base branch, changed rules and new suppressions, and do not fail', t => {
+  const { dir, wt, git, run } = repo(t)
+  fs.mkdirSync(path.join(dir, '.coordinacion'))
+  fs.writeFileSync(path.join(dir, '.coordinacion/cuadrilla.json'), JSON.stringify({ version: 1, cuadrillaVersion: '1.0.0', areas: ['APP'], commands: { check: 'true', e2e: false, stress: false }, e2eTriggers: [] }))
+  fs.writeFileSync(path.join(dir, 'a.ts'), 'one\n// eslint-disable-next-line no-var\n')
+  fs.writeFileSync(path.join(dir, 'eslint.config.mjs'), 'export default []\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'files')
+  const base = git(dir, 'rev-parse', 'HEAD').trim()
+  git(wt, 'merge', '-q', '--ff-only', base)
+  const commit = (cwd, files) => {
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(cwd, name), text)
+    git(cwd, 'add', '-A')
+    git(cwd, 'commit', '-q', '-m', 'change')
+  }
+  // The suppression of a.ts only moves to another file; the one in the document is text.
+  commit(wt, { 'a.ts': 'two\n', 'b c.ts': 'x\n// eslint-disable-next-line no-var\ny // @ts-ignore\n', 'ñ.go': 'f() //nolint:errcheck\n', 'notes.md': '// @ts-ignore\n', 'eslint.config.mjs': 'export default [1]\n' })
+  const clean = run('--branch', 'feat/x', '--base', base)
+  assert.equal(clean.status, 0, clean.stderr)
+  assert.deepEqual(clean.stdout.trim().split('\n').sort(), [
+    'notice: b c.ts:3 silences a rule: y // @ts-ignore',
+    'notice: eslint.config.mjs changes the rules of a check',
+    'notice: ñ.go:1 silences a rule: f() //nolint:errcheck',
+  ])
+  commit(dir, { 'a.ts': 'three\n' })
+  const conflict = run('--branch', 'feat/x', '--base', base)
+  assert.equal(conflict.status, 0)
+  assert.match(conflict.stdout, /notice: feat\/x conflicts with main in a\.ts: merge main into the branch/)
+  assert.equal(git(wt, 'status', '--porcelain'), '')
+})

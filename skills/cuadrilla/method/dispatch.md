@@ -51,9 +51,9 @@ executor: `executors.mjs command --executor <id> --level <level> --brief <absolu
 After each assignment (`--status open`) and when it ends:
 `executors.mjs record --milestone <H> --task <t> --role <role> --executor <id> --model <m> --level <level> --type <type>`
 with, as they apply, `--of <reviewed executor>` (required for reviewers), `--status open|green|red|env-fault`,
-`--first-try true|false`, `--findings high=N,medium=N,low=N` (of the first round), `--rounds N`, `--minutes N`, `--cost-usd N`, `--reason "<r>"`.
+`--first-try true|false`, `--findings high=N,medium=N,low=N` (of the first round), `--causes <list>`, `--rounds N`, `--minutes N`, `--cost-usd N`, `--reason "<r>"`.
 The implementer's and the reviewer's lines also carry `--branch <task branch> --worktree <absolute worktree path>`:
-`measure.mjs` finds their sessions by that path. The history feeds `pick`.
+`measure.mjs` finds their sessions by that path. A finished review without findings, causes and rounds is refused: they feed `pick` and `measure`.
 
 ## Launching
 
@@ -80,7 +80,6 @@ also get `--outlive-parent`, so they survive if the lead's session ends; workers
 - Every wait has a deadline: `hc wait --children any --timeout <heartbeat.staleMinutes × 60>`. One wait for all
   children, never one per session, never `sleep` in a loop. A timeout is the moment to look: `hc ls`, the last commit
   of each branch, `hc read --lines <n> <t>` of whoever is not moving. Then nudge, interrupt or escalate.
-- Before believing a `DONE`, run `task-verify.mjs --branch <branch> --base <sha>`.
 - `hc kill <t>` only what you launched: a task's worker and reviewer once it merges or is deferred, others once read.
 
 ## Heartbeat and attention

@@ -197,12 +197,17 @@ async function main() {
     v.by[by] = (v.by[by] ?? 0) + 1
   }
   for (const v of Object.values(validation)) Object.assign(v, { minutes: round(v.minutes, 1), waitMinutes: round(v.waitMinutes, 1) })
-  const reviewed = history.filter(a => a.role === 'reviewer' && a.findings && Date.parse(a.at) >= from && Date.parse(a.at) <= to)
+  const reviewed = history.filter(a => a.role === 'reviewer' && (a.findings || Number.isInteger(a.rounds)) && Date.parse(a.at) >= from && Date.parse(a.at) <= to)
   const withRounds = reviewed.filter(a => Number.isInteger(a.rounds))
+  const counted = {}
+  for (const a of reviewed) for (const c of a.causes ?? []) counted[c] = (counted[c] ?? 0) + 1
+  const causes = Object.fromEntries(Object.entries(counted).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)))
   const reviews = {
     tasks: reviewed.length,
-    sentBack: reviewed.filter(a => a.findings.high + a.findings.medium > 0).length,
+    sentBack: reviewed.filter(a => a.rounds > 1 || (a.findings?.high ?? 0) + (a.findings?.medium ?? 0) > 0).length,
     rounds: withRounds.length === 0 ? null : withRounds.reduce((n, a) => n + a.rounds, 0),
+    withRounds: withRounds.length,
+    causes,
   }
 
   // Group by session: its working directory, branch, first and last message.
@@ -292,7 +297,8 @@ async function main() {
   for (const [role, b] of Object.entries(result.byRole)) out.push(`${role}: ${usd(b.usd, b.partial)}   ${tok(b.tokens)}   hours ${b.hours}   sessions ${b.sessions}`)
   for (const b of result.byExecutorModel) out.push(`${b.source} ${b.provider}/${b.model}: ${usd(b.usd)}   ${tok(b.tokens)}   messages ${b.messages}`)
   for (const [kind, v] of Object.entries(validation)) out.push(`validation ${kind}: ${v.minutes} min (${v.waitMinutes} waiting for a lock)   runs ${v.runs}   red ${v.red}   by ${Object.entries(v.by).map(([k, n]) => `${k} ${n}`).join(', ')}`)
-  if (reviews.tasks > 0) out.push(`reviews: ${reviews.tasks} tasks, ${reviews.sentBack} sent back${reviews.rounds === null ? '' : `, ${reviews.rounds} rounds`}`)
+  if (reviews.tasks > 0) out.push(`reviews: ${reviews.tasks} tasks, ${reviews.sentBack} sent back${reviews.rounds === null ? '' : `, ${reviews.rounds} rounds in ${reviews.withRounds} of them`}`)
+  if (Object.keys(reviews.causes).length > 0) out.push(`review causes: ${Object.entries(reviews.causes).map(([c, n]) => `${c} ${n}`).join(', ')}   (tasks sent back for each)`)
   for (const [model, n] of Object.entries(result.copilotPrompts)) out.push(`copilot prompts: ${model} ${n}`)
   for (const u of result.unpriced) out.push(`unpriced: ${u.provider}/${u.model} (${u.messages} messages)`)
   out.push(`sources: ${sources.map(s => `${s} ${state[s].status}${state[s].reason ? `: ${state[s].reason}` : ''}`).join(', ')}`)

@@ -50,7 +50,8 @@ Per task, one call per step:
 
 1. `task-open.mjs --branch feat|fix|chore|docs/<milestone>-<short-task>`: worktree in `.cuadrilla/worktrees/`, never elsewhere.
 2. Fill `briefs/task.md` (`batch` in its limits if it will merge with others, step 5), then `executors.mjs pick`, `record` and launch (`method/dispatch.md`).
-3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it.
+3. Wait with a deadline. On `DONE`, run `task-verify.mjs --branch <branch> --base <sha>` before believing it. If a
+   `notice:` says it conflicts with the base, the worker merges the base before the review.
 4. Independent review (`briefs/review.md`), plus a design review if the task creates or rebuilds a screen (a small UI
    task gets one reviewer for both, `method/design.md`). High and medium findings go back to the worker; the same
    reviewer confirms (`method/review.md`). Low findings never open a round on their own.
@@ -61,14 +62,11 @@ Per task, one call per step:
    `--dry-run` finds no green check, first merge the base into the worktree and run the one its `next:` names. Both run on the main
    worktree, clean, on the base branch, take the `merge` lock and write the `DONE` lines; if one says the merge is in but
    `task-done` failed, run what its `next:` says before any other merge.
-7. Record the result (`executors.mjs record --status green|red`), close the sessions you opened, and go on.
+7. Record the result (`executors.mjs record --status green|red`; a review, with its findings, causes and rounds), close the sessions you opened, and go on.
 
 **Limits.** A task gets at most `limits.reviewRounds` review rounds and `limits.attempts` implementation attempts.
 When they run out, the task goes to `pendientes.md` with its reason (a deferral), and the milestone goes on without it
 or, if it cannot, the lead escalates to the owner with `attention.mjs add --kind blocked`.
-
-**Evidence, not messages.** A session's end counts only with evidence in git: the branch exists with commits, the
-package's tests are green, `task-verify` passes. A `DONE` line in a message is a hint to go and look.
 
 ## 3. Close
 
@@ -92,7 +90,10 @@ In this order, because each step relies on the one before:
    `..` the `CERRADO` commit), report in `.coordinacion/auditorias/<date>-<milestone>.md`.
 6. Bring `estado.md` («Por dónde continuar»), `decisiones.md`, `negocio.md` and `pendientes.md` (with the reviews'
    open lows, or dropped) up to date in one commit, after `archive.mjs --before <date this milestone opened>`; stop the
-   heartbeat; summarise to the owner (verdict, evidence, audit findings worth fixing) and stop.
+   heartbeat; summarise to the owner (verdict, evidence, audit findings worth fixing) and stop. In the same commit, learn
+   from the reviews: for each cause that `measure.mjs` counts in 3 or more tasks, find in those reports the mistake that
+   repeats and write it as one line under «Learned from reviews» in the project's `AGENTS.md`, at most 10; a rule whose
+   mistake stopped happening, or that a lint can enforce, leaves the list.
 
 No code commit enters between a close and the next opening: accepted fixes go into the next milestone, opened before
 its branches, or into this one reopened.

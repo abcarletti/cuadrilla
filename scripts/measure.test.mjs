@@ -108,6 +108,24 @@ const writePrices = f => {
 }
 const run = (f, args, { cwd = f.repo, env = {} } = {}) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', cwd, env: { ...f.env, ...env } })
 
+test('reviews count with findings or with rounds, and their causes are added up', t => {
+  const f = fixture(t)
+  const at = '2026-12-01T12:00:00.000Z'
+  const review = (task, extra) => ({ milestone: 'H1', task, role: 'reviewer', executor: 'claude', openedAt: at, at, ...extra })
+  const rows = [
+    review('A1', { findings: { high: 0, medium: 2, low: 0 }, rounds: 2, causes: ['tests', 'docs'] }),
+    review('A2', { rounds: 3, causes: ['tests'] }),
+    review('A3', { rounds: 1 }),
+    review('A4', { findings: { high: 1, medium: 0, low: 0 } }),
+    review('A5', {}),
+  ]
+  fs.writeFileSync(path.join(f.coord, 'asignaciones.jsonl'), rows.map(r => JSON.stringify(r)).join('\n') + '\n')
+  const args = ['--milestone', 'H1', '--sources', 'claude', '--claude-dir', path.join(f.home, 'cl', 'projects')]
+  fs.mkdirSync(path.join(f.home, 'cl', 'projects'), { recursive: true })
+  assert.deepEqual(JSON.parse(run(f, [...args, '--json']).stdout).reviews, { tasks: 4, sentBack: 3, rounds: 6, withRounds: 3, causes: { tests: 2, docs: 1 } })
+  assert.match(run(f, args).stdout, /reviews: 4 tasks, 3 sent back, 6 rounds in 3 of them\nreview causes: tests 2, docs 1/)
+})
+
 test('--milestone attributes sessions to roles by worktree path and counts a message once', async t => {
   const f = fixture(t)
   writeClaude(f)
