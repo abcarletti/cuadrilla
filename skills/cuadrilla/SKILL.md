@@ -46,7 +46,7 @@ then only the method files the brief names. Work only where the brief says.
 | Role | Does | Does not |
 |---|---|---|
 | Owner | Decides product and data; gives the go-ahead to set cuadrilla up | Get technical questions or merge approvals |
-| Lead | Plans or commissions plans, dispatches, checks, merges with `task-batch` or `task-close`, closes, summarises | Implement plan tasks |
+| Lead | Plans or commissions plans, dispatches, checks, merges with `task-batch` or `task-close`, closes, summarises; writes quick changes | Implement plan tasks |
 | Coordinator | Runs one area's plan task by task, only with 2+ areas in parallel and more than 6 tasks per area | Close a milestone |
 | Planner | Writes the closed plan of one area (`briefs/plan.md`) | Implement |
 | Plan reviewer | Finds what would make a literal executor build the wrong thing (`briefs/plan-review.md`) | Edit the plan |
@@ -56,6 +56,20 @@ then only the method files the brief names. Work only where the brief says.
 | Auditor | Judges each close by running things (`briefs/audit.md`) | Change the repository |
 
 Technical decisions belong to the lead or the coordinator and go to `decisiones.md` with their reason.
+
+## Quick changes
+
+A change that is understood, contained, and could be resumed from the request and `git diff` alone, whatever its number of
+files, needs no plan and no worker. Login, permissions, money, users' data, the schema, a contract, a dependency or
+any doubt make it an ordinary task (`method/cycle.md`).
+1. It enters the open milestone as `<AREA> HOTFIX <id>`. With none open, open the next one early (`method/cycle.md` §1.4):
+   first move its `pendientes.md` entries to a draft of its plan and write in `estado.md` that it was opened for a quick
+   change and the rest waits for the owner.
+2. `task-open`, then write it in that worktree, test first (`method/work.md`); `run.mjs check` there and
+   `task-verify.mjs --branch <b> --base <base branch> --quick`, both again after any fix.
+3. An independent reviewer: `pick --implemented-by <your executor>/<your model>`, `briefs/review.md` with the owner's exact
+   words as its plan. It also confirms the fixes, since you are the author. Then `task-close`, and record both roles.
+4. Sent back twice, refused by `--quick` or bigger than it looked: it is an ordinary task, on the same branch.
 
 ## The method
 

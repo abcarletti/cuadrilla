@@ -26,11 +26,14 @@ line ranges. Never whole folders.
 - A goal, a why and a done criterion for the plan, then the tasks.
 - Per task: files, signatures, names, values, commands and expected output; a `level` (`light`, `medium`, `strong`,
   `max`) and a `type` (`mecanica`, `patron`, `seguridad`, `diseno`, `docs`, `otro`). No tool or model names.
-- Per task too: **tests first**, each condition with its input, its result and what must not happen; the docs and comments
+- Per task too: its **requirements**, `R1`, `R2`…, what the owner or the spec asks in their exact words (texts, messages,
+  examples), with the source, never a paraphrase.
+- And **tests first**, each condition with its input, its result and what must not happen, and the previous behaviour that must
+  hold in each existing command, endpoint or screen that shares the code it changes; the docs and comments
   it makes false; a file and a test of the project to imitate; the tasks it depends on (or none).
 - No «consider», «decide», «either … or», and no step that forces a guess.
-- A `light` task of type `mecanica` or `docs`: a short entry, its files, command and expected output, in five
-  to ten lines. Anything touching disk, configuration, session, permissions or user data is not `light`.
+- A `light` task of type `mecanica` or `docs`: a short entry, its requirements, files, command and expected
+  output, in five to ten lines. Anything touching disk, configuration, session, permissions or user data is not `light`.
 - At most 10 tasks; each fits in about 100 k tokens of its worker; at most one `strong` implementation in the whole
   milestone (the one that sets a pattern). If it does not fit, tell the parent to split the milestone.
 - Interfaces between areas explicit.

@@ -135,4 +135,4 @@ way if it can; say so at the start.
 ## Context costs
 
 Most of the cost is rereading context, so: the sizes and handovers of `method/cycle.md` §1 and §4; long output in files; one
-wait with a deadline; one call per step; a coordinator reads summaries and verdicts, not others' diffs and code.
+wait with a deadline; one call per step; the lead and coordinators read summaries and verdicts, not others' diffs, but for a fix they confirm.

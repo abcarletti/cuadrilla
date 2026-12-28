@@ -27,6 +27,8 @@ Only then report `DONE`.
 - Test first: a failing test, the least code to pass it, a commit. Small commits, Conventional Commits, in English.
 - No AI attribution of any kind in commits: the history is the owner's.
 - No `rm -rf` with variables. Times from `date`.
+- What shares the code you change keeps a test of its previous behaviour, green on the base too: a difference nobody asked
+  for is a regression.
 - Long output to a file; read the summary. `run.mjs` exit 3 is an environment fault, not your failure: report it.
 - A test that fails and then passes is intermittent: report it, do not rerun to hide it.
 - Before `DONE`, look for the two causes that send most tasks back:
@@ -38,7 +40,7 @@ Only then report `DONE`.
 
 ## When the plan is not enough
 
-If something is missing, contradicts the code, or looks wrong, stop and send
+If something is missing, contradicts the code or a quoted requirement, or looks wrong, stop and send
 `hc send {{parent}} 'JEFE: BLOQUEADO <what, what you tried>'`. Do not pick between options or widen the scope.
 
 ## Report
@@ -48,4 +50,5 @@ their summarised output, each condition you broke and the test that failed, any 
 
 `hc send {{parent}} 'DONE {{task}} {{branch}} <last sha> <report path>'`
 
-If review findings come back, fix them, rerun the checks and report the same way.
+If review findings come back, fix only them, rerun the checks and report the same way, with the commit and the test that
+close each one.

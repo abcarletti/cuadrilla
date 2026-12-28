@@ -23,9 +23,6 @@ The reviewer judges, with tools and by running things:
 - **is what is written still true?** Comments, docs, the spec and `.coordinacion/` against the code. This replaces a
   separate documentation pass.
 
-The checklists live in the briefs: `briefs/review.md`, `briefs/design-review.md`, `briefs/plan-review.md`,
-`briefs/audit.md`.
-
 ## Severities
 
 | Severity | Means | Effect |
@@ -34,20 +31,17 @@ The checklists live in the briefs: `briefs/review.md`, `briefs/design-review.md`
 | `medium` | Debt that will hurt soon: a test of implementation, a false doc, duplication, a broken convention, a missing empty or error state, an intermittent test | Blocks the merge |
 | `low` | Style or clarity with no clear future cost | Never opens a round: fixed if the task goes back anyway, otherwise noted in `pendientes.md` at the close (`method/cycle.md` §3) or dropped |
 
-An intermittent test (fails and passes on the same code, also when the runner retried it) is `medium` at least and is
-never fixed by running it again (`method/cycle.md` §6).
-
 ## Rounds and confirmation
 
 - High and medium findings go back to the worker, with the lows of the same report; the worker fixes them and
   reports again. A report with only lows does not go back: the task merges.
-- The same reviewer confirms, if its session is still alive: it already holds the context. Otherwise a new session of
-  level `light` confirms only if every finding was mechanical (wording, an import, a name, formatting, a comment) and
-  none was `high`. In any other case, and always after a `high` finding or a design or `seguridad` review, a reviewer
-  of the original level confirms.
-- Confirmation looks only at what changed and whether it closes each finding. If the diff touches more than the
-  findings, the confirmer does not approve and says so.
-- At most `limits.reviewRounds` rounds. When they run out, the task is deferred (`method/cycle.md` §2).
+- **You confirm the fix yourself**, as the lead or coordinator who dispatched the task, with no reviewer session, when no finding
+  was `high`, it was not a design or `seguridad` review, you did not write the change, and the fix is short enough to read
+  whole in one call. Read only the fix commits: each finding is closed, nothing else is touched, and each finding about
+  behaviour or tests has a test you see fail without the fix. In doubt, a reviewer confirms.
+- Otherwise the same reviewer confirms if its session is alive, or else a new one of the original level. It looks only at
+  what changed and whether it closes each finding; if the diff touches more, it does not approve and says so.
+- At most `limits.reviewRounds` rounds, each return to the worker counting, whoever confirms. When they run out, the task is deferred (`method/cycle.md` §2).
 
 ## Reports
 

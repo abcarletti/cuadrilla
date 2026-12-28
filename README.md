@@ -31,6 +31,8 @@ flowchart LR
   evidence. A merge needs a green check on the exact code it leaves; a close needs many green runs on the same code.
 - **Executors are computed, not remembered**: each task has a level and a type, and `executors.mjs pick` chooses the
   tool and model from the machine's registry, keeping review independent of the author.
+- **Small work stays small**: a change that is understood, contained and could be resumed from `git diff` skips the plan
+  and the worker: the lead writes it, and it keeps its test, its independent review and every guard.
 - **Stack-agnostic**: the method says how to work, not which technology to use; each project's `AGENTS.md` carries
   its own conventions.
 

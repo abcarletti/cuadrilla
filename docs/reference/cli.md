@@ -151,7 +151,7 @@ chooses an executor and model for a role, level and type and prints the filled c
 assignment to `.coordinacion/asignaciones.jsonl` in the main tree; `probe` checks each executor without calling a
 model (binary, version, command shape, listed models, resolved worker permissions) and records the result; `command`
 fills the command of an executor chosen otherwise. `record` refuses (2) a reviewer's `--status green|red` without its
-`--findings` and `--rounds`, or without `--causes` when a finding is high or medium (`logic`, `tests`, `docs`, `plan`,
+`--findings` and `--rounds` (the times a reviewer looked at it, without the fixes you confirmed yourself), or without `--causes` when a finding is high or medium (`logic`, `tests`, `docs`, `plan`,
 `security`, `ui`, `duplication`, `conventions`, `other`). For an opencode executor, `pick --brief` and `command` also write
 the worker's permissions file into `.coordinacion/encargos/`.
 
@@ -480,7 +480,7 @@ Installed: `.coordinacion/scripts/`.
 ## task-verify.mjs
 
 ```
-node .coordinacion/scripts/task-verify.mjs --branch <branch> --base <sha>
+node .coordinacion/scripts/task-verify.mjs --branch <branch> --base <sha> [--quick]
 ```
 
 The check of a session's `DONE` message, done in git: the branch exists, has commits over `<base>`, has a non-empty diff
@@ -491,7 +491,13 @@ whole path a file the branch removes or renames (changelogs, past records and fi
 files). Rules
 inside `package.json`, `pyproject.toml` or `Cargo.toml` are not seen.
 
-Exit codes: 0 ok, 1 something is missing, 2 wrong usage.
+`--quick` is for a quick change, which the lead writes without a plan: it also fails when a changed file belongs to login and
+sessions, permissions, security, money, the data schema, a contract, environment files, dependencies (lockfiles and
+build files, not `package.json`), CI, the
+configuration of a check or the guards. It looks at the whole branch since `baseBranch`, and goes by the words of each path (documents apart), so a sensitive file with another
+name gets through: the lead and the reviewer still judge it.
+
+Exit codes: 0 ok, 1 something is missing or, with `--quick`, sensitive, 2 wrong usage.
 
 Installed: `.coordinacion/scripts/`.
 

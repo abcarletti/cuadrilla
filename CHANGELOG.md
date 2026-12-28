@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### What changes for you
+
+- **Quick changes.** Ask for something small and the lead writes it itself, with no plan and no worker session, test first and
+  with an independent review before the merge. What decides is whether it is understood, contained and could be resumed from the
+  request and `git diff`, not its number of files. With no milestone open, the lead opens the next one early and the change is
+  its first task, so the last close stays true. `task-verify.mjs --quick` refuses a branch that touches login, permissions,
+  security, money, the schema, a contract, lockfiles and build files, CI or the guards; it goes by the words of each path, so it does not see
+  a sensitive file with another name.
+- **Fewer reviewer sessions.** When a review found nothing high and is not of design or security, the lead confirms the fixes
+  itself: it reads the fix commits and sees a test fail without each one. `--rounds` counts the times a reviewer looked at the task.
+- **Your words reach the reviewer.** Each task of a plan quotes what you or the spec asked for, word for word, and the review gives
+  a verdict per requirement.
+- **What worked keeps working.** A task names the existing commands, endpoints or screens that share the code it changes, and each
+  keeps a test of its previous behaviour.
+
+The first idea and the third come from Organic Driven Development, of [Gentle-AI](https://github.com/Gentleman-Programming/gentle-ai).
+
 ## 1.9.0
 
 ### What changes for you

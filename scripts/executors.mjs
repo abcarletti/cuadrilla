@@ -380,7 +380,7 @@ function withLock(file, fn) {
 
 const HINTS = {
   findings: '--findings high=N,medium=N,low=N (of the first round)',
-  rounds: '--rounds N (1 if it merged after the first review)',
+  rounds: '--rounds N (times a reviewer looked at it: 1 if nobody but you confirmed the fixes)',
   causes: `--causes <what its high and medium findings are about: ${CAUSES.join(', ')}>`,
 }
 

@@ -13,7 +13,7 @@ someone who was not there. Guessing where the plan is silent is the most expensi
 - **Test first.** Write the test that fails, watch it fail for the right reason, write the least code that makes it
   pass, commit. A test that would pass without the change proves nothing.
 - **A closed plan.** What another session executes contains no «consider», «decide», «either … or» and no step that
-  forces a guess. Each task names its files, signatures, values, commands and expected output, its `level` and its
+  forces a guess. Each task quotes its requirements and names its files, signatures, values, commands and expected output, its `level` and its
   `type`. Every API and version is checked with tools (`npm view`, `go doc`, the library's docs), never from memory.
 - **A gap is a stop.** If the plan is missing something, contradicts the code or asks for something that looks wrong,
   stop and send `JEFE: BLOQUEADO <what, what you tried>`. Do not choose between options, widen the scope or fix
