@@ -510,6 +510,18 @@ test('a red adverse clock stops the close with a next line and writes nothing', 
   assert.equal(hasCloseEvidence(dir), false)
 })
 
+test('the adverse clocks run right after the check: a red one leaves no e2e, stress nor repeat in the memory', t => {
+  const { dir, git } = repo(t, { check: 'true', e2e: 'true', stress: 'true' }, { repeat: { node: 'true {file}' }, closing: { adverseClock: { command: 'exit 1', clocks: [twoClocks[0]] } } })
+  commitFile(dir, git, 't.test.mjs', 'x\n', 'test: add t')
+  open(dir)
+  red(dir, git('rev-parse', 'HEAD').trim(), { command: 'true' })
+  commitFile(dir, git, 'x.mjs', 'x\n', 'feat: other code')
+  const before = records(dir).length
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.deepEqual(records(dir).slice(before).map(r => r.kind), ['check', 'clock'])
+})
+
 test('a clock command that is not found exits 3 and writes nothing', t => {
   const { dir, git } = repo(t, { check: 'true' }, { closing: { adverseClock: { command: 'cuadrilla-no-such-command-xyz', clocks: [twoClocks[0]] } } })
   open(dir)

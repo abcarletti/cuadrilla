@@ -24,13 +24,14 @@
 //   REABIERTO): `open-milestone` lo abre.   6. Sin variables de `closing.forbiddenEnv` en el entorno ni en
 //   `closing.envFiles`.   7. Guarda sha y código; sin rojos sin explicar sobre ese código.   8. Los comandos corren sin
 //   `MAKEFLAGS`, `MFLAGS`, `MAKEOVERRIDES` ni `MAKELEVEL`.   9. clean-check y skip-check.   10. `commands.check`,
+//   with `closing.adverseClock` its command once per clock (CUADRILLA_CLOCK and TZ), and then
 //   `commands.e2e` (o un e2e verde y limpio ya registrado sobre el código exacto del cierre; uno de `commands.e2eTask` no vale) y `commands.stress`, cada uno registrado.
 //       A recorded stress counts by the same rules as that e2e (`reusableRuns`): then only the runs missing for
 //       `closing.minGreenRuns` are launched, maybe none; with none to reuse, at least one.
 //       Failing that, with `closing.testOnly` and only test files changed since the last green stress of an ancestor, its
 //       command repeats those files (`test-only`) and the evidence says `stress.reusedFrom`.
 //   11. Rojos de código anterior desde la apertura: un intermitente sin pruebas o una rotura en bloque sin saldar para;
-//   cada prueba pendiente se repite con su plantilla `repeat.*`.   11b. Con `closing.adverseClock`, la orden corre una vez por reloj con CUADRILLA_CLOCK y TZ.   12. Relee la memoria: verdes, rojos sin explicar y sin
+//   cada prueba pendiente se repite con su plantilla `repeat.*`.   12. Relee la memoria: verdes, rojos sin explicar y sin
 //   saldar.   13. HEAD sin mover y árbol limpio.   14. Evidencia v2 y línea CERRADO en su commit.
 // Cada comando se lanza con `sh -c`, hereda la salida y la copia a un búfer para analizarla.
 // Códigos de salida: 0 bien; 1 falló una comprobación o queda algo sin saldar; 2 uso, configuración, árbol o rama
@@ -291,6 +292,20 @@ async function main() {
   if (commands.cleanCheck !== null) gate(`commands.cleanCheck: ${commands.cleanCheck}`, 'sh', ['-c', commands.cleanCheck], top, env, 'clean what it reports (branches, worktrees, files), then rerun')
   step('skip-check', process.execPath, [SKIP_CHECK], top, env)
   const check = await runCommand('check', { top, config, env })
+
+  // The adverse clocks go right after the check: they take minutes, and a red one must not cost a stress and its repeats.
+  // The same command, once per clock, with CUADRILLA_CLOCK and TZ set. The project reads them in its test setup. They are
+  // recorded as `clock`, which is not a result kind: no greens and no debts.
+  const clockRuns = []
+  for (const clock of closing.adverseClock?.clocks ?? []) {
+    const label = `${clock.at} ${clock.tz}`
+    console.log(`\n== ${NAME}: adverse clock ${label}: ${closing.adverseClock.command}`)
+    const result = await runAndRecord({ kind: 'clock', command: closing.adverseClock.command, cwd: top, env: { ...env, CUADRILLA_CLOCK: clock.at, TZ: clock.tz }, root: top, closing, extra: { clock: { at: clock.at, tz: clock.tz } } })
+    stopIfNotRun(`adverse clock ${label}`, result)
+    if (!result.record.ok) fail(1, `${NAME}: the tests failed under the clock ${label} (id ${result.record.id}, log ${path.join(runsDir(top), 'logs', `${result.record.id}.log`)}); nothing is written\nnext: a test depends on the clock (${label}): make each test set its own clock, then close again`)
+    clockRuns.push({ at: clock.at, tz: clock.tz, runId: result.record.id })
+  }
+
   // D14: the full e2e runs once per milestone, on the code of the close. A green clean run of `commands.e2e` on exactly
   // that code, recorded since the milestone was opened or reopened (say, on an integration branch of the milestone), is
   // the run of the close; one from before (a previous close of a reopened milestone) is not; a run of
@@ -368,18 +383,6 @@ async function main() {
     stopIfNotRun(`repeat ${id}`, result)
     if (result.record.loadEnded) fail(1, `${NAME}: the load ended before the repetitions of ${id}; no se escribe nada\nnext: the load ended before the repetitions; rerun with a load that lasts`)
     if (!result.record.ok) fail(1, `${NAME}: la repetición de ${id} falló (id ${result.record.id}); no se escribe nada`)
-  }
-
-  // The adverse clocks: the same command, once per clock, with CUADRILLA_CLOCK and TZ set. The project reads them in its
-  // test setup. They are recorded as `clock`, which is not a result kind: no greens and no debts.
-  const clockRuns = []
-  for (const clock of closing.adverseClock?.clocks ?? []) {
-    const label = `${clock.at} ${clock.tz}`
-    console.log(`\n== ${NAME}: adverse clock ${label}: ${closing.adverseClock.command}`)
-    const result = await runAndRecord({ kind: 'clock', command: closing.adverseClock.command, cwd: top, env: { ...env, CUADRILLA_CLOCK: clock.at, TZ: clock.tz }, root: top, closing, extra: { clock: { at: clock.at, tz: clock.tz } } })
-    stopIfNotRun(`adverse clock ${label}`, result)
-    if (!result.record.ok) fail(1, `${NAME}: the tests failed under the clock ${label} (id ${result.record.id}, log ${path.join(runsDir(top), 'logs', `${result.record.id}.log`)}); nothing is written\nnext: a test depends on the clock (${label}): make each test set its own clock, then close again`)
-    clockRuns.push({ at: clock.at, tz: clock.tz, runId: result.record.id })
   }
 
   quiet('after the executions')
