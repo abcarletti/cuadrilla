@@ -26,7 +26,7 @@ function textAt(sha, file, cwd) {
   return shown.status === 0 ? shown.stdout : null
 }
 
-// The code files of commit `head` that name `file`, itself apart: a quoted path ending in `/<name>`, with or without an
+// The code files of commit `head` that name `file`: a quoted path ending in `/<name>`, with or without an
 // extension. A backtick does not count, because that is how documents name a file.
 function usersOf(file, head, cwd) {
   const name = path.posix.basename(file).replace(/\.[^.]+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -34,7 +34,7 @@ function usersOf(file, head, cwd) {
   const result = spawnSync('git', ['grep', '-lzE', '--full-name', '--no-color', '--no-recurse-submodules', '-e', pattern, head, '--', ':/'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
   // 1 without a message is «no match».
   if (result.status !== 0 && !(result.status === 1 && result.stderr === '')) throw new Error(`git grep ${pattern} failed: ${result.stderr.trim()}`)
-  return result.stdout.split('\0').filter(Boolean).map(found => found.slice(head.length + 1)).filter(found => found !== file && isCodePath(found))
+  return result.stdout.split('\0').filter(Boolean).map(found => found.slice(head.length + 1)).filter(isCodePath)
 }
 
 // What changes between two commits, outside `.coordinacion/` and `docs/`: the test files that stay (`files`), the deleted

@@ -588,7 +588,7 @@ test('a close that takes the stress of an earlier code needs it green, only test
 
 // A close that took the stress s0 through the test-only run t1; `cfg.helpers` decides what the diff says.
 const AFFECTED_CMD = `o ${SHA_OF(1)} 'x_test.go' 'y_test.go' 7`
-function judgeAffected({ redRules, helpers, files = ['x_test.go'], runOver = {}, affected = ['y_test.go'] }) {
+function judgeAffected({ redRules, helpers, files = ['x_test.go'], runOver = {}, affected = ['y_test.go'], expected = ['y_test.go'] }) {
   const cfg = { ...cfgAt, closing: { ...cfgAt.closing, testOnly: { paths: ['x'], exclude: [], requires: {}, helpers, times: 1, command: 'o {base} {files} {seed}' } } }
   const only = run('t1', { kind: 'test-only', command: AFFECTED_CMD, reusedFrom: 's0', files, deleted: [], ...(affected === null ? {} : { affected }), seed: 7, ...runOver })
   return strict({
@@ -596,7 +596,7 @@ function judgeAffected({ redRules, helpers, files = ['x_test.go'], runOver = {},
     records: [run('c1'), run('c2'), run('s0', { kind: 'stress', command: 's', code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z' }), only],
     evidence: { redRules, runs: { green: 3, minGreen: 3, explained: [], repeats: [], ...(redRules === 4 ? { reusedRepeats: [] } : {}) }, stress: { exitCode: 0, seconds: 0, runs: 0, runIds: ['s0'], reusedFrom: 's0', testOnly: { runId: 't1' } } },
     // As `testOnlyDiff`: y_test.go imports the changed x_test.go, and h.go is a helper only if the configuration says so.
-    testOnlyDiffOf: (base, head, c) => ({ files, deleted: [], affected: ['y_test.go'], blockers: files.length === 0 && c.helpers.length === 0 ? ['h.go'] : [] }),
+    testOnlyDiffOf: (base, head, c) => ({ files, deleted: [], affected: expected, blockers: files.length === 0 && c.helpers.length === 0 ? ['h.go'] : [] }),
   }).problems.join('\n')
 }
 
@@ -607,6 +607,9 @@ test('redRules 4: the test-only run has to bring the affected tests of the diff'
   assert.match(judgeAffected({ redRules: 4, helpers: ['h'], affected: [] }), other)
   assert.match(judgeAffected({ redRules: 4, helpers: ['h'], affected: null }), other)
   assert.match(judgeAffected({ redRules: 4, helpers: ['h'], runOver: { command: `o ${SHA_OF(1)} 'x_test.go' 7` } }), other)
+  const none = { redRules: 4, helpers: ['h'], expected: [], runOver: { command: `o ${SHA_OF(1)} 'x_test.go' 7` } }
+  assert.equal(judgeAffected({ ...none, affected: [] }), '')
+  assert.match(judgeAffected({ ...none, affected: null }), other, 'an absent list is not an empty one')
 })
 
 test('an earlier close is judged by its changed files alone, also when the configuration gains helpers', () => {
@@ -657,4 +660,18 @@ test('redRules 4: a red settled by a repeat of an earlier commit, recomputed wit
   assert.match(judge({ more, reusedRepeats: [{ ...cited, runId: 'nope' }] }), /reuses the repeat nope/)
   assert.match(judge({ more, reusedRepeats: [null] }), /reuses the repeat undefined/)
   assert.match(judge({ more, reusedRepeats: null }), /runs\.reusedRepeats/)
+})
+
+test('redRules 4: with an evidence sha that is not valid no diff is asked for a reused repeat', () => {
+  const cfg = { ...cfgAt, closing: { ...cfgAt.closing, testOnly: { helpers: [] } } }
+  const id = 'js:web:src/a.test.tsx'
+  const asked = []
+  const { problems } = strict({
+    cfg,
+    records: [run('rp', { kind: 'repeat', target: id, times: 3, passes: 3, sha: SHA_OF(1) }), ...goodRecords()],
+    evidence: { sha: '--output=x', redRules: 4, runs: { green: 3, minGreen: 3, explained: [], repeats: [], reusedRepeats: [{ id, runId: 'rp', sha: SHA_OF(1) }] } },
+    testOnlyDiffOf: (...args) => (asked.push(args), { files: [], deleted: [], affected: [], blockers: [] }),
+  })
+  assert.deepEqual(asked, [])
+  assert.match(problems.join('\n'), /the close reuses the repeat rp/)
 })

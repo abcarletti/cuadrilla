@@ -144,6 +144,8 @@ test('a helper blocks when other code names it, directly or through a helper, an
   assert.deepEqual(blocked({ 'src/test/index.ts': HELPER, 'src/d.test.tsx': uses('./test/index') }, { 'src/test/index.ts': `${HELPER}//\n` }), ['src/test/index.ts'])
   assert.deepEqual(blocked({ 'src/test/index.ts': uses('./leaving'), 'src/d.test.tsx': uses('./test/index') }, TOUCHED), ['src/test/leaving.ts'])
   assert.deepEqual(blocked({}, { 'src/test/lonely.ts': HELPER }), ['src/test/lonely.ts'])
+  assert.deepEqual(blocked({}, { 'src/test/lonely.ts': uses('./lonely') }), ['src/test/lonely.ts'])
+  assert.deepEqual(blocked({ 'src/test/board.ts': uses('./leaving') }, TOUCHED), ['src/test/leaving.ts'], 'tests use it, and a helper that nothing uses')
   assert.deepEqual(blocked({}, { 'src/test/one.ts': uses('./two'), 'src/test/two.ts': uses('./one') }), ['src/test/one.ts', 'src/test/two.ts'])
 })
 
@@ -179,13 +181,15 @@ test('the users are searched in the whole commit, whatever the folder it runs fr
 
 // ---- repeatReuse ----
 
-test('repeatReuse asks for the diff of a commit once, and a diff that cannot be read is not reusable', () => {
+test('repeatReuse asks for the diff of a commit once, and what cannot be read is not reusable', () => {
   let asked = 0
   const reuse = diff => repeatReuse({ cfg, headSha: 'head', isAncestor: () => true, repeatAt: () => ({ js: 'x' }), diff })
   const once = reuse(() => { asked++; return { files: [], deleted: [], affected: [], blockers: [] } })
   assert.equal(once({ sha: 'a' }, 'js:web:src/a.test.tsx'), true)
   assert.equal(once({ sha: 'a' }, 'js:web:src/b.test.tsx'), true)
   assert.equal(asked, 1)
+  const unread = repeatReuse({ cfg, headSha: 'head', isAncestor: () => true, repeatAt: () => null, diff: () => ({ files: [], deleted: [], affected: [], blockers: [] }) })
+  assert.equal(unread({ sha: 'a' }, 'js:web:src/a.test.tsx'), false, 'no templates to compare')
   assert.equal(reuse(() => { throw new Error('bad object') })({ sha: 'a' }, 'js:web:src/a.test.tsx'), false)
 })
 
