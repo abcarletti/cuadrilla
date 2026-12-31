@@ -2,7 +2,7 @@
 // Todo lo que lee de git y del disco entra por parámetro, para probarlo sin repositorio.
 
 import { coveringEntry, instant } from './evidence.mjs'
-import { greenCount, requiredGreens, unexplainedReds, unresolvedReds } from './runs.mjs'
+import { greenCount, requiredGreens, reusedRepeats, unexplainedReds, unresolvedReds } from './runs.mjs'
 import { expandTestOnly, findReusableStress, repeatReuse } from './tests-only.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
@@ -254,13 +254,17 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     const redRules = evidence.redRules ?? 1
     const testOnly = cfg.closing.testOnly ?? null
     const reusable = repeatReuse({ cfg: closeShaOk(evidence, entry) ? testOnly : null, headSha: evidence.sha, isAncestor, repeatAt, diff: sha => testOnlyDiffOf(sha, evidence.sha, testOnly) })
+    const owedOpts = { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor, rules: redRules, repeatLoad: redRules >= 3 ? evidence.repeatLoad ?? null : null, reusable }
     if (redRules >= 4) {
       if (!Array.isArray(runs.reusedRepeats)) problem('the evidence has redRules 4 and no list of runs.reusedRepeats')
-      for (const reuse of Array.isArray(runs.reusedRepeats) ? runs.reusedRepeats : []) {
+      const cited = Array.isArray(runs.reusedRepeats) ? runs.reusedRepeats : []
+      for (const reuse of cited) {
         const found = before.find(r => r.id === reuse?.runId)
         const holds = found !== undefined && found.kind === 'repeat' && found.ok === true && found.dirty === false && found.target === reuse.id && found.sha === reuse.sha && found.times >= cfg.closing.repeatTimes && reusable(found, reuse.id)
         if (!holds) problem(`the close reuses the repeat ${reuse?.runId} of ${reuse?.id}, which is not a green repeat of a commit since which only other tests changed`)
       }
+      // Only what is left out: a red explained after the close no longer needs the repeat that the evidence cites.
+      for (const { id, runId } of reusedRepeats(before, owedOpts)) if (!cited.some(reuse => reuse?.runId === runId && reuse.id === id)) problem(`the close does not say that it reuses the repeat ${runId} of ${id} (runs.reusedRepeats)`)
     }
 
     // Lo que el cierre afirmó, recalculado con esa memoria.
@@ -270,7 +274,7 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
     const unexplained = unexplainedReds(before, evidence.code)
     if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)
-    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor, rules: redRules, repeatLoad: redRules >= 3 ? evidence.repeatLoad ?? null : null, reusable })
+    const unresolved = unresolvedReds(before, owedOpts)
     for (const { run, missing, block, flaky } of unresolved) {
       if (block) {
         // Un commit podado ya no se puede comparar: es una nota, no un cierre en rojo para siempre.

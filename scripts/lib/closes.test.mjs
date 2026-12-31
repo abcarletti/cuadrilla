@@ -660,6 +660,10 @@ test('redRules 4: a red settled by a repeat of an earlier commit, recomputed wit
   assert.match(judge({ more, reusedRepeats: [{ ...cited, runId: 'nope' }] }), /reuses the repeat nope/)
   assert.match(judge({ more, reusedRepeats: [null] }), /reuses the repeat undefined/)
   assert.match(judge({ more, reusedRepeats: null }), /runs\.reusedRepeats/)
+  // And what it leaves out, unless the red is settled without it.
+  assert.match(judge({ reusedRepeats: [] }), /the close does not say that it reuses the repeat rp of js:web:src\/a\.test\.tsx/)
+  assert.match(judge({ reusedRepeats: [{ ...cited, id: 'js:web:src/z.test.tsx' }] }), /does not say that it reuses the repeat rp/)
+  assert.equal(judge({ more, reusedRepeats: [] }), '')
 })
 
 test('redRules 4: with an evidence sha that is not valid no diff is asked for a reused repeat', () => {
