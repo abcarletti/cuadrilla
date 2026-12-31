@@ -227,12 +227,22 @@ for (const [name, helper, text] of [
   ['its name alone, in backticks', 'people.json', 'read(path.join(dir, `test`, `people.json`))\n'],
   ['a path that does not start in its quotes', 'people.json', 'read(`${dir}/people.json`)\n'],
   ['a name without extension', 'people', "read(path.join(dir, 'test', 'people'))\n"],
+  ['a line that is not UTF-8', 'people.ts', Buffer.concat([Buffer.from("import './test/people' // "), Buffer.from([0xe9, 0xff, 0x0a])])],
+  ['a line that is not UTF-8 before the name', 'people.ts', Buffer.concat([Buffer.from([0x2f, 0x2a, 0xe9, 0xff, 0x2a, 0x2f]), Buffer.from("import './test/people'\n")])],
 ]) {
   test(`a user that names the helper with ${name} is seen, besides one that imports it`, t => {
     const files = { [`src/test/${helper}`]: 'x', 'src/t.test.tsx': uses(`./test/${helper}`), 'src/d.test.tsx': text }
     assert.deepEqual(walked(t, files, { [`src/test/${helper}`]: 'y' }, { helpers: [DATA] }), { files: [], deleted: [], affected: ['src/d.test.tsx', 'src/t.test.tsx'], blockers: [], reused: false })
   })
 }
+
+test('a user that names the helper through a symbolic link is seen', t => {
+  const { dir, commit, diff } = repo(t)
+  fs.mkdirSync(path.join(dir, 'src/test'), { recursive: true })
+  fs.symlinkSync('leaving.ts', path.join(dir, 'src/test/alias.ts'))
+  const base = commit({ ...WEB, 'src/d.test.tsx': uses('./test/alias') })
+  assert.deepEqual(diff(base, commit(TOUCHED), { helpers }), { files: [], deleted: [], affected: ['src/a.test.tsx', 'src/b.test.tsx', 'src/d.test.tsx'], blockers: [] })
+})
 
 // ---- repeatReuse ----
 

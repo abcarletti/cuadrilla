@@ -30,14 +30,20 @@ const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // The code files of commit `head`, but markdown, that name `file`: `/<name>`, with or without an extension, or its whole name
 // alone in quotes, before a quote, a backtick, `?` or `#`. It finds too much rather than too little: a user too many only
-// repeats more.
+// repeats more. In the C locale, because in another one a line that is not valid text matches nothing.
 function namedIn(file, head, cwd) {
   const { base, name } = path.posix.parse(file)
   const pattern = `(/${escaped(name)}(\\.[A-Za-z0-9]+)?|['"\`]${escaped(base)})['"\`?#]`
-  const result = spawnSync('git', ['grep', '-lzE', '--full-name', '--no-color', '--no-recurse-submodules', '-e', pattern, head, '--', ':/'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
+  const result = spawnSync('git', ['grep', '-lzE', '--full-name', '--no-color', '--no-recurse-submodules', '-e', pattern, head, '--', ':/'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, LC_ALL: 'C' } })
   // 1 without a message is «no match».
   if (result.status !== 0 && !(result.status === 1 && result.stderr === '')) throw new Error(`git grep ${pattern} failed: ${result.stderr.trim()}`)
   return result.stdout.split('\0').filter(Boolean).map(found => found.slice(head.length + 1)).filter(user => isCodePath(user) && !/\.md$/i.test(user))
+}
+
+// The symbolic links of commit `head`, `[link, the path it points to]`: whoever names the link uses that file.
+function linksAt(head, cwd) {
+  const links = git(cwd, ['ls-tree', '-r', '-z', '--full-tree', head]).split('\0').filter(entry => entry.startsWith('120000 ')).map(entry => entry.slice(entry.indexOf('\t') + 1))
+  return links.map(link => [link, path.posix.join(path.posix.dirname(link), textAt(head, link, cwd) ?? '')])
 }
 
 // What changes between two commits, outside `.coordinacion/` and `docs/`: the test files that stay (`files`), the deleted
@@ -64,7 +70,11 @@ export function testOnlyDiff({ base, head, cwd, cfg }) {
     const text = textAt(head, file, cwd)
     return text !== null && isTestFile(file, text, cfg)
   })
-  const usersOf = memo(file => namedIn(file, head, cwd))
+  let links = null
+  const usersOf = memo(file => {
+    links ??= linksAt(head, cwd)
+    return [...namedIn(file, head, cwd), ...links.filter(([, target]) => target === file).map(([link]) => link)]
+  })
   // Why what uses `changed`, a test or a helper, blocks; or null once the tests it reaches are in `affected`.
   const follow = (changed, changedIsHelper) => {
     const tests = []
