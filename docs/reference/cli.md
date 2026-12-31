@@ -90,14 +90,20 @@ Run it in the main tree, clean and on the base branch, with the milestone open.
 
 With `closing.testOnly`, when no stress of the code of the close can be reused and only tests, or files of its `helpers`,
 changed since the last green stress of an ancestor, its command repeats (`test-only`) the changed tests and the affected
-ones, those that import a changed test or helper, in place of the stress; the evidence says `stress.reusedFrom` and
-`stress.testOnly` (`files`, `affected`). A red one stops the close; one that exits with a `closing.notRunExitCodes` code
-is not recorded and the stress runs.
+ones, those that use a changed or deleted test or a changed helper, directly or through other tests and helpers, in place
+of the stress; the evidence says `stress.reusedFrom` and `stress.testOnly` (`files`, `affected`). A red one stops the
+close; one that exits with a `closing.notRunExitCodes` code is not recorded and the stress runs.
 
 By the same comparison, a pending `js` or `playwright` test does not repeat when a green repetition on an ancestor would
 settle it and only other tests changed since, with the same `repeat` templates; the evidence lists it in
-`runs.reusedRepeats`, and `evidence-check.mjs` compares again. In any doubt it repeats: other code changed, the test or
-its helper changed, or the id is of `go` or `node`.
+`runs.reusedRepeats`, and `evidence-check.mjs` compares again. It repeats when other code changed, when the test or a
+test or helper it is seen to use changed, or when the id is of `go` or `node`.
+
+Who uses a file is searched by its name: `/<name>`, with or without extension, or the whole name alone in quotes, before a
+quote, a backtick, `?` or `#`, in any file but markdown. A use written in another way is not seen, and then the test that
+needed to repeat is taken as good: `import.meta.glob`, a path built with variables, a test that reads a whole folder. A
+file used like that must not be in `helpers`. Nor is a chain followed through a file that is neither a test nor a helper
+when what it uses is a test.
 
 Exit codes: 0 done; 1 a check failed or something is left unsettled; 2 usage, configuration, wrong tree or branch,
 milestone not open or already closed, or forbidden variables; the signal code if a run was interrupted or exited with
