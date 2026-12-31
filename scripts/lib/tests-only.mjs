@@ -49,9 +49,9 @@ function linksAt(head, cwd) {
 // What changes between two commits, outside `.coordinacion/` and `docs/`: the test files that stay (`files`), the deleted
 // ones (they cannot be run), the unchanged tests that use what changed (`affected`) and everything else, which blocks. A
 // rename is a deletion and an addition. The users of each changed or deleted test and of each changed file of `helpers` are
-// followed to the end, through tests and helpers. Other code that uses a test is ignored; a helper on the way blocks when
-// other code uses it, nothing does, no test is reached or it is an `index.*` (it is imported by its folder, so its users
-// cannot be searched by name). A deleted helper blocks too.
+// followed to the end, through tests, helpers and the other code that uses a test. A helper on the way blocks when other code
+// uses it, nothing does or no test is reached, and whatever is not a test blocks when it is an `index.*` (it is imported by
+// its folder, so its users cannot be searched by name). A deleted helper blocks too.
 export function testOnlyDiff({ base, head, cwd, cfg }) {
   const fields = git(cwd, ['diff', '--name-status', '--no-renames', '--ignore-submodules=none', '-z', base, head]).split('\0')
   const files = []
@@ -78,21 +78,23 @@ export function testOnlyDiff({ base, head, cwd, cfg }) {
   // Why what uses `changed`, a test or a helper, blocks; or null once the tests it reaches are in `affected`.
   const follow = (changed, changedIsHelper) => {
     const tests = []
-    const seen = new Map([[changed, changedIsHelper]])
+    const seen = new Map([[changed, changedIsHelper ? 'helper' : 'test']])
     // A Map visits what is added while it is walked, and each file once.
-    for (const [used, helper] of seen) {
-      if (helper && path.posix.basename(used).startsWith('index.')) return `${used} is an index`
+    for (const [used, kind] of seen) {
+      const helper = kind === 'helper'
+      if (kind !== 'test' && path.posix.basename(used).startsWith('index.')) return `${used} is an index`
       const users = usersOf(used)
       if (helper && users.length === 0) return `nothing uses ${used}`
       for (const user of users) {
         if (isTest(user)) {
           tests.push(user)
-          seen.set(user, false)
-        } else if (isHelper(user)) seen.set(user, true)
+          seen.set(user, 'test')
+        } else if (isHelper(user)) seen.set(user, 'helper')
         else if (helper) return `${user} uses ${used}`
+        else seen.set(user, 'other')
       }
     }
-    const helper = [...seen].find(([, isOne]) => isOne)
+    const helper = [...seen].find(([, kind]) => kind === 'helper')
     if (helper !== undefined && tests.length === 0) return `no test uses ${helper[0]}`
     for (const test of tests) affected.add(test)
     return null

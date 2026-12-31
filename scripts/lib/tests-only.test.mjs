@@ -201,6 +201,22 @@ for (const [name, files, changes, expected] of [
   })
 }
 
+// A file that is neither a test nor a helper carries the chain on, and does not block.
+for (const [name, files, changes, expected, over] of [
+  ['other code that uses a test', { 'src/kit.ts': uses('./t.test'), 'src/t.test.tsx': 'x', 'src/d.test.tsx': uses('./kit') }, { 'src/t.test.tsx': MORE }, { files: ['src/t.test.tsx'], affected: ['src/d.test.tsx'] }],
+  ['a helper of a project without `helpers`', { 'src/test/board.ts': uses('../t.test'), 'src/t.test.tsx': 'x', 'src/d.test.tsx': uses('./test/board') }, { 'src/t.test.tsx': MORE }, { files: ['src/t.test.tsx'], affected: ['src/d.test.tsx'] }, {}],
+  ['other code after a helper and a test', { 'src/test/board.ts': HELPER, 'src/t.test.tsx': uses('./test/board'), 'src/kit.ts': uses('./t.test'), 'src/d.test.tsx': uses('./kit') }, { 'src/test/board.ts': MORE }, { files: [], affected: ['src/d.test.tsx', 'src/t.test.tsx'] }],
+]) {
+  test(`${name} carries the chain on to the last test, which repeats`, t => {
+    assert.deepEqual(walked(t, files, changes, over), { ...expected, deleted: [], blockers: [], reused: false })
+  })
+}
+
+test('other code that is an index and uses a test blocks: its users cannot be searched', t => {
+  const files = { 'src/kit/index.ts': uses('../t.test'), 'src/t.test.tsx': 'x', 'src/d.test.tsx': uses('./kit') }
+  assert.deepEqual(helperDiff(t, files, { 'src/t.test.tsx': MORE }).blockers, ['src/t.test.tsx (src/kit/index.ts is an index)'])
+})
+
 test('the walk ends in a cycle of tests and helpers', t => {
   const files = { 'src/test/board.ts': uses('../d.test'), 'src/t.test.tsx': uses('./test/board'), 'src/d.test.tsx': uses('./t.test') }
   const changes = { 'src/t.test.tsx': `${uses('./test/board')}${MORE}` }

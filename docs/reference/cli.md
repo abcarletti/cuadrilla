@@ -101,9 +101,9 @@ test or helper it is seen to use changed, or when the id is of `go` or `node`.
 
 Who uses a file is searched by its name: `/<name>`, with or without extension, or the whole name alone in quotes, before a
 quote, a backtick, `?` or `#`, in any file but markdown. A use written in another way is not seen, and then the test that
-needed to repeat is taken as good: `import.meta.glob`, a path built with variables, a test that reads a whole folder. A
-file used like that must not be in `helpers`. Nor is a chain followed through a file that is neither a test nor a helper
-when what it uses is a test.
+needed to repeat is taken as good: `import.meta.glob`, a path built with variables, a test that reads a whole folder, a
+path in a comment without quotes (`@vitest-environment`), a platform suffix (`h.web.ts` imported as `./h`). A file used like
+that must not be in `helpers`.
 
 Exit codes: 0 done; 1 a check failed or something is left unsettled; 2 usage, configuration, wrong tree or branch,
 milestone not open or already closed, or forbidden variables; the signal code if a run was interrupted or exited with
