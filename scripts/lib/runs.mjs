@@ -476,6 +476,19 @@ export function unexplainedReds(records, code) {
   return records.filter(r => isRun(r) && r.ok === false && !r.dirty && r.code === code && explanationOf(records, r.id) === null)
 }
 
+// The seed a repeat of `run` needs, or null.
+const seedOwed = (run, rules) => (rules >= 2 && run.kind === 'stress' && run.seed !== undefined ? String(run.seed) : null)
+
+// `(record, id)`: does that record settle the test `id` of the red `run`? See `unresolvedReds`.
+function settledBy(run, { code, repeatTimes, rules = 1, repeatLoad = null, reusable = () => false }) {
+  const seed = seedOwed(run, rules)
+  const needsLoad = id => rules >= 3 && repeatLoad !== null && /^(?:js|playwright):/.test(id)
+  return (r, id) =>
+    r.kind === 'repeat' && r.target === id && r.ok === true && !r.dirty && new Date(r.at) > new Date(run.at) && r.times >= repeatTimes &&
+    (seed === null || String(r.seed) === seed) && (!needsLoad(id) || (r.load === repeatLoad && r.loadEnded !== true)) &&
+    (r.code === code || (rules >= 4 && reusable(r, id)))
+}
+
 // Rojos de código anterior, posteriores a `since`, que siguen sin saldar (decisión 5):
 //   - sin pruebas identificadas: no cuentan (se corrigieron cambiando el código), salvo `flaky` (solo se explica);
 //   - con más de `maxRepeatIds`: rotura en bloque, se salda con un `check` en verde posterior sobre un commit
@@ -490,7 +503,10 @@ export function unexplainedReds(records, code) {
 //   3: as 2, and with a `repeatLoad` (`closing.repeatLoad`) a red of a `js:` or `playwright:` test is settled only by
 //      a repeat made under that same load (`load === repeatLoad`) that did not lose it (`loadEnded`); `go:` and
 //      `node:` ids are unchanged.
-export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds, commands, isAncestor, rules = 1, repeatLoad = null }) {
+//   4: as 3, and a repeat on other code counts when `reusable(record, id)` says that nothing but other tests changed since
+//      (`repeatReuse`); times, seed, load, clean tree and being later than the red are asked of it all the same.
+export function unresolvedReds(records, opts) {
+  const { code, since, maxRepeatIds, commands, isAncestor, rules = 1 } = opts
   const result = []
   for (const run of records) {
     if (!isRun(run) || run.ok !== false) continue
@@ -509,12 +525,26 @@ export function unresolvedReds(records, { code, since, repeatTimes, maxRepeatIds
       if (!settled) result.push({ run, missing: [], block: true, flaky: false })
       continue
     }
-    const seed = rules >= 2 && run.kind === 'stress' && run.seed !== undefined ? String(run.seed) : null
-    const needsLoad = id => rules >= 3 && repeatLoad !== null && /^(?:js|playwright):/.test(id)
-    const missing = failures.filter(id => !records.some(r => r.kind === 'repeat' && later(r) && r.code === code && r.target === id && r.times >= repeatTimes && (seed === null || String(r.seed) === seed) && (!needsLoad(id) || (r.load === repeatLoad && r.loadEnded !== true))))
+    const seed = seedOwed(run, rules)
+    const settles = settledBy(run, opts)
+    const missing = failures.filter(id => !records.some(r => settles(r, id)))
     if (missing.length > 0) result.push({ run, missing, block: false, flaky: false, seeds: Object.fromEntries(missing.map(id => [id, seed === null ? [] : [seed]])) })
   }
   return result
+}
+
+// The repeats of earlier code that settle a red on their own (rules 4): `{ id, runId, sha }`, the most recent one for each
+// test and seed that no repeat on `code` settles.
+export function reusedRepeats(records, opts) {
+  const reused = new Map()
+  for (const { run, missing } of unresolvedReds(records, { ...opts, reusable: undefined })) {
+    const settles = settledBy(run, opts)
+    for (const id of missing) {
+      const record = records.findLast(r => settles(r, id))
+      if (record) reused.set(record.id, { id, runId: record.id, sha: record.sha })
+    }
+  }
+  return [...reused.values()]
 }
 
 // Pruebas que aún necesitan su repetición: únicas y ordenadas.

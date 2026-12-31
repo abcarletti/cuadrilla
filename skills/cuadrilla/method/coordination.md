@@ -70,16 +70,16 @@ are state of this machine, in the main worktree only and not versioned (the inst
   `versions`, `quietPatterns` (extra process patterns that must not be running during the close), `repeatLoad` (`null`, or a command that keeps the machine busy until it
   is stopped: repeats of `js` and `playwright` tests run under it, and a red of such a test is settled only by a repeat made under it; example: `"sh -c 'for i in 1 2 3 4;
   do (while :; do :; done) & done; wait'"`), `adverseClock` (`null`, or `{ command, clocks: [{ at, tz }] }` with 1 to 6 clocks, `at` an ISO date with an offset and `tz`
-  an IANA zone): the close runs `command` once per clock with `CUADRILLA_CLOCK=<at>` and `TZ=<tz>` and refuses a red one. The project reads them in its test setup
+  an IANA zone): right after the check, the close runs `command` once per clock with `CUADRILLA_CLOCK=<at>` and `TZ=<tz>` and refuses a red one. The project reads them in its test setup
   (example, Vitest, in `setupFiles`: `if (process.env.CUADRILLA_CLOCK) vi.useFakeTimers({ now: new Date(process.env.CUADRILLA_CLOCK), shouldAdvanceTime: true })`).
-- `closing.testOnly` (`null`, or `{ paths, exclude, requires, times, command }`): a file is a test if its path matches
-  one of `paths` and none of `exclude`, and its content matches (flag `m`) each `requires` value whose key matches the
-  path. When the close needs a stress, the last one on an ancestor is green and only tests changed since (outside
-  `.coordinacion/` and `docs/`), it runs `command` instead, with `{base}` (that commit), `{files}` (the changed tests
-  that still exist; write no quotes around it) and optionally `{seed}` and `{times}`, under `repeatLoad`. `{files}` are
-  not the affected tests: where a package shares helpers, `command` runs each file's whole package. That green stress
-  then stands for `stressSuites` greens; an exit of `notRunExitCodes` leaves the stress to run. A stress of the very code
-  of the close comes first, and a reopened milestone on the same code runs it again.
+- `closing.testOnly` (`null`, or `{ paths, exclude, requires, helpers, times, command }`): a file is a test if its path matches one of `paths` and none of `exclude`, and its content
+  matches (flag `m`) each `requires` value whose key matches the path. `paths` must match only files that can be run: anchor them with `$`, or a `.test.tsx.snap` counts as a test.
+  `helpers` (optional, path expressions) are files only tests use. When the close needs a stress, the last one on an ancestor is green and only tests and helpers changed since (outside
+  `.coordinacion/` and `docs/`), it runs `command` instead, with `{base}` (that commit), `{files}` (the changed tests that still exist and the ones that use a changed test or helper, also
+  through others; write no quotes around it) and optionally `{seed}` and `{times}`, under `repeatLoad`. A helper blocks it if other code names it, or it is deleted or unused; so does any `index.*` or `package.json` on the way.
+  Users are found by file name in quotes; **a use that is not seen is taken as good**: leave out of `helpers` what is read by `import.meta.glob`, a path built with variables or a whole folder.
+  Where a package shares helpers without a path (Go), `command` runs each file's whole package. That green stress then stands for `stressSuites` greens; an exit of `notRunExitCodes` leaves the
+  stress to run. A stress of the very code of the close comes first, and a reopened milestone on the same code runs it again. By the same comparison, an owed `js` or `playwright` test keeps its green repeat of an ancestor when only other tests changed (`runs.reusedRepeats`).
 - `repeat`: per runner (`go`, `js`, `node`, `playwright`), the command that repeats one test, with `{pkg}`, `{test}`,
   `{file}`, `{project}`, `{times}` and `{seed}`.
 - `tests.expectedSkips`: test file to number of expected skips (`skip-check.mjs --print` prints it).

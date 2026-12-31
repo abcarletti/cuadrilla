@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.11.0
+
+### What changes for you
+
+- **A red clock costs minutes, not hours.** The close runs `closing.adverseClock` right after the check, before the e2e, the
+  stress and the repeats.
+- **A fix that only touches tests repeats only those tests.** With `closing.testOnly`, a pending `js` or `playwright` test keeps
+  the green repeat it has on an earlier commit when only other tests changed since. Any other change makes it repeat as before:
+  product code, a lockfile, a configuration, the `repeat` templates, the test itself, or a test or helper it uses, directly or
+  through others. Seed, load and times are asked of it all the same, and `go` and `node` tests always repeat on the code of the
+  close.
+- **Test helpers no longer force the whole stress** (`closing.testOnly.helpers`, optional, empty by default). A changed helper is
+  followed to the tests that use it, also through other helpers and tests, and those run with the changed ones. It still blocks
+  when other code names it, when it is deleted or unused, and when the chain reaches an `index.*` or a `package.json`. Users are searched by the name of the file: do not list
+  as a helper what is read by `import.meta.glob`, a path built with variables or a whole folder, because that use is not seen.
+- With `closing.testOnly`, a test that uses a changed or deleted test now runs too, with or without `helpers`.
+
+### In the evidence
+
+- A close writes `redRules: 4`, `runs.reusedRepeats` and `stress.testOnly.affected`, and `evidence-check` recomputes them
+  and refuses a list that leaves out a reused repeat. Earlier closes are judged by the rules they were written under, also if
+  the project adds `helpers` later.
+
 ## 1.10.0
 
 ### What changes for you

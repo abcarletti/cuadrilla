@@ -1,6 +1,7 @@
 // Repite una prueba N veces, o las pruebas que un hito aún debe, y lo registra en la memoria de ejecuciones
 // (`<git common dir>/cuadrilla/runs.jsonl`) como una repetición. Una prueba que falló en un rojo de código anterior
-// solo se salda con una repetición en verde sobre el código del cierre (decisión 5).
+// solo se salda con una repetición en verde sobre el código del cierre (decisión 5) or, with `closing.testOnly`, on an
+// earlier commit since which only other tests changed (`repeatReuse`, `js` and `playwright` tests only).
 //
 // Uso: node .coordinacion/scripts/repeat.mjs --id <id> [--times <n>] [--seed <n>] [--command "<orden>"]
 //      node .coordinacion/scripts/repeat.mjs --pending --milestone <H#> [--list]
@@ -27,8 +28,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from './lib/config.mjs'
 import { instant, openingEntry, parseE2E } from './lib/evidence.mjs'
-import { ENV_FAULT_CODES, appendRun, cleanEnv, exitOnEnvFault, forbiddenEnvProblems, isAncestor, newRunId, pendingEntries, readEnvFiles, readRuns, runShell, runsDir, runsFile, unresolvedReds, workingState, writeRunLog } from './lib/runs.mjs'
+import { ENV_FAULT_CODES, appendRun, cleanEnv, exitOnEnvFault, forbiddenEnvProblems, isAncestor, newRunId, pendingEntries, readEnvFiles, readRuns, runShell, reusedRepeats, runsDir, runsFile, unresolvedReds, workingState, writeRunLog } from './lib/runs.mjs'
 import { readEntries, readEvidenceOf } from './lib/status-commit.mjs'
+import { repeatReuse, repeatTemplatesAt, testOnlyDiff } from './lib/tests-only.mjs'
 
 // Sin `-` al principio: un valor así llegaría al runner como una opción.
 export const SAFE_VALUE = /^(?!-)[A-Za-z0-9@._\/-]+$/
@@ -332,6 +334,14 @@ async function repeatId(args, top, config) {
   process.exit(counted ? 0 : 1)
 }
 
+// Which green repeats of earlier commits still hold at `headSha` (`repeatReuse`), read from the repository at `top`.
+export function reuseAt(top, config, headSha) {
+  const cfg = config.closing.testOnly
+  return repeatReuse({ cfg, headSha, isAncestor: (a, b) => isAncestor(a, b, top), repeatAt: sha => repeatTemplatesAt(sha, top), diff: base => testOnlyDiff({ base, head: headSha, cwd: top, cfg }) })
+}
+
+export const reusedLine = (id, runId, sha) => `${id}: reusing the green repeat ${runId} of ${sha.slice(0, 7)}, only other tests changed since`
+
 async function repeatPending(args, top, config) {
   let since
   try {
@@ -343,11 +353,12 @@ async function repeatPending(args, top, config) {
   const { repeatTimes, maxRepeatIds } = config.closing
   const { records } = readRuns(runsFile(top))
   const state = workingState(top)
-  const ropts = { code: state.code, since, repeatTimes, maxRepeatIds, commands: config.commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 3, repeatLoad: config.closing.repeatLoad }
+  const ropts = { code: state.code, since, repeatTimes, maxRepeatIds, commands: config.commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 4, repeatLoad: config.closing.repeatLoad, reusable: reuseAt(top, config, state.sha) }
   const reds = unresolvedReds(records, ropts)
   const ids = pendingEntries(records, ropts)
   const others = reds.filter(r => r.block || r.flaky)
   console.log(`repeat: desde la apertura de ${args.milestone} (${since.toISOString()}), código ${state.sha.slice(0, 7)}:`)
+  for (const { id, runId, sha } of reusedRepeats(records, ropts)) console.log(`  ${reusedLine(id, runId, sha)}`)
   if (ids.length === 0 && others.length === 0) console.log('  no queda nada pendiente')
   for (const { id, seed } of ids) console.log(`  ${id}${seed === null ? '' : ` (seed ${seed})`}`)
   for (const { run, block } of others) {

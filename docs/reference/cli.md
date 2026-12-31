@@ -78,9 +78,9 @@ Installed: `.coordinacion/scripts/`.
 node .coordinacion/scripts/close-milestone.mjs --milestone <H>
 ```
 
-Closes a milestone: runs the closing gates and checks in order (clean, skipped tests, check, full e2e, stress up to
-`closing.minGreenRuns` greens (without stress, the check up to `closing.minGreenChecks`), repetitions of pending tests, `closing.adverseClock`, quiet check), records each run,
-and only if everything passes commits the v2 evidence and the `CERRADO` line of `estado.md`. A recorded e2e or stress is
+Closes a milestone: runs the closing gates and checks in order (clean, skipped tests, check, `closing.adverseClock`,
+full e2e, stress up to `closing.minGreenRuns` greens (without stress, the check up to `closing.minGreenChecks`),
+repetitions of pending tests, quiet check), records each run, and only if everything passes commits the v2 evidence and the `CERRADO` line of `estado.md`. A recorded e2e or stress is
 reused instead of run again if it is green, clean, neither flaky nor suspect, of the configured command, on the exact
 code of the close, not from before the opening and not cited by an earlier close of the same milestone (another
 milestone's close does not count). With a stress to reuse, only the runs missing for the minimum are launched, maybe
@@ -88,10 +88,24 @@ none; the evidence lists the reused ids in `stress.reused`, and `stress.runs` co
 every clean green on that code, reusable or not; the reuse conditions only decide whether at least one run is needed.
 Run it in the main tree, clean and on the base branch, with the milestone open.
 
-With `closing.testOnly`, when no stress of the code of the close can be reused and only test files changed since the last
-green stress of an ancestor, its command repeats those files (`test-only`) in place of the stress; the evidence says
-`stress.reusedFrom` and `stress.testOnly`. A red one stops the close; one that exits with a `closing.notRunExitCodes`
-code is not recorded and the stress runs.
+With `closing.testOnly`, when no stress of the code of the close can be reused and only tests, or files of its `helpers`,
+changed since the last green stress of an ancestor, its command repeats (`test-only`) the changed tests and the affected
+ones, those that use a changed or deleted test or a changed helper, directly or through other tests and helpers, in place
+of the stress; the evidence says `stress.reusedFrom` and `stress.testOnly` (`files`, `affected`). A red one stops the
+close; one that exits with a `closing.notRunExitCodes` code is not recorded and the stress runs.
+
+By the same comparison, a pending `js` or `playwright` test does not repeat when a green repetition on an ancestor would
+settle it and only other tests changed since, with the same `repeat` templates; the evidence lists it in
+`runs.reusedRepeats`, and `evidence-check.mjs` compares again. It repeats when other code changed, when the test or a
+test or helper it is seen to use changed, or when the id is of `go` or `node`.
+
+Who uses a file is searched by its name: `/<name>`, with or without extension, or the whole name alone in quotes, before a
+quote, a backtick, `?` or `#`, in any file but markdown. A use written in another way is not seen, and then the test that
+needed to repeat is taken as good: `import.meta.glob`, a path built with variables, a test that reads a whole folder, a
+path in a comment without quotes (`@vitest-environment`), a platform suffix (`h.web.ts` imported as `./h`). A file used like
+that must not be in `helpers`. A comment that names a file counts as a use, and only costs repeating more. The whole stress
+runs, and everything repeats, when the chain reaches an `index.*` or a `package.json`: who imports the folder or the package
+cannot be searched by name.
 
 Exit codes: 0 done; 1 a check failed or something is left unsettled; 2 usage, configuration, wrong tree or branch,
 milestone not open or already closed, or forbidden variables; the signal code if a run was interrupted or exited with
@@ -324,7 +338,8 @@ node .coordinacion/scripts/repeat.mjs --pending --milestone <H> [--list]
 ```
 
 Repeats a test N times, or the tests a milestone still owes, and records it as a repetition in the run memory. A red is
-settled only by a green repetition on the closing code (with `closing.repeatLoad` for `js` and `playwright` ids). The
+settled only by a green repetition on the closing code (with `closing.repeatLoad` for `js` and `playwright` ids), or on
+an ancestor when `closing.testOnly` shows that only other tests changed since (see `close-milestone.mjs`). The
 command comes from the `repeat.<runner>` template of `cuadrilla.json`; `--command` is accepted only when the runner
 has no template. `--seed` fills `{seed}`; `--list` with `--pending` only lists.
 

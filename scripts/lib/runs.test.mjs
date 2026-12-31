@@ -21,6 +21,7 @@ import {
   pendingIds,
   playwrightRetried,
   readRuns,
+  reusedRepeats,
   runAndRecord,
   runShell,
   runsDir,
@@ -30,6 +31,7 @@ import {
   workingState,
   writeRunLog,
 } from './runs.mjs'
+import { repeatReuse, repeatTemplatesAt, testOnlyDiff } from './tests-only.mjs'
 
 const gitEnv = {
   ...process.env,
@@ -530,3 +532,83 @@ test('a check-task is only compared with the greens of its own scope', async t =
   const { record } = await runAndRecord({ kind: 'check-task', command, cwd: dir, env: process.env, root: dir, closing })
   assert.equal(record.suspect, undefined)
 })
+
+// ---- rules 4: a repeat of an earlier commit when only other tests changed ----
+
+const REUSE_CFG = {
+  paths: ['\\.test\\.tsx?$', '\\.spec\\.ts$'], exclude: [], helpers: ['^src/test/'], requires: {}, times: 2, command: 'run {base} {files}',
+}
+const REUSE_CONFIG = '.coordinacion/cuadrilla.json'
+const REUSE_ID = 'js:web:src/a.test.tsx'
+
+// A stress red on a first commit, its green repeat on `earlier`, and then `changes` up to the head: is the repeat still owed?
+function owedAfter(t, changes, { id = REUSE_ID, cfg = REUSE_CFG, over = {}, rules = 4, unrelated = false } = {}) {
+  const { dir, git, write } = repo(t)
+  const commit = message => {
+    git('add', '-A')
+    git('commit', '-q', '-m', message)
+    return git('rev-parse', 'HEAD').trim()
+  }
+  const files = { 'src/a.test.tsx': "import '@/test/leaving'\n", 'src/b.test.tsx': 'b\n', 'src/c.test.tsx': "import '@/test/other'\n", 'src/test/leaving.ts': 'x\n', 'src/test/other.ts': 'x\n', 'src/app.tsx': 'x\n', 'pnpm-lock.yaml': 'x\n', [REUSE_CONFIG]: '{"repeat":{"js":"one"}}\n' }
+  for (const [file, text] of Object.entries(files)) write(file, text)
+  const earlier = commit('test: earlier')
+  if (unrelated) {
+    git('checkout', '-q', '--orphan', 'elsewhere')
+    git('commit', '-q', '-m', 'test: unrelated')
+  }
+  for (const [file, text] of Object.entries(changes)) {
+    if (text === null) fs.rmSync(path.join(dir, file))
+    else write(file, text)
+  }
+  const head = commit('test: head')
+  const load = 'sleep 600'
+  const red = rec({ id: 'R', kind: 'stress', command: 's', ok: false, code: 'older', sha: earlier, at: T1, failures: [id], seed: '7' })
+  const green = repeat({ id: 'G', target: id, sha: earlier, code: codeHash(earlier, dir), load, seed: '7', ...over })
+  const ancestor = (a, b) => isAncestor(a, b, dir)
+  const reusable = repeatReuse({ cfg, headSha: head, isAncestor: ancestor, repeatAt: sha => repeatTemplatesAt(sha, dir), diff: base => testOnlyDiff({ base, head, cwd: dir, cfg }) })
+  const o = { ...opts, code: codeHash(head, dir), isAncestor: ancestor, rules, repeatLoad: load, reusable }
+  const missing = unresolvedReds([red, green], o).flatMap(r => r.missing)
+  assert.deepEqual(reusedRepeats([red, green], o), missing.length > 0 ? [] : [{ id, runId: 'G', sha: earlier }])
+  return missing.length > 0
+}
+const OTHER_TEST = { 'src/b.test.tsx': 'changed\n' }
+
+test('rules 4: a repeat of an ancestor settles the red when only another test, or a helper of others, changed', t => {
+  assert.equal(owedAfter(t, OTHER_TEST), false)
+  assert.equal(owedAfter(t, { 'src/test/other.ts': 'changed\n' }), false)
+  assert.equal(owedAfter(t, { 'src/b.test.tsx': null }), false)
+  assert.equal(owedAfter(t, OTHER_TEST, { id: 'playwright:web:mobile:e2e/x.spec.ts' }), false)
+})
+
+test('rules 4: of several repeats that settle a red, the most recent one is reused', () => {
+  const red = rec({ id: 'R', ok: false, code: 'older', at: T1, failures: [REUSE_ID] })
+  const greens = ['G1', 'G2'].map(id => repeat({ id, target: REUSE_ID, code: id, sha: `sha-${id}` }))
+  const reused = reusedRepeats([red, ...greens], { ...opts, rules: 4, reusable: () => true })
+  assert.deepEqual(reused, [{ id: REUSE_ID, runId: 'G2', sha: 'sha-G2' }])
+})
+
+for (const [name, changes, options] of [
+  ['product code changed', { 'src/app.tsx': 'changed\n' }],
+  ['product code changed besides another test', { ...OTHER_TEST, 'src/app.tsx': 'changed\n' }],
+  ['the lockfile changed', { 'pnpm-lock.yaml': 'changed\n' }],
+  ['a configuration changed', { 'vitest.config.ts': 'changed\n' }],
+  ['the repeat template changed', { ...OTHER_TEST, [REUSE_CONFIG]: '{"repeat":{"js":"two"}}\n' }],
+  ['the cuadrilla.json cannot be read', { ...OTHER_TEST, [REUSE_CONFIG]: '{' }],
+  ['the commit is not an ancestor', OTHER_TEST, { unrelated: true }],
+  ['it ran on a dirty tree', OTHER_TEST, { over: { dirty: true } }],
+  ['it has another seed', OTHER_TEST, { over: { seed: '8' } }],
+  ['it ran under another load', OTHER_TEST, { over: { load: 'other' } }],
+  ['its load ended early', OTHER_TEST, { over: { loadEnded: true } }],
+  ['it repeated fewer times', OTHER_TEST, { over: { times: 49, passes: 49 } }],
+  ['it was red', OTHER_TEST, { over: { ok: false, passes: 3 } }],
+  ['it is earlier than the red', OTHER_TEST, { over: { at: '2026-11-10T09:00:00.000Z' } }],
+  ['it is a go test', OTHER_TEST, { id: 'go:pkg:TestA' }],
+  ['it is a node test', OTHER_TEST, { id: 'node:scripts/a.test.mjs' }],
+  ['closing.testOnly is null', OTHER_TEST, { cfg: null }],
+  ['the test itself changed', { 'src/a.test.tsx': 'changed\n' }],
+  ['the test itself was deleted', { 'src/a.test.tsx': null }],
+  ['its helper changed', { 'src/test/leaving.ts': 'changed\n' }],
+  ['the close is under rules 3', OTHER_TEST, { rules: 3 }],
+]) {
+  test(`rules 4: the test still repeats when ${name}`, t => assert.equal(owedAfter(t, changes, options), true))
+}
