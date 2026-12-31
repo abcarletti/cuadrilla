@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { expandTestOnly, isTestFile, reusableStress, testOnlyDiff } from './tests-only.mjs'
+import { expandTestOnly, isTestFile, repeatReuse, repeatTemplatesAt, reusableStress, testOnlyDiff } from './tests-only.mjs'
 import { quietGit } from './test-git-env.mjs'
 
 const cfg = {
@@ -36,7 +36,7 @@ function repo(t) {
     git('commit', '-q', '--allow-empty', '-m', 'c')
     return git('rev-parse', 'HEAD').trim()
   }
-  const diff = (base, head) => testOnlyDiff({ base, head, cwd: dir, cfg })
+  const diff = (base, head, over = {}) => testOnlyDiff({ base, head, cwd: dir, cfg: { ...cfg, ...over } })
   return { dir, git, commit, diff }
 }
 
@@ -53,19 +53,19 @@ test('testOnlyDiff separates tests, deleted tests and blockers, without the exem
   const { commit, diff } = repo(t)
   const base = commit({ 'x_test.go': GO, 'gone_test.go': GO, 'helper_gone_test.go': 'package x\n' })
   const head = commit({ 'x_test.go': `${GO}// more\n`, 'gone_test.go': null, 'helper_gone_test.go': null, 'a.tsx': 'x', '.coordinacion/a.md': 'x', 'docs/b.md': 'x' })
-  assert.deepEqual(diff(base, head), { files: ['x_test.go'], deleted: ['gone_test.go'], blockers: ['a.tsx', 'helper_gone_test.go'] })
+  assert.deepEqual(diff(base, head), { files: ['x_test.go'], deleted: ['gone_test.go'], affected: [], blockers: ['a.tsx', 'helper_gone_test.go'] })
 })
 
 test('a rename is a deletion and an addition', t => {
   const { commit, diff } = repo(t)
   const base = commit({ 'x_test.go': GO })
   const head = commit({ 'x_test.go': null, 'y_test.go': GO })
-  assert.deepEqual(diff(base, head), { files: ['y_test.go'], deleted: ['x_test.go'], blockers: [] })
+  assert.deepEqual(diff(base, head), { files: ['y_test.go'], deleted: ['x_test.go'], affected: [], blockers: [] })
 })
 
 test('reusableStress takes the most recent stress of the command on an ancestor, only if it is green', () => {
   const record = (id, over = {}) => ({ id, kind: 'stress', command: 's', sha: id, at: `2026-11-17T10:0${id.slice(1)}:00.000Z`, ok: true, dirty: false, flaky: false, ...over })
-  const tests = { files: ['x_test.go'], deleted: [], blockers: [] }
+  const tests = { files: ['x_test.go'], deleted: [], affected: [], blockers: [] }
   const find = (records, over = {}) => reusableStress(records, { headSha: 'head', command: 's', isAncestor: () => true, diff: () => tests, ...over })?.id ?? null
   assert.equal(find([record('r1'), record('r2')]), 'r2')
   assert.equal(find([record('r2'), record('r1')]), 'r2')
@@ -77,8 +77,9 @@ test('reusableStress takes the most recent stress of the command on an ancestor,
   assert.equal(find([record('r1', { command: 'other' })]), null)
   assert.equal(find([record('r1', { kind: 'check' })]), null)
   assert.equal(find([record('r1')], { diff: () => ({ ...tests, blockers: ['x.go'] }) }), null)
-  assert.equal(find([record('r1')], { diff: () => ({ files: [], deleted: [], blockers: [] }) }), null)
-  assert.equal(find([record('r1')], { diff: () => ({ files: [], deleted: ['y_test.go'], blockers: [] }) }), 'r1')
+  assert.equal(find([record('r1')], { diff: () => ({ files: [], deleted: [], affected: [], blockers: [] }) }), null)
+  assert.equal(find([record('r1')], { diff: () => ({ files: [], deleted: ['y_test.go'], affected: [], blockers: [] }) }), 'r1')
+  assert.equal(find([record('r1')], { diff: () => ({ files: [], deleted: [], affected: ['z_test.go'], blockers: [] }) }), 'r1')
 })
 
 test('expandTestOnly fills the placeholders, quotes the files and leaves shell text alone', () => {
@@ -97,4 +98,102 @@ test('a submodule that moves is a blocker even when git is told to ignore it', t
   const base = gitlink('1'.repeat(40))
   git('config', 'diff.ignoreSubmodules', 'all')
   assert.deepEqual(diff(base, gitlink('2'.repeat(40))).blockers, ['sub'])
+})
+
+// ---- closing.testOnly.helpers ----
+
+const helpers = ['^src/test/(?!.*\\.test\\.)[^/]+\\.tsx?$']
+const HELPER = 'export const leave = 1\n'
+const uses = name => `import { leave } from '${name}'\n`
+const WEB = {
+  'src/test/leaving.ts': HELPER,
+  'src/a.test.tsx': uses('@/test/leaving'),
+  'src/b.test.tsx': uses('./test/leaving.ts').replaceAll("'", '"'),
+  'src/c.test.tsx': uses('./test/other'),
+}
+// `files` on a first commit, `changes` on a second one, and what the diff says with those helpers.
+function helperDiff(t, files, changes, over = { helpers }) {
+  const { commit, diff } = repo(t)
+  const base = commit({ ...WEB, ...files })
+  return diff(base, commit(changes), over)
+}
+const TOUCHED = { 'src/test/leaving.ts': `${HELPER}// more\n` }
+
+test('a changed helper gives the tests that use it, with either quote and with or without extension', t => {
+  assert.deepEqual(helperDiff(t, {}, TOUCHED), { files: [], deleted: [], affected: ['src/a.test.tsx', 'src/b.test.tsx'], blockers: [] })
+})
+
+test('affected leaves out the tests that changed themselves', t => {
+  const { files, affected } = helperDiff(t, {}, { ...TOUCHED, 'src/a.test.tsx': `${uses('@/test/leaving')}// more\n` })
+  assert.deepEqual([files, affected], [['src/a.test.tsx'], ['src/b.test.tsx']])
+})
+
+test('a helper is followed through another helper, also in a cycle', t => {
+  const through = { 'src/test/board.ts': uses('./leaving'), 'src/d.test.tsx': uses('./test/board') }
+  assert.deepEqual(helperDiff(t, through, TOUCHED), { files: [], deleted: [], affected: ['src/a.test.tsx', 'src/b.test.tsx', 'src/d.test.tsx'], blockers: [] })
+  const cycle = { ...TOUCHED, 'src/test/leaving.ts': uses('./board') }
+  assert.deepEqual(helperDiff(t, through, cycle).affected, ['src/a.test.tsx', 'src/b.test.tsx', 'src/d.test.tsx'])
+})
+
+test('a helper blocks when other code names it, directly or through a helper, and when it is deleted, an index or unused', t => {
+  const blocked = (files, changes) => helperDiff(t, files, changes).blockers.map(b => b.split(' ')[0])
+  assert.deepEqual(blocked({ 'src/app.tsx': uses('./test/leaving') }, TOUCHED), ['src/test/leaving.ts'])
+  assert.deepEqual(blocked({ 'vitest.config.ts': "setupFiles: ['./src/test/leaving.ts']\n" }, TOUCHED), ['src/test/leaving.ts'])
+  assert.deepEqual(blocked({ 'src/test/board.ts': uses('./leaving'), 'src/app.tsx': uses('./test/board') }, TOUCHED), ['src/test/leaving.ts'])
+  assert.deepEqual(blocked({}, { 'src/test/leaving.ts': null }), ['src/test/leaving.ts'])
+  assert.deepEqual(blocked({ 'src/test/index.ts': HELPER, 'src/d.test.tsx': uses('./test/index') }, { 'src/test/index.ts': `${HELPER}//\n` }), ['src/test/index.ts'])
+  assert.deepEqual(blocked({ 'src/test/index.ts': uses('./leaving'), 'src/d.test.tsx': uses('./test/index') }, TOUCHED), ['src/test/leaving.ts'])
+  assert.deepEqual(blocked({}, { 'src/test/lonely.ts': HELPER }), ['src/test/lonely.ts'])
+  assert.deepEqual(blocked({}, { 'src/test/one.ts': uses('./two'), 'src/test/two.ts': uses('./one') }), ['src/test/one.ts', 'src/test/two.ts'])
+})
+
+test('the exempt folders, a backtick and a name that only looks alike are not users of a helper', t => {
+  const files = { 'docs/tests.md': "Use '@/test/leaving'.\n", '.coordinacion/x.md': "'@/test/leaving'\n", 'README.md': 'See `src/test/leaving.ts`.\n', 'src/app.tsx': `${uses('./test/leaving-home')}${uses('./early-leaving')}` }
+  assert.deepEqual(helperDiff(t, files, TOUCHED).blockers, [])
+})
+
+test('the name of a helper is text, not an expression', t => {
+  const files = { 'src/test/a.b$c+(d).ts': HELPER, 'src/d.test.tsx': uses('./test/a.b$c+(d)'), 'src/app.tsx': uses('./test/aXb$c+(d)') }
+  assert.deepEqual(helperDiff(t, files, { 'src/test/a.b$c+(d).ts': `${HELPER}//\n` }), { files: [], deleted: [], affected: ['src/d.test.tsx'], blockers: [] })
+})
+
+test('a test imported by another test puts it in affected, with or without helpers; other users of a test do not block', t => {
+  const files = { 'src/d.test.tsx': uses('./c.test'), 'src/app.tsx': uses('./c.test') }
+  const changes = { 'src/c.test.tsx': '// more\n' }
+  const expected = { files: ['src/c.test.tsx'], deleted: [], affected: ['src/d.test.tsx'], blockers: [] }
+  assert.deepEqual(helperDiff(t, files, changes), expected)
+  assert.deepEqual(helperDiff(t, files, changes, {}), expected)
+})
+
+test('without helpers a changed helper blocks, as before', t => {
+  for (const over of [{}, { helpers: [] }]) assert.deepEqual(helperDiff(t, {}, TOUCHED, over), { files: [], deleted: [], affected: [], blockers: ['src/test/leaving.ts'] })
+})
+
+test('the users are searched in the whole commit, whatever the folder it runs from', t => {
+  const { dir, commit } = repo(t)
+  const base = commit(WEB)
+  const head = commit(TOUCHED)
+  commit({ 'src/a.test.tsx': null })
+  assert.deepEqual(testOnlyDiff({ base, head, cwd: path.join(dir, 'src/test'), cfg: { ...cfg, helpers } }).affected, ['src/a.test.tsx', 'src/b.test.tsx'])
+})
+
+// ---- repeatReuse ----
+
+test('repeatReuse asks for the diff of a commit once, and a diff that cannot be read is not reusable', () => {
+  let asked = 0
+  const reuse = diff => repeatReuse({ cfg, headSha: 'head', isAncestor: () => true, repeatAt: () => ({ js: 'x' }), diff })
+  const once = reuse(() => { asked++; return { files: [], deleted: [], affected: [], blockers: [] } })
+  assert.equal(once({ sha: 'a' }, 'js:web:src/a.test.tsx'), true)
+  assert.equal(once({ sha: 'a' }, 'js:web:src/b.test.tsx'), true)
+  assert.equal(asked, 1)
+  assert.equal(reuse(() => { throw new Error('bad object') })({ sha: 'a' }, 'js:web:src/a.test.tsx'), false)
+})
+
+test('repeatTemplatesAt reads the repeat key of a commit, and null when it cannot', t => {
+  const { dir, commit } = repo(t)
+  const none = commit({ a: 'x' })
+  const some = commit({ '.coordinacion/cuadrilla.json': JSON.stringify({ repeat: { js: 'x' } }) })
+  const without = commit({ '.coordinacion/cuadrilla.json': '{}' })
+  const bad = commit({ '.coordinacion/cuadrilla.json': '{' })
+  assert.deepEqual([none, some, without, bad].map(sha => repeatTemplatesAt(sha, dir)), [null, { js: 'x' }, {}, null])
 })

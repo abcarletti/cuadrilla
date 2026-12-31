@@ -66,13 +66,15 @@ function validateAdverseClock(value) {
 }
 
 // `closing.testOnly`: null, or what tells a diff of tests only and the command that replaces the stress for it.
+// Returns it with `helpers` filled in.
 function validateTestOnly(value) {
-  if (value === null) return
+  if (value === null) return null
   const where = 'closing.testOnly'
-  const keys = ['paths', 'exclude', 'requires', 'times', 'command']
+  const keys = ['paths', 'exclude', 'helpers', 'requires', 'times', 'command']
   if (!isPlainObject(value)) throw invalid(`${where} must be null or { ${keys.join(', ')} }`)
   for (const key of Object.keys(value)) if (!keys.includes(key)) throw invalid(`${where}.${key} does not exist (only ${keys.join(', ')})`)
-  for (const key of ['paths', 'exclude']) {
+  value = { ...value, helpers: value.helpers === undefined ? [] : value.helpers }
+  for (const key of ['paths', 'exclude', 'helpers']) {
     if (!Array.isArray(value[key])) throw invalid(`${where}.${key} must be a list of regular expressions`)
     value[key].forEach((source, i) => checkRegex(source, `${where}.${key}[${i}]`))
   }
@@ -87,6 +89,7 @@ function validateTestOnly(value) {
   if (hasShellLookalike(value.command)) throw invalid(`${where}.command: write {base} and {files}, not \${base} or \${files} (a shell parameter would stay empty)`)
   for (const name of ['{base}', '{files}']) if (!value.command.includes(name)) throw invalid(`${where}.command must have ${name}`)
   if (quotesFiles(value.command)) throw invalid(`${where}.command: write {files} outside quotes, with none next to it (each file is already quoted)`)
+  return value
 }
 
 // Completa y valida `closing`: un objeto parcial se rellena clave a clave.
@@ -129,7 +132,7 @@ function validateClosing(closing) {
   if (merged.repeatLoad !== null && !isCommand(merged.repeatLoad)) throw invalid('closing.repeatLoad must be null or a non-empty command')
   if (merged.maxLoad !== null && !(typeof merged.maxLoad === 'number' && Number.isFinite(merged.maxLoad) && merged.maxLoad > 0)) throw invalid('closing.maxLoad must be null or a number greater than 0 (load per core)')
   validateAdverseClock(merged.adverseClock)
-  validateTestOnly(merged.testOnly)
+  merged.testOnly = validateTestOnly(merged.testOnly)
   if (!isPlainObject(merged.versions) || !Object.entries(merged.versions).every(([k, v]) => /^[a-z0-9-]+$/.test(k) && isCommand(v))) {
     throw invalid('closing.versions debe ser un objeto de nombres (a-z, 0-9, -) a comandos no vacíos')
   }

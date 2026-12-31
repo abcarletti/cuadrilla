@@ -338,11 +338,15 @@ test('commands.e2eTask accepts other braces: shell parameters and awk blocks', t
 test('closing.testOnly is null or a complete object, and a bad one is named', () => {
   const good = { paths: ['_test\\.go$'], exclude: [], requires: { '_test\\.go$': '^func Test' }, times: 2, command: 'run {base} {files} {seed} {times}' }
   const check = testOnly => validateConfig({ ...valid, closing: { testOnly } })
-  assert.deepEqual(check(good).closing.testOnly, good)
+  assert.deepEqual(check(good).closing.testOnly, { ...good, helpers: [] })
+  assert.deepEqual(check({ ...good, helpers: ['^src/test/'] }).closing.testOnly.helpers, ['^src/test/'])
   const bad = [
     [{ ...good, paths: [] }, /testOnly\.paths/],
     [{ ...good, paths: ['('] }, /testOnly\.paths\[0\]/],
     [{ ...good, exclude: ['('] }, /testOnly\.exclude\[0\]/],
+    [{ ...good, helpers: ['('] }, /testOnly\.helpers\[0\]/],
+    [{ ...good, helpers: 'x' }, /testOnly\.helpers must be a list/],
+    [{ ...good, helpers: null }, /testOnly\.helpers must be a list/],
     [{ ...good, requires: { '(': 'x' } }, /testOnly\.requires/],
     [{ ...good, requires: { x: '(' } }, /testOnly\.requires\["x"\]/],
     [{ ...good, times: 0 }, /testOnly\.times/],

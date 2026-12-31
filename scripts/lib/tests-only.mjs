@@ -1,6 +1,8 @@
 // A diff that changes only test files (`closing.testOnly`): instead of the whole stress, the close repeats the changed
 // tests when a green stress of an earlier commit covers everything else.
 import { spawnSync } from 'node:child_process'
+import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { shellQuote } from './e2e-task.mjs'
 import { isCodePath } from './evidence.mjs'
 
@@ -18,23 +20,73 @@ function git(cwd, args) {
   return result.stdout
 }
 
-// What changes between two commits, outside `.coordinacion/` and `docs/`: the test files that stay, the deleted ones
-// (they cannot be run) and everything else, which blocks. A rename is a deletion and an addition.
+// The text of `file` in a commit, or null if it cannot be read.
+function textAt(sha, file, cwd) {
+  const shown = spawnSync('git', ['show', `${sha}:${file}`], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
+  return shown.status === 0 ? shown.stdout : null
+}
+
+// The code files of commit `head` that name `file`, itself apart: a quoted path ending in `/<name>`, with or without an
+// extension. A backtick does not count, because that is how documents name a file.
+function usersOf(file, head, cwd) {
+  const name = path.posix.basename(file).replace(/\.[^.]+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = `['"][^'"]*/${name}(\\.[A-Za-z0-9]+)?['"]`
+  const result = spawnSync('git', ['grep', '-lzE', '--full-name', '--no-color', '--no-recurse-submodules', '-e', pattern, head, '--', ':/'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
+  // 1 without a message is «no match».
+  if (result.status !== 0 && !(result.status === 1 && result.stderr === '')) throw new Error(`git grep ${pattern} failed: ${result.stderr.trim()}`)
+  return result.stdout.split('\0').filter(Boolean).map(found => found.slice(head.length + 1)).filter(found => found !== file && isCodePath(found))
+}
+
+// What changes between two commits, outside `.coordinacion/` and `docs/`: the test files that stay (`files`), the deleted
+// ones (they cannot be run), the unchanged tests that use a changed test or helper (`affected`) and everything else, which
+// blocks. A rename is a deletion and an addition. A changed file of `helpers` does not block when all that uses it,
+// directly or through other helpers, is tests; it does when it is deleted, no test uses it, or an `index.*` is on the way
+// (it is imported by its folder, so its users cannot be searched by name).
 export function testOnlyDiff({ base, head, cwd, cfg }) {
   const fields = git(cwd, ['diff', '--name-status', '--no-renames', '--ignore-submodules=none', '-z', base, head]).split('\0')
   const files = []
   const deleted = []
   const blockers = []
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [status, path] = [fields[i], fields[i + 1]]
-    if (!isCodePath(path)) continue
-    const gone = status === 'D'
-    const shown = spawnSync('git', ['show', `${gone ? base : head}:${path}`], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
-    if (shown.status !== 0 || !isTestFile(path, shown.stdout, cfg)) blockers.push(path)
-    else if (gone) deleted.push(path)
-    else files.push(path)
+  const affected = new Set()
+  const isHelper = file => (cfg.helpers ?? []).some(source => matches(source, file))
+  const isTest = file => {
+    const text = textAt(head, file, cwd)
+    return text !== null && isTestFile(file, text, cfg)
   }
-  return { files, deleted, blockers }
+  // Why the helper `changed` blocks, or null once its tests are in `affected`.
+  const followHelper = changed => {
+    const tests = []
+    const seen = new Set([changed])
+    // A Set visits what is added while it is walked.
+    for (const helper of seen) {
+      if (path.posix.basename(helper).startsWith('index.')) return `${helper} is an index`
+      const users = usersOf(helper, head, cwd)
+      if (users.length === 0) return `nothing uses ${helper}`
+      for (const user of users) {
+        if (isTest(user)) tests.push(user)
+        else if (isHelper(user)) seen.add(user)
+        else return `${user} uses ${helper}`
+      }
+    }
+    if (tests.length === 0) return `no test uses ${changed}`
+    for (const test of tests) affected.add(test)
+    return null
+  }
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [status, file] = [fields[i], fields[i + 1]]
+    if (!isCodePath(file)) continue
+    const gone = status === 'D'
+    const text = textAt(gone ? base : head, file, cwd)
+    if (text !== null && isTestFile(file, text, cfg)) {
+      if (gone) deleted.push(file)
+      else files.push(file)
+      continue
+    }
+    const why = text !== null && !gone && isHelper(file) ? followHelper(file) : ''
+    if (why !== null) blockers.push(why === '' ? file : `${file} (${why})`)
+  }
+  for (const file of files) for (const user of usersOf(file, head, cwd)) if (isTest(user)) affected.add(user)
+  return { files, deleted, affected: [...affected].filter(file => !files.includes(file)).sort(), blockers }
 }
 
 // The most recent clean `stress` of `command` on an ancestor of `headSha`, with its diff; `reason` says why it cannot be
@@ -48,11 +100,47 @@ export function findReusableStress(records, { headSha, command, isAncestor, diff
   if (record.ok !== true || record.flaky === true || record.suspect === true) return { record: null, reason: `the last stress (${record.id}) is not green` }
   const changes = diff(record.sha)
   if (changes.blockers.length > 0) return { record: null, reason: `since the stress ${record.id} these are not test files: ${changes.blockers.join(', ')}` }
-  if (changes.files.length === 0 && changes.deleted.length === 0) return { record: null, reason: `no test file changed since the stress ${record.id}` }
+  if (changes.files.length === 0 && changes.affected.length === 0 && changes.deleted.length === 0) return { record: null, reason: `no test file changed since the stress ${record.id}` }
   return { record, reason: null, ...changes }
 }
 
 export const reusableStress = (records, options) => findReusableStress(records, options).record
+
+// The `repeat` templates of the cuadrilla.json of a commit, or null if it cannot be read.
+export function repeatTemplatesAt(sha, cwd) {
+  try {
+    return JSON.parse(textAt(sha, '.coordinacion/cuadrilla.json', cwd)).repeat ?? {}
+  } catch {
+    return null
+  }
+}
+
+// Does a green repeat of an earlier commit still hold for the test `id` at `headSha`? Returns `reusable(record, id)`: true
+// only when nothing but other tests changed since. Whatever is not known makes the test repeat. Only `js` and `playwright`:
+// the tests of a Go package share helpers and state, and a `node` test can test the repository itself.
+//   cfg            `closing.testOnly`, or null.
+//   repeatAt(sha)  the `repeat` templates of that commit, or null; `diff(sha)`, `testOnlyDiff` from it to `headSha`.
+export function repeatReuse({ cfg, headSha, isAncestor, repeatAt, diff }) {
+  const held = new Map()
+  // The files whose tests have to repeat since that commit, or null when all of them do.
+  const changedSince = sha => {
+    if (!isAncestor(sha, headSha)) return null
+    const templates = repeatAt(sha)
+    if (templates === null || !isDeepStrictEqual(templates, repeatAt(headSha))) return null
+    try {
+      const { files, deleted, affected, blockers } = diff(sha)
+      return blockers.length > 0 ? null : [...files, ...deleted, ...affected]
+    } catch {
+      return null
+    }
+  }
+  return (record, id) => {
+    if (cfg === null || !/^(?:js|playwright):/.test(id)) return false
+    if (!held.has(record.sha)) held.set(record.sha, changedSince(record.sha))
+    const changed = held.get(record.sha)
+    return changed !== null && !changed.some(file => id.includes(path.posix.basename(file)))
+  }
+}
 
 const PLACEHOLDER = /(?<!\$)\{(base|files|seed|times)\}/g
 
