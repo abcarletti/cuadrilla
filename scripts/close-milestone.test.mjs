@@ -1336,10 +1336,11 @@ test('product code, the test itself or no closing.testOnly.helpers: the owed tes
   }
 })
 
-test('a test that uses what changed through another file runs and repeats at the close', t => {
+test('a test that uses what changed through another file, or by its name in path.join, runs and repeats at the close', t => {
   const cases = [
     [{ 'src/test/board.ts': "import '../b.test'\n", 'src/a.test.ts': "import './test/board'\n" }, { 'src/b.test.ts': 'two\n' }, 'src/b.test.ts src/a.test.ts'],
     [{ 'src/a.test.ts': "import './b.test'\n" }, { 'src/test/leaving.ts': 'two\n' }, 'src/a.test.ts src/b.test.ts'],
+    [{ 'src/a.test.ts': "read(path.join(dir, 'test', 'leaving.ts'))\n" }, { 'src/test/leaving.ts': 'two\n' }, 'src/a.test.ts src/b.test.ts'],
   ]
   for (const [files, changes, ran] of cases) {
     const { dir, git, launched } = reuseRepo(t, changes, {}, files)

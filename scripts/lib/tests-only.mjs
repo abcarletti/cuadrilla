@@ -26,15 +26,18 @@ function textAt(sha, file, cwd) {
   return shown.status === 0 ? shown.stdout : null
 }
 
-// The code files of commit `head` that name `file`: a quoted path ending in `/<name>`, with or without an
-// extension. A backtick does not count, because that is how documents name a file.
+const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// The code files of commit `head`, but markdown, that name `file`: `/<name>`, with or without an extension, or its whole name
+// alone in quotes, before a quote, a backtick, `?` or `#`. It finds too much rather than too little: a user too many only
+// repeats more.
 function namedIn(file, head, cwd) {
-  const name = path.posix.basename(file).replace(/\.[^.]+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern = `['"][^'"]*/${name}(\\.[A-Za-z0-9]+)?['"]`
+  const { base, name } = path.posix.parse(file)
+  const pattern = `(/${escaped(name)}(\\.[A-Za-z0-9]+)?|['"\`]${escaped(base)})['"\`?#]`
   const result = spawnSync('git', ['grep', '-lzE', '--full-name', '--no-color', '--no-recurse-submodules', '-e', pattern, head, '--', ':/'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
   // 1 without a message is «no match».
   if (result.status !== 0 && !(result.status === 1 && result.stderr === '')) throw new Error(`git grep ${pattern} failed: ${result.stderr.trim()}`)
-  return result.stdout.split('\0').filter(Boolean).map(found => found.slice(head.length + 1)).filter(isCodePath)
+  return result.stdout.split('\0').filter(Boolean).map(found => found.slice(head.length + 1)).filter(user => isCodePath(user) && !/\.md$/i.test(user))
 }
 
 // What changes between two commits, outside `.coordinacion/` and `docs/`: the test files that stay (`files`), the deleted

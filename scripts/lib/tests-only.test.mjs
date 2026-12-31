@@ -149,8 +149,8 @@ test('a helper blocks when other code names it, directly or through a helper, an
   assert.deepEqual(blocked({}, { 'src/test/one.ts': uses('./two'), 'src/test/two.ts': uses('./one') }), ['src/test/one.ts', 'src/test/two.ts'])
 })
 
-test('the exempt folders, a backtick and a name that only looks alike are not users of a helper', t => {
-  const files = { 'docs/tests.md': "Use '@/test/leaving'.\n", '.coordinacion/x.md': "'@/test/leaving'\n", 'README.md': 'See `src/test/leaving.ts`.\n', 'src/app.tsx': `${uses('./test/leaving-home')}${uses('./early-leaving')}` }
+test('the exempt folders, a markdown file and a name that only looks alike are not users of a helper', t => {
+  const files = { 'docs/tests.md': "Use '@/test/leaving'.\n", '.coordinacion/x.mjs': "'@/test/leaving'\n", 'README.md': "See `src/test/leaving.ts` and '@/test/leaving'.\n", 'src/labels.ts': "t('leaving.title', 'leaving')\n", 'src/app.tsx': `${uses('./test/leaving-home')}${uses('./early-leaving')}` }
   assert.deepEqual(helperDiff(t, files, TOUCHED).blockers, [])
 })
 
@@ -214,6 +214,25 @@ test('a helper reached from a changed test blocks for the same reasons as a chan
   assert.deepEqual(blocked({ 'src/test/board.ts': uses('../t.test') }), ['src/t.test.tsx (nothing uses src/test/board.ts)'])
   assert.deepEqual(blocked({ 'src/test/board.ts': `${uses('../t.test')}${uses('./pair')}`, 'src/test/pair.ts': uses('./board') }), ['src/t.test.tsx (no test uses src/test/board.ts)'])
 })
+
+// ---- the ways of naming a file ----
+
+const DATA = '^src/test/(?!.*\\.test\\.)[^/]+$'
+for (const [name, helper, text] of [
+  ['its name alone, in path.join', 'people.json', "read(path.join(dir, 'test', 'people.json'))\n"],
+  ['a query', 'people.svg', "import people from './test/people.svg?raw'\n"],
+  ['a query and no extension', 'people.ts', "import people from './test/people?raw'\n"],
+  ['a fragment', 'people.svg', "const icon = './test/people.svg#icon'\n"],
+  ['a backtick', 'people.ts', 'await import(`./test/people`)\n'],
+  ['its name alone, in backticks', 'people.json', 'read(path.join(dir, `test`, `people.json`))\n'],
+  ['a path that does not start in its quotes', 'people.json', 'read(`${dir}/people.json`)\n'],
+  ['a name without extension', 'people', "read(path.join(dir, 'test', 'people'))\n"],
+]) {
+  test(`a user that names the helper with ${name} is seen, besides one that imports it`, t => {
+    const files = { [`src/test/${helper}`]: 'x', 'src/t.test.tsx': uses(`./test/${helper}`), 'src/d.test.tsx': text }
+    assert.deepEqual(walked(t, files, { [`src/test/${helper}`]: 'y' }, { helpers: [DATA] }), { files: [], deleted: [], affected: ['src/d.test.tsx', 'src/t.test.tsx'], blockers: [], reused: false })
+  })
+}
 
 // ---- repeatReuse ----
 
