@@ -580,6 +580,13 @@ test('rules 4: a repeat of an ancestor settles the red when only another test, o
   assert.equal(owedAfter(t, OTHER_TEST, { id: 'playwright:web:mobile:e2e/x.spec.ts' }), false)
 })
 
+test('rules 4: of several repeats that settle a red, the most recent one is reused', () => {
+  const red = rec({ id: 'R', ok: false, code: 'older', at: T1, failures: [REUSE_ID] })
+  const greens = ['G1', 'G2'].map(id => repeat({ id, target: REUSE_ID, code: id, sha: `sha-${id}` }))
+  const reused = reusedRepeats([red, ...greens], { ...opts, rules: 4, reusable: () => true })
+  assert.deepEqual(reused, [{ id: REUSE_ID, runId: 'G2', sha: 'sha-G2' }])
+})
+
 for (const [name, changes, options] of [
   ['product code changed', { 'src/app.tsx': 'changed\n' }],
   ['product code changed besides another test', { ...OTHER_TEST, 'src/app.tsx': 'changed\n' }],
