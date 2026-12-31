@@ -28,10 +28,10 @@
 //   `commands.e2e` (o un e2e verde y limpio ya registrado sobre el código exacto del cierre; uno de `commands.e2eTask` no vale) y `commands.stress`, cada uno registrado.
 //       A recorded stress counts by the same rules as that e2e (`reusableRuns`): then only the runs missing for
 //       `closing.minGreenRuns` are launched, maybe none; with none to reuse, at least one.
-//       Failing that, with `closing.testOnly` and only test files changed since the last green stress of an ancestor, its
-//       command repeats those files (`test-only`) and the evidence says `stress.reusedFrom`.
+//       Failing that, with `closing.testOnly` and only tests or their helpers changed since the last green stress of an
+//       ancestor, its command repeats the changed and the affected tests (`test-only`) and the evidence says `stress.reusedFrom`.
 //   11. Rojos de código anterior desde la apertura: un intermitente sin pruebas o una rotura en bloque sin saldar para;
-//   cada prueba pendiente se repite con su plantilla `repeat.*`.   12. Relee la memoria: verdes, rojos sin explicar y sin
+//   cada prueba pendiente se repite con su plantilla `repeat.*`, unless a repeat of an earlier commit still holds (`repeatReuse`).   12. Relee la memoria: verdes, rojos sin explicar y sin
 //   saldar.   13. HEAD sin mover y árbol limpio.   14. Evidencia v2 y línea CERRADO en su commit.
 // Cada comando se lanza con `sh -c`, hereda la salida y la copia a un búfer para analizarla.
 // Códigos de salida: 0 bien; 1 falló una comprobación o queda algo sin saldar; 2 uso, configuración, árbol o rama
@@ -62,6 +62,7 @@ import {
   readEnvFiles,
   readRuns,
   requiredGreens,
+  reusedRepeats,
   exitOnEnvFault,
   runAndRecord,
   runsDir,
@@ -70,7 +71,7 @@ import {
   unresolvedReds,
   workingState,
 } from './lib/runs.mjs'
-import { exitOnLoadFault, fromTemplate, manualRepeatHint, openingInstant, repeatOnce, withLoad } from './repeat.mjs'
+import { exitOnLoadFault, fromTemplate, manualRepeatHint, openingInstant, repeatOnce, reuseAt, reusedLine, withLoad } from './repeat.mjs'
 import { fail, git, lineCommit, lineCommitTime, printOtherOpenMilestones, readEvidenceOf, requireMilestoneOrder, startMilestoneScript, writeMilestoneLine } from './lib/status-commit.mjs'
 
 const NAME = 'close-milestone'
@@ -160,8 +161,8 @@ async function runCommand(kind, { top, config, env }) {
   return result
 }
 
-// `closing.testOnly`: when since the last green stress of an ancestor only test files changed, its command repeats those
-// files in place of the stress. Null when the stress has to run, saying why.
+// `closing.testOnly`: when since the last green stress of an ancestor only tests and their helpers changed, its command
+// repeats the changed tests and the affected ones in place of the stress. Null when the stress has to run, saying why.
 async function runTestOnly({ top, config, env, sha, records }) {
   const { closing, commands } = config
   const cfg = closing.testOnly
@@ -171,13 +172,13 @@ async function runTestOnly({ top, config, env, sha, records }) {
     return null
   }
   if (found.record === null) return runsStress(found.reason)
-  const { record: base, files, deleted } = found
-  if (files.length === 0) return runsStress(`since the stress ${base.id} test files were only deleted: ${deleted.join(', ')}`)
+  const { record: base, files, deleted, affected } = found
+  if (files.length === 0 && affected.length === 0) return runsStress(`since the stress ${base.id} test files were only deleted: ${deleted.join(', ')}`)
   const seed = crypto.randomInt(1, 2 ** 31)
-  const command = expandTestOnly(cfg.command, { base: base.sha, files, seed, times: cfg.times })
-  console.log(`\n== ${NAME}: only test files changed since the green stress ${base.id}: test-only instead of the stress (seed ${seed})\n== ${NAME}: ${command}`)
+  const command = expandTestOnly(cfg.command, { base: base.sha, files: [...files, ...affected], seed, times: cfg.times })
+  console.log(`\n== ${NAME}: only tests changed since the green stress ${base.id}: test-only instead of the stress (seed ${seed})\n== ${NAME}: ${command}`)
   const run = async handle => {
-    const extra = { reusedFrom: base.id, files, deleted, seed, load: closing.repeatLoad }
+    const extra = { reusedFrom: base.id, files, deleted, affected, seed, load: closing.repeatLoad }
     const result = await runAndRecord({ kind: 'test-only', command, cwd: top, env, root: top, closing, extra })
     return { ...result, loadEnded: handle?.ended() === true }
   }
@@ -188,7 +189,7 @@ async function runTestOnly({ top, config, env, sha, records }) {
   const { record } = result
   if (result.loadEnded) fail(1, `${NAME}: closing.repeatLoad ended before the test-only run did (id ${record.id}); nothing is written\nnext: rerun with a load that lasts`)
   if (!record.ok) fail(1, `${NAME}: the test-only run failed (id ${record.id}, log ${path.join(runsDir(top), 'logs', `${record.id}.log`)}); nothing is written`)
-  return { reusedFrom: base.id, testOnly: { runId: record.id, files, deleted, seed, seconds: record.seconds } }
+  return { reusedFrom: base.id, testOnly: { runId: record.id, files, deleted, affected, seed, seconds: record.seconds } }
 }
 
 const explainHint = id => `node .coordinacion/scripts/runs.mjs explain --run ${id} --reason "<motivo>"`
@@ -276,7 +277,8 @@ async function main() {
   } catch (error) {
     fail(2, `${NAME}: ${error.message}`)
   }
-  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 3, repeatLoad: closing.repeatLoad })
+  const reusable = reuseAt(top, config, sha)
+  const opts = () => ({ code, since, repeatTimes: closing.repeatTimes, maxRepeatIds: closing.maxRepeatIds, commands, isAncestor: (a, b) => isAncestor(a, b, top), rules: 4, repeatLoad: closing.repeatLoad, reusable })
   const owed = unresolvedReds(readMemory(), opts())
   const unfit = pendingEntries(readMemory(), opts()).flatMap(({ id, seed }) => {
     const plan = fromTemplate(id, config, top, closing.repeatTimes, seed)
@@ -312,8 +314,8 @@ async function main() {
   // `commands.e2eTask` never is, since it is another kind. Otherwise it runs here.
   // The stress follows the same rule (`reusableRuns`).
   const earlierCloses = entries.filter(e => e.kind === 'CERRADO' && e.label === milestone).map(readEvidence)
-  const reusable = (kind, citedBefore) => (commands[kind] === null ? [] : reusableRuns(readMemory(), { kind, command: commands[kind], code, since, citedBefore }))
-  const earlier = reusable('e2e', new Set(earlierCloses.map(evidence => evidence?.e2e?.runId))).at(-1)
+  const reusableOf = (kind, citedBefore) => (commands[kind] === null ? [] : reusableRuns(readMemory(), { kind, command: commands[kind], code, since, citedBefore }))
+  const earlier = reusableOf('e2e', new Set(earlierCloses.map(evidence => evidence?.e2e?.runId))).at(-1)
   let e2e
   if (earlier) {
     console.log(`\n== ${NAME}: reusing the green e2e ${earlier.id} recorded on the exact code of this close`)
@@ -328,7 +330,7 @@ async function main() {
   let stress = null
   if (commands.stress !== null) {
     const greens = greenCount(readMemory(), { code, stressSuites: closing.stressSuites, commands })
-    const reused = reusable('stress', new Set(earlierCloses.flatMap(evidence => evidence?.stress?.runIds ?? []))).map(r => r.id)
+    const reused = reusableOf('stress', new Set(earlierCloses.flatMap(evidence => evidence?.stress?.runIds ?? []))).map(r => r.id)
     const needed = stressRunsNeeded({ greens, minGreenRuns: minGreen, stressSuites: closing.stressSuites, reusable: reused.length })
     if (reused.length > 0) console.log(`\n== ${NAME}: reusing the green stress ${reused.join(', ')} recorded on the exact code of this close`)
     stress = { runs: [], reused, seconds: 0 }
@@ -372,6 +374,7 @@ async function main() {
     )
     fail(1, `${NAME}: hay rojos de código anterior sin saldar; no se escribe nada:\n${lines.join('\n')}`)
   }
+  for (const { id, runId, sha: from } of reusedRepeats(readMemory(), opts())) console.log(`\n== ${NAME}: ${reusedLine(id, runId, from)}`)
   for (const { id, seed } of pendingEntries(readMemory(), opts())) {
     const plan = fromTemplate(id, config, top, closing.repeatTimes, seed)
     if (plan.error) {
@@ -433,7 +436,7 @@ async function main() {
     subject: COMMIT_SUBJECT.milestone(milestone),
     evidenceOf: ({ recordedAt, offset }) => ({
       v: 2,
-      redRules: 3,
+      redRules: 4,
       greenRules: 3,
       repeatLoad: closing.repeatLoad,
       kind: 'milestone',
@@ -449,7 +452,7 @@ async function main() {
       e2e: e2e ? { exitCode: e2e.exitCode, seconds: e2e.seconds, runId: e2e.record.id, ...(Object.values(e2eSummary).some(n => n > 0) ? e2eSummary : {}) } : skipped('e2e'),
       stress: stress ? { exitCode: 0, seconds: stress.seconds, runs: stress.runs.length, runIds: [...(stress.reusedFrom ? [stress.reusedFrom] : []), ...stress.reused, ...stress.runs], ...(stress.reused.length > 0 ? { reused: stress.reused } : {}), ...(stress.reusedFrom ? { reusedFrom: stress.reusedFrom, testOnly: stress.testOnly } : {}) } : skipped('stress'),
       ...(closing.adverseClock === null ? {} : { clocks: clockRuns }),
-      runs: { green: greens, minGreen, explained, repeats },
+      runs: { green: greens, minGreen, explained, repeats, reusedRepeats: reusedRepeats(memory, opts()) },
       env: recorded,
       envFileKeys: files,
       versions,

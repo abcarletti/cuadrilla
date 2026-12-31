@@ -3,7 +3,7 @@
 
 import { coveringEntry, instant } from './evidence.mjs'
 import { greenCount, requiredGreens, unexplainedReds, unresolvedReds } from './runs.mjs'
-import { expandTestOnly, findReusableStress } from './tests-only.mjs'
+import { expandTestOnly, findReusableStress, repeatReuse } from './tests-only.mjs'
 
 const OPENING = ['ABIERTO', 'REABIERTO']
 
@@ -121,13 +121,20 @@ export function redRunProblems({ entries, readEvidence, codeOf, records }) {
 
 // Why the stress of an earlier code (`stress.reusedFrom`) does not stand for the one of this close, or null: it is the
 // one the close had to take from `records` (`findReusableStress`), and the test-only run it cites is green on the code and
-// is the repetition of that diff.
+// is the repetition of that diff. A close from before `redRules: 4` is judged as it was then, by the changed test files
+// alone: its cuadrilla.json, or today's when that one cannot be read, may have gained `helpers` later.
 function reusedStressProblem(evidence, cfg, records, testOnlyDiffOf, isAncestor) {
   const { reusedFrom, testOnly } = evidence.stress
   if (!cfg.closing.testOnly) return 'the cuadrilla.json of the close commit has no closing.testOnly'
+  const withAffected = (evidence.redRules ?? 1) >= 4
+  const testOnlyCfg = withAffected ? cfg.closing.testOnly : { ...cfg.closing.testOnly, helpers: [] }
+  const diff = sha => {
+    const changes = testOnlyDiffOf(sha, evidence.sha, testOnlyCfg)
+    return withAffected ? changes : { ...changes, affected: [] }
+  }
   let found
   try {
-    found = findReusableStress(records, { headSha: evidence.sha, command: cfg.commands.stress, isAncestor, diff: sha => testOnlyDiffOf(sha, evidence.sha, cfg.closing.testOnly) })
+    found = findReusableStress(records, { headSha: evidence.sha, command: cfg.commands.stress, isAncestor, diff })
   } catch (error) {
     return `the diff since it cannot be read: ${String(error.message).split('\n')[0]}`
   }
@@ -135,9 +142,9 @@ function reusedStressProblem(evidence, cfg, records, testOnlyDiffOf, isAncestor)
   if (found.record.id !== reusedFrom) return `the stress to reuse was ${found.record.id}`
   const run = records.find(r => r.id === testOnly?.runId)
   if (run === undefined || run.kind !== 'test-only' || run.ok !== true || run.dirty !== false || run.flaky === true || run.suspect === true || run.code !== evidence.code) return `the test-only run ${testOnly?.runId} is not green on the code of the close`
-  const { files, deleted } = found
-  const command = expandTestOnly(cfg.closing.testOnly.command, { base: found.record.sha, files, seed: run.seed, times: cfg.closing.testOnly.times })
-  if (run.reusedFrom !== reusedFrom || JSON.stringify([run.files, run.deleted]) !== JSON.stringify([files, deleted]) || run.command !== command) return `the test-only run ${run.id} is not the repetition of this diff`
+  const { files, deleted, affected } = found
+  const command = expandTestOnly(cfg.closing.testOnly.command, { base: found.record.sha, files: [...files, ...affected], seed: run.seed, times: cfg.closing.testOnly.times })
+  if (run.reusedFrom !== reusedFrom || JSON.stringify([run.files, run.deleted]) !== JSON.stringify([files, deleted]) || (withAffected && JSON.stringify(run.affected) !== JSON.stringify(affected)) || run.command !== command) return `the test-only run ${run.id} is not the repetition of this diff`
   return null
 }
 
@@ -154,8 +161,9 @@ function reusedStressProblem(evidence, cfg, records, testOnlyDiffOf, isAncestor)
 //   codeOf(sha)           `codeHash` del commit; records, la memoria; isAncestor(a, b), como en `unresolvedReds`.
 //   commitExists(sha)     ¿sigue el commit en el repositorio? (por defecto sí): una rotura en bloque cuyo commit, o el del
 //                         verde que pudo saldarla, ya no existe (rama borrada y podada) no se puede comprobar: es una nota.
+//   testOnlyDiffOf(base, head, cfg)  `testOnlyDiff` between two commits; repeatAt(sha), `repeatTemplatesAt` of a commit.
 // Devuelve `{ problems, notes }`.
-export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists = () => true, testOnlyDiffOf }) {
+export function strictCloseProblems({ entries, readEvidence, lineCommit, configAt, config, codeOf, records, isAncestor, commitExists = () => true, testOnlyDiffOf, repeatAt }) {
   const problems = []
   const notes = []
   const firstOpening = entries.findIndex(e => OPENING.includes(e.kind))
@@ -242,6 +250,19 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
       if (!same) problem(`el cierre cita la ejecución ${id}, que no está en la memoria así (${kind} en verde, limpio y con ${kind === 'repeat' ? 'la prueba y las pasadas que dice' : 'el comando configurado'} sobre el código del cierre)`)
     }
 
+    // Rules 4: a repeat of an earlier commit may settle a red, by the function the close used and with its `sha` as the head.
+    const redRules = evidence.redRules ?? 1
+    const testOnly = cfg.closing.testOnly ?? null
+    const reusable = repeatReuse({ cfg: closeShaOk(evidence, entry) ? testOnly : null, headSha: evidence.sha, isAncestor, repeatAt, diff: sha => testOnlyDiffOf(sha, evidence.sha, testOnly) })
+    if (redRules >= 4) {
+      if (!Array.isArray(runs.reusedRepeats)) problem('the evidence has redRules 4 and no list of runs.reusedRepeats')
+      for (const reuse of Array.isArray(runs.reusedRepeats) ? runs.reusedRepeats : []) {
+        const found = before.find(r => r.id === reuse?.runId)
+        const holds = found !== undefined && found.kind === 'repeat' && found.ok === true && found.dirty === false && found.target === reuse.id && found.sha === reuse.sha && found.times >= cfg.closing.repeatTimes && reusable(found, reuse.id)
+        if (!holds) problem(`the close reuses the repeat ${reuse?.runId} of ${reuse?.id}, which is not a green repeat of a commit since which only other tests changed`)
+      }
+    }
+
     // Lo que el cierre afirmó, recalculado con esa memoria.
     const mismatches = []
     const greens = greenCount(before, { code: evidence.code, stressSuites: cfg.closing.stressSuites, commands: cfg.commands }) + (substituted ? cfg.closing.stressSuites : 0)
@@ -249,11 +270,11 @@ export function strictCloseProblems({ entries, readEvidence, lineCommit, configA
     if (greens < claimed) mismatches.push(`la memoria anterior al cierre da ${greens} verdes sobre su código y la evidencia afirma ${claimed}`)
     const unexplained = unexplainedReds(before, evidence.code)
     if (unexplained.length > 0) mismatches.push(`rojos sin explicar sobre el código del cierre: ${unexplained.map(r => r.id).join(', ')}`)
-    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor, rules: evidence.redRules ?? 1, repeatLoad: (evidence.redRules ?? 1) >= 3 ? evidence.repeatLoad ?? null : null })
+    const unresolved = unresolvedReds(before, { code: evidence.code, since, repeatTimes: cfg.closing.repeatTimes, maxRepeatIds: cfg.closing.maxRepeatIds, commands: cfg.commands, isAncestor, rules: redRules, repeatLoad: redRules >= 3 ? evidence.repeatLoad ?? null : null, reusable })
     for (const { run, missing, block, flaky } of unresolved) {
       if (block) {
         // Un commit podado ya no se puede comparar: es una nota, no un cierre en rojo para siempre.
-        const settlers = before.filter(r => r.kind === 'check' && r.ok === true && !r.dirty && r.command === cfg.commands.check && ((evidence.redRules ?? 1) >= 2 && run.dirty === true ? true : r.code !== run.code) && Date.parse(r.at) > Date.parse(run.at))
+        const settlers = before.filter(r => r.kind === 'check' && r.ok === true && !r.dirty && r.command === cfg.commands.check && (redRules >= 2 && run.dirty === true ? true : r.code !== run.code) && Date.parse(r.at) > Date.parse(run.at))
         if (!commitExists(run.sha) || settlers.some(r => !commitExists(r.sha))) {
           notes.push(`la rotura en bloque ${run.id} de ${entry.line} no se puede comprobar: ya no existe su commit o el de un check que pudo saldarla`)
           continue

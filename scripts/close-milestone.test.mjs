@@ -455,14 +455,14 @@ test('repeats the failed ids still owed since the opening and records them', t =
   assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
 })
 
-test('repeats an owed stress red with its seed and writes redRules 3 in the evidence', t => {
+test('repeats an owed stress red with its seed and writes redRules 4 in the evidence', t => {
   const { dir, git, older } = earlierRed(t, { repeat: { node: 'echo [[seed={seed} ]]{file}' }, closing: { repeatTimes: 3 } }, [])
   red(dir, older, { kind: 'stress', command: 's', failures: ['node:t.test.mjs'], seed: '42' })
   const result = runIn(dir, '--milestone', 'H1')
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.match(result.stdout, /seed=42 t\.test\.mjs/)
   assert.equal(records(dir).find(r => r.kind === 'repeat').seed, '42')
-  assert.equal(closeEvidenceOf(dir, git).redRules, 3)
+  assert.equal(closeEvidenceOf(dir, git).redRules, 4)
   assert.equal(closeEvidenceOf(dir, git).repeatLoad, null)
 })
 
@@ -473,7 +473,7 @@ test('an owed js red is repeated under closing.repeatLoad and the evidence keeps
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.equal(records(dir).find(r => r.kind === 'repeat').load, 'sleep 600')
   const evidence = closeEvidenceOf(dir, git)
-  assert.equal(evidence.redRules, 3)
+  assert.equal(evidence.redRules, 4)
   assert.equal(evidence.repeatLoad, 'sleep 600')
   assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
 })
@@ -1183,7 +1183,7 @@ test('only a test file changed since a green stress: test-only runs instead and 
   const run = records(dir).find(r => r.kind === 'test-only')
   assert.equal(run.reusedFrom, earlier.id)
   const { stress, runs } = closeEvidenceOf(dir, git)
-  assert.deepEqual(stress, { exitCode: 0, seconds: 0, runs: 0, runIds: [earlier.id], reusedFrom: earlier.id, testOnly: { runId: run.id, files: ['x_test.go'], deleted: [], seed: run.seed, seconds: run.seconds } })
+  assert.deepEqual(stress, { exitCode: 0, seconds: 0, runs: 0, runIds: [earlier.id], reusedFrom: earlier.id, testOnly: { runId: run.id, files: ['x_test.go'], deleted: [], affected: [], seed: run.seed, seconds: run.seconds } })
   // One green of the check and `stressSuites` of the reused stress.
   assert.equal(runs.green, 2)
   const check = evidenceCheck(dir)
@@ -1269,4 +1269,68 @@ test('a reopened milestone closing the same code runs its stress again', t => {
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.match(result.stdout, /the stress runs: an earlier close of H1 was on this same code/)
   assert.equal(stressed(), true)
+})
+
+// ---- closing.testOnly.helpers and the repeats of an earlier commit ----
+
+const WEB_TESTS = { paths: ['\\.test\\.ts$'], exclude: [], helpers: ['^src/test/'], requires: {}, times: 2 }
+
+// A green stress, a red of a.test.ts on earlier code and its green repeat, all before `changes`. `log` gets one line per
+// stress, test-only run (with its files) and repeat that the close launches.
+function reuseRepo(t, changes, over = {}) {
+  const log = path.join(os.tmpdir(), `cuadrilla-close-reuse-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  t.after(() => fs.rmSync(log, { force: true }))
+  const stress = `echo stress >> ${log}`
+  const testOnly = { ...WEB_TESTS, command: `echo test-only {files} >> ${log}; : {base}`, ...over }
+  const made = repo(t, { check: 'true', stress }, { repeat: { js: `echo repeat {file} >> ${log}` }, closing: { repeatTimes: 1, testOnly } })
+  const { dir, git } = made
+  commitFile(dir, git, 'src/app.ts', 'one\n', 'feat: app')
+  open(dir)
+  const id = 'js:web:src/a.test.ts'
+  const old = git('rev-parse', 'HEAD').trim()
+  red(dir, old, { command: 'true', failures: [id] })
+  commitFile(dir, git, 'src/test/leaving.ts', 'one\n', 'test: helper')
+  commitFile(dir, git, 'src/a.test.ts', 'one\n', 'test: a')
+  commitFile(dir, git, 'src/b.test.ts', "import './test/leaving'\n", 'test: b')
+  const sha = git('rev-parse', 'HEAD').trim()
+  const green = { sha, code: codeHash(sha, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [] }
+  appendRun(runsFile(dir), { ...green, kind: 'stress', command: stress })
+  const repeat = appendRun(runsFile(dir), { ...green, kind: 'repeat', command: 'x', target: id, times: 1, passes: 1, load: null })
+  for (const [file, text] of Object.entries(changes)) commitFile(dir, git, file, text, `test: change ${file}`)
+  const launched = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [])
+  return { ...made, id, sha, repeat, launched }
+}
+
+test('a diff that only changes a helper runs test-only on its tests, not the stress, and reuses the repeat of the others', t => {
+  const { dir, git, id, sha, repeat, launched } = reuseRepo(t, { 'src/test/leaving.ts': 'two\n' })
+  const pending = script(dir, 'repeat', {}, '--pending', '--milestone', 'H1', '--list')
+  assert.equal(pending.status, 0, pending.stderr)
+  assert.match(pending.stdout, new RegExp(`${id}: reusing the green repeat ${repeat.id}[^]*no queda nada pendiente`))
+  const result = runIn(dir, '--milestone', 'H1')
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.deepEqual(launched(), ['test-only src/b.test.ts'])
+  assert.match(result.stdout, new RegExp(`reusing the green repeat ${repeat.id} of ${sha.slice(0, 7)}`))
+  const { stress, runs, redRules } = closeEvidenceOf(dir, git)
+  assert.deepEqual([stress.testOnly.files, stress.testOnly.affected], [[], ['src/b.test.ts']])
+  assert.deepEqual(records(dir).find(r => r.kind === 'test-only').affected, ['src/b.test.ts'])
+  assert.equal(redRules, 4)
+  assert.deepEqual(runs.repeats, [])
+  assert.deepEqual(runs.reusedRepeats, [{ id, runId: repeat.id, sha }])
+  const check = evidenceCheck(dir)
+  assert.equal(check.status, 0, check.stdout + check.stderr)
+})
+
+test('product code, the test itself or no closing.testOnly.helpers: the owed test repeats at the close', t => {
+  for (const [changes, over, expected] of [
+    [{ 'src/app.ts': 'two\n' }, {}, ['stress', 'repeat src/a.test.ts']],
+    [{ 'src/a.test.ts': 'two\n' }, {}, ['test-only src/a.test.ts', 'repeat src/a.test.ts']],
+    [{ 'src/test/leaving.ts': 'two\n' }, { helpers: [] }, ['stress', 'repeat src/a.test.ts']],
+  ]) {
+    const { dir, git, launched } = reuseRepo(t, changes, over)
+    const result = runIn(dir, '--milestone', 'H1')
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.deepEqual(launched(), expected)
+    assert.deepEqual(closeEvidenceOf(dir, git).runs.reusedRepeats, [])
+    assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
+  }
 })
