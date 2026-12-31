@@ -217,6 +217,17 @@ test('other code that is an index and uses a test blocks: its users cannot be se
   assert.deepEqual(helperDiff(t, files, { 'src/t.test.tsx': MORE }).blockers, ['src/t.test.tsx (src/kit/index.ts is an index)'])
 })
 
+test('a package that publishes code that uses a test blocks: it is imported by its name', t => {
+  const files = { 'packages/kit/main.ts': uses('../../src/t.test'), 'packages/kit/package.json': '{ "name": "@x/kit", "main": "./main.ts" }\n', 'src/t.test.tsx': 'x', 'src/d.test.tsx': uses('@x/kit') }
+  assert.deepEqual(helperDiff(t, files, { 'src/t.test.tsx': MORE }).blockers, ['src/t.test.tsx (packages/kit/package.json is a package)'])
+})
+
+test('with `follow: false`, for the closes before redRules 4, no user is followed and a changed test never blocks', t => {
+  const files = { 'src/kit/index.ts': uses('../t.test'), 'src/t.test.tsx': 'x', 'src/d.test.tsx': uses('./t.test') }
+  assert.deepEqual(helperDiff(t, files, { 'src/t.test.tsx': MORE }, { helpers: [], follow: false }), { files: ['src/t.test.tsx'], deleted: [], affected: [], blockers: [] })
+  assert.deepEqual(helperDiff(t, files, TOUCHED, { helpers: [], follow: false }).blockers, ['src/test/leaving.ts'])
+})
+
 test('the walk ends in a cycle of tests and helpers', t => {
   const files = { 'src/test/board.ts': uses('../d.test'), 'src/t.test.tsx': uses('./test/board'), 'src/d.test.tsx': uses('./t.test') }
   const changes = { 'src/t.test.tsx': `${uses('./test/board')}${MORE}` }

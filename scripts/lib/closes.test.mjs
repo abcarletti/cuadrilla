@@ -596,7 +596,8 @@ function judgeAffected({ redRules, helpers, files = ['x_test.go'], runOver = {},
     records: [run('c1'), run('c2'), run('s0', { kind: 'stress', command: 's', code: 'code-1', sha: SHA_OF(1), at: '2026-11-17T10:05:00.000Z' }), only],
     evidence: { redRules, runs: { green: 3, minGreen: 3, explained: [], repeats: [], ...(redRules === 4 ? { reusedRepeats: [] } : {}) }, stress: { exitCode: 0, seconds: 0, runs: 0, runIds: ['s0'], reusedFrom: 's0', testOnly: { runId: 't1' } } },
     // As `testOnlyDiff`: y_test.go imports the changed x_test.go, and h.go is a helper only if the configuration says so.
-    testOnlyDiffOf: (base, head, c) => ({ files, deleted: [], affected: expected, blockers: files.length === 0 && c.helpers.length === 0 ? ['h.go'] : [] }),
+    // As the real one: users are followed, and may block, unless `follow` is false.
+    testOnlyDiffOf: (base, head, c) => ({ files, deleted: [], affected: expected, blockers: files.length === 0 && c.helpers.length === 0 ? ['h.go'] : redRules !== 4 && c.follow !== false ? ['x_test.go (index.go is an index)'] : [] }),
   }).problems.join('\n')
 }
 

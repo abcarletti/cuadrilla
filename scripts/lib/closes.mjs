@@ -127,7 +127,7 @@ function reusedStressProblem(evidence, cfg, records, testOnlyDiffOf, isAncestor)
   const { reusedFrom, testOnly } = evidence.stress
   if (!cfg.closing.testOnly) return 'the cuadrilla.json of the close commit has no closing.testOnly'
   const withAffected = (evidence.redRules ?? 1) >= 4
-  const testOnlyCfg = withAffected ? cfg.closing.testOnly : { ...cfg.closing.testOnly, helpers: [] }
+  const testOnlyCfg = withAffected ? cfg.closing.testOnly : { ...cfg.closing.testOnly, helpers: [], follow: false }
   const diff = sha => {
     const changes = testOnlyDiffOf(sha, evidence.sha, testOnlyCfg)
     return withAffected ? changes : { ...changes, affected: [] }

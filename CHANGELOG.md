@@ -13,7 +13,7 @@
   close.
 - **Test helpers no longer force the whole stress** (`closing.testOnly.helpers`, optional, empty by default). A changed helper is
   followed to the tests that use it, also through other helpers and tests, and those run with the changed ones. It still blocks
-  when other code names it, when it is deleted, an `index.*` or unused. Users are searched by the name of the file: do not list
+  when other code names it, when it is deleted or unused, and when the chain reaches an `index.*` or a `package.json`. Users are searched by the name of the file: do not list
   as a helper what is read by `import.meta.glob`, a path built with variables or a whole folder, because that use is not seen.
 - With `closing.testOnly`, a test that uses a changed or deleted test now runs too, with or without `helpers`.
 

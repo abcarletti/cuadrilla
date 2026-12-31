@@ -76,7 +76,7 @@ are state of this machine, in the main worktree only and not versioned (the inst
   matches (flag `m`) each `requires` value whose key matches the path. `paths` must match only files that can be run: anchor them with `$`, or a `.test.tsx.snap` counts as a test.
   `helpers` (optional, path expressions) are files only tests use. When the close needs a stress, the last one on an ancestor is green and only tests and helpers changed since (outside
   `.coordinacion/` and `docs/`), it runs `command` instead, with `{base}` (that commit), `{files}` (the changed tests that still exist and the ones that use a changed test or helper, also
-  through others; write no quotes around it) and optionally `{seed}` and `{times}`, under `repeatLoad`. A helper blocks it if other code names it, or it is deleted, an `index.*` or unused.
+  through others; write no quotes around it) and optionally `{seed}` and `{times}`, under `repeatLoad`. A helper blocks it if other code names it, or it is deleted or unused; so does any `index.*` or `package.json` on the way.
   Users are found by file name in quotes; **a use that is not seen is taken as good**: leave out of `helpers` what is read by `import.meta.glob`, a path built with variables or a whole folder.
   Where a package shares helpers without a path (Go), `command` runs each file's whole package. That green stress then stands for `stressSuites` greens; an exit of `notRunExitCodes` leaves the
   stress to run. A stress of the very code of the close comes first, and a reopened milestone on the same code runs it again. By the same comparison, an owed `js` or `playwright` test keeps its green repeat of an ancestor when only other tests changed (`runs.reusedRepeats`).

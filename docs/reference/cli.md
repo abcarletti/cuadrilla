@@ -103,7 +103,9 @@ Who uses a file is searched by its name: `/<name>`, with or without extension, o
 quote, a backtick, `?` or `#`, in any file but markdown. A use written in another way is not seen, and then the test that
 needed to repeat is taken as good: `import.meta.glob`, a path built with variables, a test that reads a whole folder, a
 path in a comment without quotes (`@vitest-environment`), a platform suffix (`h.web.ts` imported as `./h`). A file used like
-that must not be in `helpers`.
+that must not be in `helpers`. A comment that names a file counts as a use, and only costs repeating more. The whole stress
+runs, and everything repeats, when the chain reaches an `index.*` or a `package.json`: who imports the folder or the package
+cannot be searched by name.
 
 Exit codes: 0 done; 1 a check failed or something is left unsettled; 2 usage, configuration, wrong tree or branch,
 milestone not open or already closed, or forbidden variables; the signal code if a run was interrupted or exited with

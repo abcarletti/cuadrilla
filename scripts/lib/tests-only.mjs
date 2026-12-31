@@ -50,8 +50,9 @@ function linksAt(head, cwd) {
 // ones (they cannot be run), the unchanged tests that use what changed (`affected`) and everything else, which blocks. A
 // rename is a deletion and an addition. The users of each changed or deleted test and of each changed file of `helpers` are
 // followed to the end, through tests, helpers and the other code that uses a test. A helper on the way blocks when other code
-// uses it, nothing does or no test is reached, and whatever is not a test blocks when it is an `index.*` (it is imported by
-// its folder, so its users cannot be searched by name). A deleted helper blocks too.
+// uses it, nothing does or no test is reached, and whatever is not a test blocks when it is an `index.*` or a `package.json`
+// (imported by the folder or by the package, so the users cannot be searched by name). A deleted helper blocks too. With
+// `cfg.follow` false no user is searched: the closes before `redRules: 4` are judged like that.
 export function testOnlyDiff({ base, head, cwd, cfg }) {
   const fields = git(cwd, ['diff', '--name-status', '--no-renames', '--ignore-submodules=none', '-z', base, head]).split('\0')
   const files = []
@@ -83,6 +84,7 @@ export function testOnlyDiff({ base, head, cwd, cfg }) {
     for (const [used, kind] of seen) {
       const helper = kind === 'helper'
       if (kind !== 'test' && path.posix.basename(used).startsWith('index.')) return `${used} is an index`
+      if (kind !== 'test' && path.posix.basename(used) === 'package.json') return `${used} is a package`
       const users = usersOf(used)
       if (helper && users.length === 0) return `nothing uses ${used}`
       for (const user of users) {
@@ -110,6 +112,7 @@ export function testOnlyDiff({ base, head, cwd, cfg }) {
       blockers.push(file)
       continue
     }
+    if (cfg.follow === false) continue
     const why = follow(file, !changedTest)
     if (why !== null) blockers.push(`${file} (${why})`)
   }
