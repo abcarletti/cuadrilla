@@ -1277,7 +1277,7 @@ const WEB_TESTS = { paths: ['\\.test\\.ts$'], exclude: [], helpers: ['^src/test/
 
 // A green stress, a red of a.test.ts on earlier code and its green repeat, all before `changes`. `log` gets one line per
 // stress, test-only run (with its files) and repeat that the close launches.
-function reuseRepo(t, changes, over = {}) {
+function reuseRepo(t, changes, over = {}, files = {}) {
   const log = path.join(os.tmpdir(), `cuadrilla-close-reuse-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   t.after(() => fs.rmSync(log, { force: true }))
   const stress = `echo stress >> ${log}`
@@ -1292,6 +1292,7 @@ function reuseRepo(t, changes, over = {}) {
   commitFile(dir, git, 'src/test/leaving.ts', 'one\n', 'test: helper')
   commitFile(dir, git, 'src/a.test.ts', 'one\n', 'test: a')
   commitFile(dir, git, 'src/b.test.ts', "import './test/leaving'\n", 'test: b')
+  for (const [file, text] of Object.entries(files)) commitFile(dir, git, file, text, `test: add ${file}`)
   const sha = git('rev-parse', 'HEAD').trim()
   const green = { sha, code: codeHash(sha, dir), branch: 'main', ok: true, dirty: false, flaky: false, exitCode: 0, seconds: 1, failures: [], unidentified: [] }
   appendRun(runsFile(dir), { ...green, kind: 'stress', command: stress })
@@ -1330,6 +1331,21 @@ test('product code, the test itself or no closing.testOnly.helpers: the owed tes
     const result = runIn(dir, '--milestone', 'H1')
     assert.equal(result.status, 0, result.stdout + result.stderr)
     assert.deepEqual(launched(), expected)
+    assert.deepEqual(closeEvidenceOf(dir, git).runs.reusedRepeats, [])
+    assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
+  }
+})
+
+test('a test that uses what changed through another file runs and repeats at the close', t => {
+  const cases = [
+    [{ 'src/test/board.ts': "import '../b.test'\n", 'src/a.test.ts': "import './test/board'\n" }, { 'src/b.test.ts': 'two\n' }, 'src/b.test.ts src/a.test.ts'],
+    [{ 'src/a.test.ts': "import './b.test'\n" }, { 'src/test/leaving.ts': 'two\n' }, 'src/a.test.ts src/b.test.ts'],
+  ]
+  for (const [files, changes, ran] of cases) {
+    const { dir, git, launched } = reuseRepo(t, changes, {}, files)
+    const result = runIn(dir, '--milestone', 'H1')
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    assert.deepEqual(launched(), [`test-only ${ran}`, 'repeat src/a.test.ts'])
     assert.deepEqual(closeEvidenceOf(dir, git).runs.reusedRepeats, [])
     assert.equal(evidenceCheck(dir).status, 0, evidenceCheck(dir).stderr)
   }

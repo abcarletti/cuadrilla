@@ -179,6 +179,42 @@ test('the users are searched in the whole commit, whatever the folder it runs fr
   assert.deepEqual(testOnlyDiff({ base, head, cwd: path.join(dir, 'src/test'), cfg: { ...cfg, helpers } }).affected, ['src/a.test.tsx', 'src/b.test.tsx'])
 })
 
+// ---- the walk goes on to the end, from helpers and from tests ----
+
+const REUSED_ID = 'js:web:src/d.test.tsx'
+// What the diff says, and whether a green repeat of `src/d.test.tsx` on the first commit still holds.
+function walked(t, files, changes, over = { helpers }) {
+  const changed = helperDiff(t, files, changes, over)
+  const reusable = repeatReuse({ cfg, headSha: 'head', isAncestor: () => true, repeatAt: () => ({}), diff: () => changed })
+  return { ...changed, reused: reusable({ sha: 'base' }, REUSED_ID) }
+}
+const MORE = '// more\n'
+
+for (const [name, files, changes, expected] of [
+  ['a test used through a helper', { 'src/test/board.ts': uses('../t.test'), 'src/d.test.tsx': uses('./test/board'), 'src/t.test.tsx': 'x' }, { 'src/t.test.tsx': MORE }, { files: ['src/t.test.tsx'], deleted: [], affected: ['src/d.test.tsx'] }],
+  ['a helper used through a test', { 'src/test/board.ts': HELPER, 'src/t.test.tsx': uses('./test/board'), 'src/d.test.tsx': uses('./t.test') }, { 'src/test/board.ts': MORE }, { files: [], deleted: [], affected: ['src/d.test.tsx', 'src/t.test.tsx'] }],
+  ['a test used through another test', { 'src/s.test.tsx': 'x', 'src/t.test.tsx': uses('./s.test'), 'src/d.test.tsx': uses('./t.test') }, { 'src/s.test.tsx': MORE }, { files: ['src/s.test.tsx'], deleted: [], affected: ['src/d.test.tsx', 'src/t.test.tsx'] }],
+  ['a deleted test', { 'src/s.test.tsx': 'x', 'src/d.test.tsx': uses('./s.test') }, { 'src/s.test.tsx': null }, { files: [], deleted: ['src/s.test.tsx'], affected: ['src/d.test.tsx'] }],
+]) {
+  test(`${name} reaches the last test of the chain, which repeats`, t => {
+    assert.deepEqual(walked(t, files, changes), { ...expected, blockers: [], reused: false })
+  })
+}
+
+test('the walk ends in a cycle of tests and helpers', t => {
+  const files = { 'src/test/board.ts': uses('../d.test'), 'src/t.test.tsx': uses('./test/board'), 'src/d.test.tsx': uses('./t.test') }
+  const changes = { 'src/t.test.tsx': `${uses('./test/board')}${MORE}` }
+  assert.deepEqual(walked(t, files, changes), { files: ['src/t.test.tsx'], deleted: [], affected: ['src/d.test.tsx'], blockers: [], reused: false })
+})
+
+test('a helper reached from a changed test blocks for the same reasons as a changed one', t => {
+  const blocked = files => helperDiff(t, { 'src/t.test.tsx': 'x', ...files }, { 'src/t.test.tsx': MORE }).blockers
+  assert.deepEqual(blocked({ 'src/test/board.ts': uses('../t.test'), 'src/app.tsx': uses('./test/board') }), ['src/t.test.tsx (src/app.tsx uses src/test/board.ts)'])
+  assert.deepEqual(blocked({ 'src/test/index.ts': uses('../t.test'), 'src/d.test.tsx': uses('./test') }), ['src/t.test.tsx (src/test/index.ts is an index)'])
+  assert.deepEqual(blocked({ 'src/test/board.ts': uses('../t.test') }), ['src/t.test.tsx (nothing uses src/test/board.ts)'])
+  assert.deepEqual(blocked({ 'src/test/board.ts': `${uses('../t.test')}${uses('./pair')}`, 'src/test/pair.ts': uses('./board') }), ['src/t.test.tsx (no test uses src/test/board.ts)'])
+})
+
 // ---- repeatReuse ----
 
 test('repeatReuse asks for the diff of a commit once, and what cannot be read is not reusable', () => {

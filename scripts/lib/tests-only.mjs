@@ -28,7 +28,7 @@ function textAt(sha, file, cwd) {
 
 // The code files of commit `head` that name `file`: a quoted path ending in `/<name>`, with or without an
 // extension. A backtick does not count, because that is how documents name a file.
-function usersOf(file, head, cwd) {
+function namedIn(file, head, cwd) {
   const name = path.posix.basename(file).replace(/\.[^.]+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const pattern = `['"][^'"]*/${name}(\\.[A-Za-z0-9]+)?['"]`
   const result = spawnSync('git', ['grep', '-lzE', '--full-name', '--no-color', '--no-recurse-submodules', '-e', pattern, head, '--', ':/'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
@@ -38,37 +38,49 @@ function usersOf(file, head, cwd) {
 }
 
 // What changes between two commits, outside `.coordinacion/` and `docs/`: the test files that stay (`files`), the deleted
-// ones (they cannot be run), the unchanged tests that use a changed test or helper (`affected`) and everything else, which
-// blocks. A rename is a deletion and an addition. A changed file of `helpers` does not block when all that uses it,
-// directly or through other helpers, is tests; it does when it is deleted, no test uses it, or an `index.*` is on the way
-// (it is imported by its folder, so its users cannot be searched by name).
+// ones (they cannot be run), the unchanged tests that use what changed (`affected`) and everything else, which blocks. A
+// rename is a deletion and an addition. The users of each changed or deleted test and of each changed file of `helpers` are
+// followed to the end, through tests and helpers. Other code that uses a test is ignored; a helper on the way blocks when
+// other code uses it, nothing does, no test is reached or it is an `index.*` (it is imported by its folder, so its users
+// cannot be searched by name). A deleted helper blocks too.
 export function testOnlyDiff({ base, head, cwd, cfg }) {
   const fields = git(cwd, ['diff', '--name-status', '--no-renames', '--ignore-submodules=none', '-z', base, head]).split('\0')
   const files = []
   const deleted = []
   const blockers = []
   const affected = new Set()
+  const memo = read => {
+    const known = new Map()
+    return file => {
+      if (!known.has(file)) known.set(file, read(file))
+      return known.get(file)
+    }
+  }
   const isHelper = file => (cfg.helpers ?? []).some(source => matches(source, file))
-  const isTest = file => {
+  const isTest = memo(file => {
     const text = textAt(head, file, cwd)
     return text !== null && isTestFile(file, text, cfg)
-  }
-  // Why the helper `changed` blocks, or null once its tests are in `affected`.
-  const followHelper = changed => {
+  })
+  const usersOf = memo(file => namedIn(file, head, cwd))
+  // Why what uses `changed`, a test or a helper, blocks; or null once the tests it reaches are in `affected`.
+  const follow = (changed, changedIsHelper) => {
     const tests = []
-    const seen = new Set([changed])
-    // A Set visits what is added while it is walked.
-    for (const helper of seen) {
-      if (path.posix.basename(helper).startsWith('index.')) return `${helper} is an index`
-      const users = usersOf(helper, head, cwd)
-      if (users.length === 0) return `nothing uses ${helper}`
+    const seen = new Map([[changed, changedIsHelper]])
+    // A Map visits what is added while it is walked, and each file once.
+    for (const [used, helper] of seen) {
+      if (helper && path.posix.basename(used).startsWith('index.')) return `${used} is an index`
+      const users = usersOf(used)
+      if (helper && users.length === 0) return `nothing uses ${used}`
       for (const user of users) {
-        if (isTest(user)) tests.push(user)
-        else if (isHelper(user)) seen.add(user)
-        else return `${user} uses ${helper}`
+        if (isTest(user)) {
+          tests.push(user)
+          seen.set(user, false)
+        } else if (isHelper(user)) seen.set(user, true)
+        else if (helper) return `${user} uses ${used}`
       }
     }
-    if (tests.length === 0) return `no test uses ${changed}`
+    const helper = [...seen].find(([, isOne]) => isOne)
+    if (helper !== undefined && tests.length === 0) return `no test uses ${helper[0]}`
     for (const test of tests) affected.add(test)
     return null
   }
@@ -77,15 +89,15 @@ export function testOnlyDiff({ base, head, cwd, cfg }) {
     if (!isCodePath(file)) continue
     const gone = status === 'D'
     const text = textAt(gone ? base : head, file, cwd)
-    if (text !== null && isTestFile(file, text, cfg)) {
-      if (gone) deleted.push(file)
-      else files.push(file)
+    const changedTest = text !== null && isTestFile(file, text, cfg)
+    if (changedTest) (gone ? deleted : files).push(file)
+    else if (text === null || gone || !isHelper(file)) {
+      blockers.push(file)
       continue
     }
-    const why = text !== null && !gone && isHelper(file) ? followHelper(file) : ''
-    if (why !== null) blockers.push(why === '' ? file : `${file} (${why})`)
+    const why = follow(file, !changedTest)
+    if (why !== null) blockers.push(`${file} (${why})`)
   }
-  for (const file of files) for (const user of usersOf(file, head, cwd)) if (isTest(user)) affected.add(user)
   return { files, deleted, affected: [...affected].filter(file => !files.includes(file)).sort(), blockers }
 }
 
